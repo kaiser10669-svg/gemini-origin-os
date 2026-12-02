@@ -814,6 +814,10 @@ public class GeminiPowerService extends AccessibilityService {
             }
             lastTriggerTime = now;
             assistantTriggerCount++;
+            Runnable statusCb = statusListener;
+            if (statusCb != null) {
+                handler.post(statusCb);
+            }
 
             // 2. Second deliberate hold -> System Power Dialog (Shutdown / Reboot)
             // Trigger if second hold arrives within 3.2s OR up to 5.0s while Gemini overlay is still visible
