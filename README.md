@@ -99,12 +99,12 @@
 3. Включите службу в *Специальных возможностях* -> *Скачанные службы* -> *Gemini by kaiser*.
 
 ### 🧹 Безопасная очистка китайского софта (Debloat OriginOS)
-В папке `installer/` добавлен скрипт [Debloat_OriginOS.bat](installer/Debloat_OriginOS.bat) (и движок [Debloat_OriginOS.ps1](installer/Debloat_OriginOS.ps1)) с живой Anti-Brick защитой (`sharedUserId` / `PERSISTENT` чекер перед каждым удалением), автоматическим бэкапом и функцией отката:
+В папке `installer/` добавлен скрипт [Debloat_OriginOS.bat](installer/Debloat_OriginOS.bat) (и движок [Debloat_OriginOS.ps1](installer/Debloat_OriginOS.ps1)) с живой Anti-Brick защитой (`sharedUserId` / `PERSISTENT` чекер перед каждым действием, обратимое отключение `disable-user` без запроса пароля аккаунта Vivo и автоматическая заморозка фона для `no-root` сервисов):
 - **[0] Сухой аудит** — показывает найденный китайский мусор и текущее потребление ОЗУ, ничего не меняя на телефоне.
-- **[1] Безопасная очистка OriginOS** — удаляет только полностью изолированные виджеты, рекламу (`com.vivo.are`, `com.vivo.nps`), Quick Apps (`com.vivo.hybrid`) и `HiBoard`, а системно-связанные модули (`magazine`, `sdkplugin`, `familycare.local`, `Tips`, `space`) **не удаляет**, а только тихо глушит в фоне (0% риска для ядра и Настроек). Триггеры Gemini (`copilot`, `wallet`, `SmartKey`, `vtouch`) и камера Zeiss жёстко защищены.
-- **[2] Расширенная очистка** — убирает браузер Vivo, клавиатуры Baidu/Jovi и `V-Appstore` **только** при наличии на устройстве альтернативы (Chrome/Yandex, Gboard/SwiftKey, Google Play/RuStore).
-- **[3] Китайские медиа и промо** — выборочное удаление китайских сервисов из V-Appstore / preload (Douyin, Kuaishou, Sohu, читалки и др.).
-- **[4] Откат** — восстановление системных пакетов и фоновой активности из сохранённого бэкапа.
+- **[1] Безопасная очистка OriginOS** — отключает изолированные виджеты, рекламу (`com.vivo.are`, `com.vivo.nps`), и переводит защищённые без Root системные модули (`hybrid`, `hiboard`, `magazine`, `sdkplugin`, `familycare.local` и др.) в жёсткий фоновый режим (`restricted` + запрет автозапуска/уведомлений) с 0% риска для ядра и Настроек. Триггеры Gemini (`copilot`, `wallet`, `SmartKey`, `vtouch`) и камера Zeiss жёстко защищены.
+- **[2] Расширенная очистка** — отключает браузер Vivo, клавиатуры Baidu/Jovi и `V-Appstore` **только** при наличии на устройстве альтернативы (Chrome/Yandex, Gboard/SwiftKey, Google Play/RuStore).
+- **[3] Китайские медиа и промо** — выборочное отключение предустановленного/навязанного V-Appstore хлама (Douyin, Kuaishou, Sohu, читалки и др.) без потери пользовательских гаджет-приложений.
+- **[4] Откат** — мгновенное включение отключённых пакетов (`pm enable`) и сброс фоновых ограничений из сохранённого бэкапа.
 
 ---
 

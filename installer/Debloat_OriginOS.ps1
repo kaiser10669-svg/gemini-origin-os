@@ -198,10 +198,6 @@ $script:Level3ChineseApps = [ordered]@{
     'com.baidu.homework'                   = 'Zuoyebang (китайский решебник)'
     'com.kuaiduizuoye.scan'                = 'Kuaiduizuoye Scan (сканер задач Китая)'
     'com.aitutor.hippo'                    = 'Hippo AI Tutor (китайское обучение)'
-    'com.telfdby.yrxyfm'                   = 'Стороннее китайское приложение из V-Appstore'
-    'com.hnwnkej.android'                  = 'Стороннее китайское приложение из V-Appstore'
-    'com.molink.john.hummingbird'          = 'Hummingbird / китайский клиент из V-Appstore'
-    'cn.com.omronhealthcare.omronplus.vivo' = 'Omron Health CN (preload из Китая)'
 }
 
 function Invoke-Adb {
@@ -211,10 +207,14 @@ function Invoke-Adb {
         $allArgs += @('-s', $script:TargetSerial)
     }
     $allArgs += $Arguments
+    $prevPref = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
     $output = & $script:AdbExe @allArgs 2>&1
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = $prevPref
     return [pscustomobject]@{
-        ExitCode = $LASTEXITCODE
-        Text     = ($output | Out-String).Trim()
+        ExitCode = $code
+        Text     = ($output | ForEach-Object { $_.ToString() } | Out-String).Trim()
         Lines    = @($output | ForEach-Object { $_.ToString().TrimEnd("`r", "`n") })
     }
 }
@@ -430,10 +430,17 @@ function Show-Audit($inv, $ctx) {
 }
 
 function Test-SystemBoundPackage([string]$pkg) {
-    $res = Invoke-Adb @('shell', "dumpsys package $pkg | grep -E 'sharedUser=|^[ ]*flags=\[' | head -n 3")
+    $res = Invoke-Adb @('shell', "dumpsys package $pkg | grep -E 'sharedUser=|^[ ]*flags=\['")
     if ($res.Text -match 'sharedUser=') { return 'SHARED_UID' }
     if ($res.Text -match '\bPERSISTENT\b') { return 'PERSISTENT' }
     return $null
+}
+
+function Silence-BackgroundPackage([string]$pkg, [string]$desc, $backupMeta, [string]$tag = '[ПРИГЛУШЁН В ФОНЕ]') {
+    $cmd = "cmd appops set $pkg RUN_ANY_IN_BACKGROUND ignore; cmd appops set $pkg RUN_IN_BACKGROUND ignore; cmd appops set $pkg POST_NOTIFICATION ignore; am set-standby-bucket $pkg restricted; am force-stop $pkg"
+    [void](Invoke-Adb @('shell', $cmd))
+    Write-Host ("  {0} {1,-32} ({2})" -f $tag, $pkg, $desc) -ForegroundColor Cyan
+    Add-Content -Path $backupMeta.MutedPath -Value $pkg -Encoding UTF8
 }
 
 function Remove-PackageSafely([string]$pkg, [string]$desc, $backupMeta) {
@@ -446,29 +453,21 @@ function Remove-PackageSafely([string]$pkg, [string]$desc, $backupMeta) {
         Write-Host ("  [ЗАЩИТА - {0,-10}] {1} (пропущено во избежание сбоя)" -f $boundReason, $pkg) -ForegroundColor DarkYellow
         return
     }
-    $r1 = Invoke-Adb @('shell', "pm uninstall -k --user 0 $pkg")
-    if ($r1.Text -match 'Success') {
-        Write-Host ("  [УДАЛЁН]   {0,-38} ({1})" -f $pkg, $desc) -ForegroundColor Green
+    $rDis = Invoke-Adb @('shell', "timeout 5 pm disable-user --user 0 $pkg")
+    if ($rDis.Text -match 'disabled-user|new state') {
+        Write-Host ("  [ОТКЛЮЧЁН]      {0,-35} ({1})" -f $pkg, $desc) -ForegroundColor Green
         Add-Content -Path $backupMeta.RemovedPath -Value $pkg -Encoding UTF8
         return
     }
-    $r2 = Invoke-Adb @('shell', "pm disable-user --user 0 $pkg")
-    if ($r2.Text -match 'disabled-user|new state') {
-        Write-Host ("  [ОТКЛЮЧЁН] {0,-38} ({1})" -f $pkg, $desc) -ForegroundColor Yellow
-        Add-Content -Path $backupMeta.RemovedPath -Value $pkg -Encoding UTF8
+    if ($rDis.Text -match 'not installed|Unknown package') {
+        Write-Host ("  [УЖЕ НЕТ]       {0,-35}" -f $pkg) -ForegroundColor DarkGray
         return
     }
-    Write-Host ("  [ПРОПУСК]  {0,-38} -> {1}" -f $pkg, ($r1.Text -replace "`r|`n", " ")) -ForegroundColor DarkYellow
-}
-
-function Silence-BackgroundPackage([string]$pkg, [string]$desc, $backupMeta) {
-    [void](Invoke-Adb @('shell', "cmd appops set $pkg RUN_ANY_IN_BACKGROUND ignore"))
-    [void](Invoke-Adb @('shell', "cmd appops set $pkg RUN_IN_BACKGROUND ignore"))
-    [void](Invoke-Adb @('shell', "cmd appops set $pkg POST_NOTIFICATION ignore"))
-    [void](Invoke-Adb @('shell', "am set-standby-bucket $pkg restricted"))
-    [void](Invoke-Adb @('shell', "am force-stop $pkg"))
-    Write-Host ("  [ПРИГЛУШЁН В ФОНЕ] {0,-32} ({1})" -f $pkg, $desc) -ForegroundColor Cyan
-    Add-Content -Path $backupMeta.MutedPath -Value $pkg -Encoding UTF8
+    if ($rDis.Text -match 'no root|Cannot disable|SecurityException|only root') {
+        Silence-BackgroundPackage -pkg $pkg -desc $desc -backupMeta $backupMeta -tag '[ФОН ЗАМОРОЖЕН]'
+        return
+    }
+    Write-Host ("  [ПРОПУСК]       {0,-35} -> {1}" -f $pkg, ($rDis.Text -replace "`r|`n", " ")) -ForegroundColor DarkYellow
 }
 
 function Invoke-DebloatLevel([int]$level, $inv, $ctx, $backupMeta, [bool]$interactive) {
