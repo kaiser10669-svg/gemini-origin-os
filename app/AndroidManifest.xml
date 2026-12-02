@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.kaiserdev.geminitrigger"
-    android:versionCode="15"
-    android:versionName="3.3.0-by-kaiser">
+    android:versionCode="16"
+    android:versionName="3.3.1-by-kaiser">
 
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="34" />
 
@@ -24,6 +24,92 @@
         <package android:name="com.vivo.agent" />
         <package android:name="com.vivo.permissionmanager" />
         <package android:name="com.vivo.wallet" />
+
+        <!-- Альтернативные браузеры и магазины для Anti-Brick проверки деблоата -->
+        <package android:name="com.android.chrome" />
+        <package android:name="com.yandex.browser" />
+        <package android:name="org.mozilla.firefox" />
+        <package android:name="com.microsoft.emmx" />
+        <package android:name="com.brave.browser" />
+        <package android:name="com.opera.browser" />
+        <package android:name="com.aloha.browser" />
+        <package android:name="com.vivaldi.browser" />
+        <package android:name="com.android.vending" />
+        <package android:name="ru.vk.store" />
+
+        <!-- Пакеты аудита OriginOS (без запроса QUERY_ALL_PACKAGES) -->
+        <package android:name="com.vivo.are" />
+        <package android:name="com.vivo.nps" />
+        <package android:name="com.vivo.hybrid" />
+        <package android:name="com.vivo.hiboard" />
+        <package android:name="com.vivo.puresearch" />
+        <package android:name="com.vivo.cardstore" />
+        <package android:name="com.vivo.walkietalkie" />
+        <package android:name="com.vivo.remoteassistant" />
+        <package android:name="com.vivo.smartoffice" />
+        <package android:name="com.vivo.smartLife" />
+        <package android:name="com.vivo.lifeservice" />
+        <package android:name="com.vivo.vhome" />
+        <package android:name="com.vivo.vhomeguide" />
+        <package android:name="com.vivo.widget.vhome" />
+        <package android:name="com.vivo.widget.iot" />
+        <package android:name="com.vivo.desktopstickers" />
+        <package android:name="com.vivo.pcsuite" />
+        <package android:name="com.vivo.email" />
+        <package android:name="com.vivo.musicwidgetmix" />
+        <package android:name="com.vivo.browser.novel.widget" />
+        <package android:name="com.vivo.healthcode" />
+        <package android:name="com.xtc.originwidget" />
+        <package android:name="com.vivo.sosappwidget" />
+        <package android:name="com.vivo.familycare.widget" />
+        <package android:name="com.vivo.wallet.appwidget" />
+        <package android:name="com.vivo.ese.widget" />
+        <package android:name="com.vivo.video.widget" />
+        <package android:name="com.vivo.pay" />
+        <package android:name="com.vivo.quickpay" />
+        <package android:name="com.unionpay.tsmservice" />
+        <package android:name="com.rongcard.eid" />
+        <package android:name="com.vivo.game" />
+        <package android:name="com.vivo.gametrain" />
+        <package android:name="com.vivo.countdownwidget" />
+        <package android:name="com.vivo.card" />
+        <package android:name="com.vivo.ai.widget.component" />
+        <package android:name="com.vivo.ai.widget.generate" />
+        <package android:name="com.vivo.magazine" />
+        <package android:name="com.vivo.sdkplugin" />
+        <package android:name="com.vivo.familycare.local" />
+        <package android:name="com.vivo.Tips" />
+        <package android:name="com.vivo.space" />
+        <package android:name="com.vivo.browser" />
+        <package android:name="com.baidu.input_vivo" />
+        <package android:name="com.vivo.ai.ime.nex" />
+        <package android:name="com.bbk.appstore" />
+        <package android:name="com.sohu.sohuvideo" />
+        <package android:name="com.tencent.qqlive" />
+        <package android:name="com.ss.android.ugc.aweme" />
+        <package android:name="com.ss.android.ugc.livelite" />
+        <package android:name="com.ss.android.yumme.video" />
+        <package android:name="com.kaixinkan.ugc.video.atom" />
+        <package android:name="com.kuaishou.nebula" />
+        <package android:name="com.smile.gifmaker" />
+        <package android:name="com.kwai.hisense" />
+        <package android:name="com.kwai.theater" />
+        <package android:name="com.kwai.videoeditor" />
+        <package android:name="com.chaozh.iReader" />
+        <package android:name="com.dragon.read" />
+        <package android:name="com.kylin.read" />
+        <package android:name="com.phoenix.read" />
+        <package android:name="com.xs.fm" />
+        <package android:name="com.xs.fm.lite" />
+        <package android:name="com.luna.music" />
+        <package android:name="com.sankuai.meituan" />
+        <package android:name="com.baidu.homework" />
+        <package android:name="com.kuaiduizuoye.scan" />
+        <package android:name="com.aitutor.hippo" />
+
+        <intent>
+            <action android:name="android.view.InputMethod" />
+        </intent>
     </queries>
 
     <application

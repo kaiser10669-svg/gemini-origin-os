@@ -1,0 +1,667 @@
+package com.kaiserdev.geminitrigger;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.TextUtils;
+import android.view.inputmethod.InputMethodInfo;
+import android.view.inputmethod.InputMethodManager;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Built-in OriginOS Anti-Brick Debloat Engine powered by Shizuku.
+ * Mirrors the hardened Debloat_OriginOS.ps1 rules:
+ * - 75 core/Gemini/camera packages permanently protected
+ * - Runtime sharedUserId & FLAG_PERSISTENT inspection before touching any package
+ * - Zero-prompt pm disable-user --user 0 (no AccountVerifyActivity lock) + standby freeze fallback
+ * - Alternative browser/IME/store checks before replacing built-in apps
+ */
+public final class OriginOsDebloatEngine {
+
+    private static final String PREFS_NAME = "originos_debloat_prefs";
+    private static final String KEY_DISABLED_HISTORY = "disabled_history";
+    private static final String KEY_MUTED_HISTORY = "muted_history";
+    private static final String KEY_LAST_RUN_TIME = "last_run_time";
+
+    private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
+    private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
+
+    public static final Set<String> PROTECTED_PACKAGES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            "android",
+            "com.android.systemui",
+            "com.android.settings",
+            "com.android.phone",
+            "com.android.incallui",
+            "com.android.server.telecom",
+            "com.android.contacts",
+            "com.android.mms",
+            "com.android.permissioncontroller",
+            "com.android.packageinstaller",
+            "com.android.vending",
+            "com.google.android.gms",
+            "com.google.android.gsf",
+            "com.google.android.webview",
+            "com.google.android.googlequicksearchbox",
+            "com.google.android.apps.bard",
+            "com.kaiserdev.geminitrigger",
+            "com.parallelc.micts",
+            "moe.shizuku.privileged.api",
+            // Gemini by kaiser trigger loop
+            "com.vivo.ai.copilot",
+            "com.vivo.agent",
+            "com.vivo.SmartKey",
+            "com.vivo.vtouch",
+            "com.vivo.wallet",
+            "com.vivo.aiengine",
+            "com.vivo.voicewakeup",
+            "com.vivo.voicerecognition",
+            "com.vivo.ai.gptagent",
+            // OriginOS core, Zeiss camera, pushes, launcher, biometrics & sharedUser/PERSISTENT modules
+            "com.vivo.permissionmanager",
+            "com.vivo.safecenter",
+            "com.iqoo.secure",
+            "com.vivo.daemonService",
+            "com.vivo.upslide",
+            "com.bbk.launcher2",
+            "com.vivo.recents",
+            "com.vivo.frameworkui",
+            "com.vivo.systemuiplugin",
+            "com.vivo.alphacamera",
+            "com.android.camera",
+            "com.android.cameraextensions",
+            "com.vivo.gallery",
+            "com.vivo.smartshot",
+            "com.vivo.pem",
+            "com.vivo.abe",
+            "com.vivo.sps",
+            "com.vivo.dr",
+            "com.vivo.epm",
+            "com.vivo.vms",
+            "com.vivo.pushservice",
+            "com.vivo.secime.service",
+            "com.vivo.easyshare",
+            "com.bbk.account",
+            "com.bbk.updater",
+            "com.vivo.findphone",
+            "com.vivo.globalsearch",
+            "com.vivo.fingerprint",
+            "com.vivo.fingerprintui",
+            "com.vivo.fingerprintvit",
+            "com.vivo.faceunlock",
+            "com.vivo.faceui",
+            "com.bbk.facewake",
+            "com.vivo.networkstate",
+            "com.vivo.telephonyapp",
+            "com.vivo.smartanswer",
+            "com.android.bbklog",
+            "com.vivo.vivokaraoke",
+            "com.vivo.gamewatch",
+            "com.bbk.iqoo.logsystem",
+            "com.vivo.car.networking",
+            "com.vivo.doubletimezoneclock",
+            "com.vivo.sdkplugin",
+            "com.vivo.familycare.local",
+            "com.vivo.Tips",
+            "com.vivo.space",
+            "com.vivo.magazine"
+    )));
+
+    public static final List<String> LEVEL1_ISOLATED_BLOAT = Collections.unmodifiableList(Arrays.asList(
+            "com.vivo.are",
+            "com.vivo.nps",
+            "com.vivo.hybrid",
+            "com.vivo.hiboard",
+            "com.vivo.puresearch",
+            "com.vivo.cardstore",
+            "com.vivo.walkietalkie",
+            "com.vivo.remoteassistant",
+            "com.vivo.smartoffice",
+            "com.vivo.smartLife",
+            "com.vivo.lifeservice",
+            "com.vivo.vhome",
+            "com.vivo.vhomeguide",
+            "com.vivo.widget.vhome",
+            "com.vivo.widget.iot",
+            "com.vivo.desktopstickers",
+            "com.vivo.pcsuite",
+            "com.vivo.email",
+            "com.vivo.musicwidgetmix",
+            "com.vivo.browser.novel.widget",
+            "com.vivo.healthcode",
+            "com.xtc.originwidget",
+            "com.vivo.sosappwidget",
+            "com.vivo.familycare.widget",
+            "com.vivo.wallet.appwidget",
+            "com.vivo.ese.widget",
+            "com.vivo.video.widget",
+            "com.vivo.pay",
+            "com.vivo.quickpay",
+            "com.unionpay.tsmservice",
+            "com.rongcard.eid",
+            "com.vivo.game",
+            "com.vivo.gametrain",
+            "com.vivo.countdownwidget",
+            "com.vivo.card",
+            "com.vivo.ai.widget.component",
+            "com.vivo.ai.widget.generate"
+    ));
+
+    public static final List<String> BACKGROUND_MUTE_PACKAGES = Collections.unmodifiableList(Arrays.asList(
+            "com.vivo.magazine",
+            "com.vivo.sdkplugin",
+            "com.vivo.familycare.local",
+            "com.vivo.Tips",
+            "com.vivo.space"
+    ));
+
+    public static final List<String> LEVEL3_CHINESE_MEDIA = Collections.unmodifiableList(Arrays.asList(
+            "com.sohu.sohuvideo",
+            "com.tencent.qqlive",
+            "com.ss.android.ugc.aweme",
+            "com.ss.android.ugc.livelite",
+            "com.ss.android.yumme.video",
+            "com.kaixinkan.ugc.video.atom",
+            "com.kuaishou.nebula",
+            "com.smile.gifmaker",
+            "com.kwai.hisense",
+            "com.kwai.theater",
+            "com.kwai.videoeditor",
+            "com.chaozh.iReader",
+            "com.dragon.read",
+            "com.kylin.read",
+            "com.phoenix.read",
+            "com.xs.fm",
+            "com.xs.fm.lite",
+            "com.luna.music",
+            "com.sankuai.meituan",
+            "com.baidu.homework",
+            "com.kuaiduizuoye.scan",
+            "com.aitutor.hippo"
+    ));
+
+    private static final Map<String, String> ALT_BROWSERS = new LinkedHashMap<>();
+    private static final Map<String, String> ALT_STORES = new LinkedHashMap<>();
+    static {
+        ALT_BROWSERS.put("com.android.chrome", "Chrome");
+        ALT_BROWSERS.put("com.yandex.browser", "Яндекс Браузер");
+        ALT_BROWSERS.put("org.mozilla.firefox", "Firefox");
+        ALT_BROWSERS.put("com.microsoft.emmx", "Edge");
+        ALT_BROWSERS.put("com.brave.browser", "Brave");
+        ALT_BROWSERS.put("com.opera.browser", "Opera");
+        ALT_BROWSERS.put("com.aloha.browser", "Aloha");
+        ALT_BROWSERS.put("com.vivaldi.browser", "Vivaldi");
+
+        ALT_STORES.put("com.android.vending", "Google Play");
+        ALT_STORES.put("ru.vk.store", "RuStore");
+    }
+
+    public static class AuditReport {
+        public final List<String> level1Active = new ArrayList<>();
+        public final List<String> bgMuteActive = new ArrayList<>();
+        public boolean browserActive;
+        public String altBrowserLabel;
+        public final List<String> chineseImesActive = new ArrayList<>();
+        public String altImeId;
+        public String altImeLabel;
+        public boolean appStoreActive;
+        public String altStoreLabel;
+        public final List<String> level3Active = new ArrayList<>();
+        public int protectedSkipped;
+        public int alreadyDisabledCount;
+        public final List<String> allDisabledKnown = new ArrayList<>();
+        public int storedUndoCount;
+        public boolean hasHistory;
+
+        public int getLevel1TotalCount() {
+            return level1Active.size() + bgMuteActive.size();
+        }
+
+        public int getLevel2EligibleCount() {
+            int count = 0;
+            if (browserActive && altBrowserLabel != null) {
+                count++;
+            }
+            if (!chineseImesActive.isEmpty() && altImeId != null) {
+                count += chineseImesActive.size();
+            }
+            if (appStoreActive && altStoreLabel != null) {
+                count++;
+            }
+            return count;
+        }
+
+        public int getLevel3Count() {
+            return level3Active.size();
+        }
+
+        public int getTotalUndoAvailable() {
+            return Math.max(storedUndoCount, allDisabledKnown.size());
+        }
+    }
+
+    public interface DebloatCallback {
+        void onProgress(String statusText);
+        void onComplete(boolean success, String summaryMessage);
+    }
+
+    private OriginOsDebloatEngine() {
+    }
+
+    public static AuditReport scanSystem(Context context) {
+        AuditReport report = new AuditReport();
+        PackageManager pm = context.getPackageManager();
+
+        // Check alternative browsers
+        for (Map.Entry<String, String> e : ALT_BROWSERS.entrySet()) {
+            if (isPackageEnabled(pm, e.getKey())) {
+                report.altBrowserLabel = e.getValue();
+                break;
+            }
+        }
+
+        // Check alternative stores
+        for (Map.Entry<String, String> e : ALT_STORES.entrySet()) {
+            if (isPackageEnabled(pm, e.getKey())) {
+                report.altStoreLabel = e.getValue();
+                break;
+            }
+        }
+
+        // Check alternative non-Chinese IME
+        try {
+            InputMethodManager imm = (InputMethodManager) context.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                List<InputMethodInfo> imes = imm.getEnabledInputMethodList();
+                if (imes == null || imes.isEmpty()) {
+                    imes = imm.getInputMethodList();
+                }
+                if (imes != null) {
+                    for (InputMethodInfo info : imes) {
+                        String pkg = info.getPackageName();
+                        if (!"com.baidu.input_vivo".equals(pkg) && !"com.vivo.ai.ime.nex".equals(pkg)) {
+                            report.altImeId = info.getId();
+                            CharSequence lbl = info.loadLabel(pm);
+                            report.altImeLabel = lbl != null ? lbl.toString() : pkg;
+                            break;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+
+        // Scan Level 1
+        for (String pkg : LEVEL1_ISOLATED_BLOAT) {
+            inspectCandidate(pm, pkg, report.level1Active, report);
+        }
+
+        // Scan 1B Background Mute
+        for (String pkg : BACKGROUND_MUTE_PACKAGES) {
+            PackageInfo pi = getPkgInfo(pm, pkg);
+            if (pi != null && pi.applicationInfo != null && pi.applicationInfo.enabled) {
+                report.bgMuteActive.add(pkg);
+            }
+        }
+
+        // Scan Level 2 Replaceable
+        if (isSafePackageEnabled(pm, "com.vivo.browser", report)) {
+            report.browserActive = true;
+        } else if (isPackageDisabledKnown(pm, "com.vivo.browser")) {
+            report.alreadyDisabledCount++;
+            report.allDisabledKnown.add("com.vivo.browser");
+        }
+
+        for (String imePkg : Arrays.asList("com.baidu.input_vivo", "com.vivo.ai.ime.nex")) {
+            inspectCandidate(pm, imePkg, report.chineseImesActive, report);
+        }
+
+        if (isSafePackageEnabled(pm, "com.bbk.appstore", report)) {
+            report.appStoreActive = true;
+        } else if (isPackageDisabledKnown(pm, "com.bbk.appstore")) {
+            report.alreadyDisabledCount++;
+            report.allDisabledKnown.add("com.bbk.appstore");
+        }
+
+        // Scan Level 3 Media/Promo
+        for (String pkg : LEVEL3_CHINESE_MEDIA) {
+            inspectCandidate(pm, pkg, report.level3Active, report);
+        }
+
+        SharedPreferences sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        Set<String> disHist = sp.getStringSet(KEY_DISABLED_HISTORY, Collections.<String>emptySet());
+        Set<String> muteHist = sp.getStringSet(KEY_MUTED_HISTORY, Collections.<String>emptySet());
+        Set<String> combined = new HashSet<>(disHist);
+        combined.addAll(muteHist);
+        report.storedUndoCount = combined.size();
+        report.hasHistory = !combined.isEmpty();
+
+        return report;
+    }
+
+    private static void inspectCandidate(PackageManager pm, String pkg, List<String> activeOut, AuditReport report) {
+        if (PROTECTED_PACKAGES.contains(pkg)) {
+            report.protectedSkipped++;
+            return;
+        }
+        PackageInfo pi = getPkgInfo(pm, pkg);
+        if (pi == null || pi.applicationInfo == null) {
+            return;
+        }
+        if (!pi.applicationInfo.enabled) {
+            report.alreadyDisabledCount++;
+            report.allDisabledKnown.add(pkg);
+            return;
+        }
+        if (isSystemBound(pi)) {
+            report.protectedSkipped++;
+            return;
+        }
+        activeOut.add(pkg);
+    }
+
+    private static boolean isSafePackageEnabled(PackageManager pm, String pkg, AuditReport report) {
+        if (PROTECTED_PACKAGES.contains(pkg)) {
+            report.protectedSkipped++;
+            return false;
+        }
+        PackageInfo pi = getPkgInfo(pm, pkg);
+        if (pi == null || pi.applicationInfo == null || !pi.applicationInfo.enabled) {
+            return false;
+        }
+        if (isSystemBound(pi)) {
+            report.protectedSkipped++;
+            return false;
+        }
+        return true;
+    }
+
+    private static boolean isPackageDisabledKnown(PackageManager pm, String pkg) {
+        PackageInfo pi = getPkgInfo(pm, pkg);
+        return pi != null && pi.applicationInfo != null && !pi.applicationInfo.enabled;
+    }
+
+    private static boolean isPackageEnabled(PackageManager pm, String pkg) {
+        PackageInfo pi = getPkgInfo(pm, pkg);
+        return pi != null && pi.applicationInfo != null && pi.applicationInfo.enabled;
+    }
+
+    private static boolean isSystemBound(PackageInfo pi) {
+        if (!TextUtils.isEmpty(pi.sharedUserId)) {
+            return true;
+        }
+        return pi.applicationInfo != null && (pi.applicationInfo.flags & ApplicationInfo.FLAG_PERSISTENT) != 0;
+    }
+
+    private static PackageInfo getPkgInfo(PackageManager pm, String pkg) {
+        try {
+            return pm.getPackageInfo(pkg, PackageManager.MATCH_DISABLED_COMPONENTS);
+        } catch (PackageManager.NameNotFoundException e) {
+            return null;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    public static void runDebloat(final Context context, final boolean cleanLevel1,
+                                  final boolean cleanLevel2, final boolean cleanLevel3,
+                                  final DebloatCallback callback) {
+        EXECUTOR.execute(new Runnable() {
+            @Override
+            public void run() {
+                if (!ShizukuHelper.isBinderAlive() || !ShizukuHelper.hasPermission()) {
+                    postComplete(callback, false, "Сначала запустите Shizuku и выдайте разрешение приложению.");
+                    return;
+                }
+
+                try {
+                    postProgress(callback, "Сканирование пакетов и проверка защиты...");
+                    AuditReport report = scanSystem(context);
+                    PackageManager pm = context.getPackageManager();
+
+                    List<String> toDisable = new ArrayList<>();
+                    if (cleanLevel1) {
+                        toDisable.addAll(report.level1Active);
+                    }
+                    if (cleanLevel2) {
+                        if (report.browserActive && report.altBrowserLabel != null) {
+                            toDisable.add("com.vivo.browser");
+                        }
+                        if (!report.chineseImesActive.isEmpty() && report.altImeId != null) {
+                            postProgress(callback, "Переключение клавиатуры на " + report.altImeLabel + "...");
+                            String safeIme = report.altImeId.replace("'", "");
+                            ShizukuHelper.ExecResult imeRes = ShizukuHelper.exec(
+                                    "ime enable '" + safeIme + "'; ime set '" + safeIme + "'"
+                            );
+                            if (imeRes.stdout.contains("selected")) {
+                                toDisable.addAll(report.chineseImesActive);
+                            }
+                        }
+                        if (report.appStoreActive && report.altStoreLabel != null) {
+                            toDisable.add("com.bbk.appstore");
+                        }
+                    }
+                    if (cleanLevel3) {
+                        toDisable.addAll(report.level3Active);
+                    }
+
+                    // Double-check runtime safety before invoking shell
+                    List<String> verifiedTargets = new ArrayList<>();
+                    for (String pkg : toDisable) {
+                        if (PROTECTED_PACKAGES.contains(pkg)) {
+                            continue;
+                        }
+                        PackageInfo pi = getPkgInfo(pm, pkg);
+                        if (pi != null && !isSystemBound(pi)) {
+                            verifiedTargets.add(pkg);
+                        }
+                    }
+
+                    Set<String> newlyDisabled = new LinkedHashSet<>();
+                    Set<String> newlyMuted = new LinkedHashSet<>();
+
+                    if (!verifiedTargets.isEmpty()) {
+                        int total = verifiedTargets.size();
+                        int batchSize = 8;
+                        for (int start = 0; start < total; start += batchSize) {
+                            int end = Math.min(start + batchSize, total);
+                            postProgress(callback, "Отключение китайских служб (" + end + "/" + total + ")...");
+                            StringBuilder cmd = new StringBuilder();
+                            for (int i = start; i < end; i++) {
+                                String pkg = verifiedTargets.get(i);
+                                cmd.append("OUT=$(timeout 5 pm disable-user --user 0 ").append(pkg).append(" 2>&1); ")
+                                   .append("case \"$OUT\" in ")
+                                   .append("*disabled-user*|*'new state'*) echo \"DIS:").append(pkg).append("\" ;; ")
+                                   .append("*'no root'*|*'Cannot disable'*|*SecurityException*|*'only root'*) ")
+                                   .append("cmd appops set ").append(pkg).append(" RUN_ANY_IN_BACKGROUND ignore >/dev/null 2>&1; ")
+                                   .append("cmd appops set ").append(pkg).append(" RUN_IN_BACKGROUND ignore >/dev/null 2>&1; ")
+                                   .append("cmd appops set ").append(pkg).append(" POST_NOTIFICATION ignore >/dev/null 2>&1; ")
+                                   .append("am set-standby-bucket ").append(pkg).append(" restricted >/dev/null 2>&1; ")
+                                   .append("am force-stop ").append(pkg).append(" >/dev/null 2>&1; ")
+                                   .append("echo \"MUTE:").append(pkg).append("\" ;; ")
+                                   .append("*) echo \"SKIP:").append(pkg).append("\" ;; ")
+                                   .append("esac; ");
+                            }
+                            ShizukuHelper.ExecResult res = ShizukuHelper.exec(cmd.toString());
+                            parseBatchOutput(res.stdout, newlyDisabled, newlyMuted);
+                        }
+                    }
+
+                    // Background mute for 1B system-bound apps (never disabled to keep LockScreen/Settings intact)
+                    if (cleanLevel1 && !report.bgMuteActive.isEmpty()) {
+                        postProgress(callback, "Фоновое ограничение системных лент (0% риска)...");
+                        StringBuilder muteCmd = new StringBuilder();
+                        for (String pkg : report.bgMuteActive) {
+                            muteCmd.append("cmd appops set ").append(pkg).append(" RUN_ANY_IN_BACKGROUND ignore >/dev/null 2>&1; ")
+                                   .append("cmd appops set ").append(pkg).append(" RUN_IN_BACKGROUND ignore >/dev/null 2>&1; ")
+                                   .append("cmd appops set ").append(pkg).append(" POST_NOTIFICATION ignore >/dev/null 2>&1; ")
+                                   .append("am set-standby-bucket ").append(pkg).append(" restricted >/dev/null 2>&1; ")
+                                   .append("am force-stop ").append(pkg).append(" >/dev/null 2>&1; ")
+                                   .append("echo \"MUTE:").append(pkg).append("\"; ");
+                        }
+                        ShizukuHelper.ExecResult mRes = ShizukuHelper.exec(muteCmd.toString());
+                        parseBatchOutput(mRes.stdout, newlyDisabled, newlyMuted);
+                    }
+
+                    saveHistory(context, newlyDisabled, newlyMuted);
+
+                    String summary;
+                    if (newlyDisabled.isEmpty() && newlyMuted.isEmpty()) {
+                        summary = "Система уже очищена или выбранные категории не содержат активного балласта.";
+                    } else {
+                        summary = "Готово! Отключено приложений: " + newlyDisabled.size()
+                                + ", заморожено в фоне: " + newlyMuted.size()
+                                + ".\n\nЯдро OriginOS, камера, Gboard и перехват Gemini не затронуты. При необходимости все изменения можно вернуть в 1 клик.";
+                    }
+                    postComplete(callback, true, summary);
+                } catch (Throwable t) {
+                    postComplete(callback, false, "Ошибка очистки: " + t.getMessage());
+                }
+            }
+        });
+    }
+
+    public static void runRestore(final Context context, final DebloatCallback callback) {
+        EXECUTOR.execute(new Runnable() {
+            @Override
+            public void run() {
+                if (!ShizukuHelper.isBinderAlive() || !ShizukuHelper.hasPermission()) {
+                    postComplete(callback, false, "Сначала запустите Shizuku и выдайте разрешение приложению.");
+                    return;
+                }
+                try {
+                    postProgress(callback, "Подготовка списка восстановления...");
+                    SharedPreferences sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+                    Set<String> disabledSet = new LinkedHashSet<>(sp.getStringSet(KEY_DISABLED_HISTORY, Collections.<String>emptySet()));
+                    Set<String> mutedSet = new LinkedHashSet<>(sp.getStringSet(KEY_MUTED_HISTORY, Collections.<String>emptySet()));
+
+                    // Also include any known debloat candidates currently disabled on device (e.g. if cleaned earlier via PC script)
+                    AuditReport report = scanSystem(context);
+                    disabledSet.addAll(report.allDisabledKnown);
+
+                    if (disabledSet.isEmpty() && mutedSet.isEmpty()) {
+                        postComplete(callback, true, "Нет отключённых или замороженных пакетов для возврата.");
+                        return;
+                    }
+
+                    int restoredCount = 0;
+                    if (!disabledSet.isEmpty()) {
+                        List<String> list = new ArrayList<>(disabledSet);
+                        for (int start = 0; start < list.size(); start += 10) {
+                            int end = Math.min(start + 10, list.size());
+                            postProgress(callback, "Восстановление пакетов (" + end + "/" + list.size() + ")...");
+                            StringBuilder cmd = new StringBuilder();
+                            for (int i = start; i < end; i++) {
+                                String pkg = list.get(i);
+                                cmd.append("cmd package install-existing ").append(pkg).append(" >/dev/null 2>&1; ")
+                                   .append("OUT=$(timeout 5 pm enable ").append(pkg).append(" 2>&1); ")
+                                   .append("case \"$OUT\" in *enabled*) echo \"EN:").append(pkg).append("\" ;; esac; ");
+                            }
+                            ShizukuHelper.ExecResult res = ShizukuHelper.exec(cmd.toString());
+                            if (res.stdout != null) {
+                                for (String line : res.stdout.split("\n")) {
+                                    if (line.trim().startsWith("EN:")) {
+                                        restoredCount++;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    int unmutedCount = 0;
+                    if (!mutedSet.isEmpty()) {
+                        postProgress(callback, "Сброс фоновых ограничений...");
+                        StringBuilder cmd = new StringBuilder();
+                        for (String pkg : mutedSet) {
+                            cmd.append("cmd appops set ").append(pkg).append(" RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1; ")
+                               .append("cmd appops set ").append(pkg).append(" RUN_IN_BACKGROUND allow >/dev/null 2>&1; ")
+                               .append("cmd appops set ").append(pkg).append(" POST_NOTIFICATION allow >/dev/null 2>&1; ")
+                               .append("am set-standby-bucket ").append(pkg).append(" active >/dev/null 2>&1; ");
+                            unmutedCount++;
+                        }
+                        ShizukuHelper.exec(cmd.toString());
+                    }
+
+                    sp.edit()
+                            .remove(KEY_DISABLED_HISTORY)
+                            .remove(KEY_MUTED_HISTORY)
+                            .apply();
+
+                    postComplete(callback, true,
+                            "Откат выполнен: включено обратно " + restoredCount
+                                    + " пакетов, сняты фоновые ограничения с " + unmutedCount + " служб.");
+                } catch (Throwable t) {
+                    postComplete(callback, false, "Ошибка отката: " + t.getMessage());
+                }
+            }
+        });
+    }
+
+    private static void parseBatchOutput(String stdout, Set<String> disabledOut, Set<String> mutedOut) {
+        if (TextUtils.isEmpty(stdout)) {
+            return;
+        }
+        String[] lines = stdout.split("\n");
+        for (String raw : lines) {
+            String line = raw.trim();
+            if (line.startsWith("DIS:")) {
+                disabledOut.add(line.substring(4).trim());
+            } else if (line.startsWith("MUTE:")) {
+                mutedOut.add(line.substring(5).trim());
+            }
+        }
+    }
+
+    private static void saveHistory(Context context, Set<String> newlyDisabled, Set<String> newlyMuted) {
+        if (newlyDisabled.isEmpty() && newlyMuted.isEmpty()) {
+            return;
+        }
+        SharedPreferences sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        Set<String> prevDis = new HashSet<>(sp.getStringSet(KEY_DISABLED_HISTORY, Collections.<String>emptySet()));
+        Set<String> prevMute = new HashSet<>(sp.getStringSet(KEY_MUTED_HISTORY, Collections.<String>emptySet()));
+        prevDis.addAll(newlyDisabled);
+        prevMute.addAll(newlyMuted);
+        sp.edit()
+                .putStringSet(KEY_DISABLED_HISTORY, prevDis)
+                .putStringSet(KEY_MUTED_HISTORY, prevMute)
+                .putLong(KEY_LAST_RUN_TIME, System.currentTimeMillis())
+                .apply();
+    }
+
+    private static void postProgress(final DebloatCallback cb, final String msg) {
+        if (cb == null) {
+            return;
+        }
+        MAIN_HANDLER.post(new Runnable() {
+            @Override
+            public void run() {
+                cb.onProgress(msg);
+            }
+        });
+    }
+
+    private static void postComplete(final DebloatCallback cb, final boolean ok, final String msg) {
+        if (cb == null) {
+            return;
+        }
+        MAIN_HANDLER.post(new Runnable() {
+            @Override
+            public void run() {
+                cb.onComplete(ok, msg);
+            }
+        });
+    }
+}

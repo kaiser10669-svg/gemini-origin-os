@@ -63,6 +63,7 @@ public final class EliteUiComponents {
     public static final int ICON_SLIDERS = 15;
     public static final int ICON_LAYERS = 16;
     public static final int ICON_GEAR = 17;
+    public static final int ICON_CLEAN_SHIELD = 18;
 
     public static void attachPressPhysics(final View view, final float minScale) {
         view.setOnTouchListener(new View.OnTouchListener() {
@@ -800,6 +801,24 @@ public final class EliteUiComponents {
                             strokePaint
                     );
                 }
+                break;
+            }
+            case ICON_CLEAN_SHIELD: {
+                path.reset();
+                path.moveTo(cx, cy - s * 0.96f);
+                path.lineTo(cx + s * 0.80f, cy - s * 0.58f);
+                path.lineTo(cx + s * 0.80f, cy + s * 0.08f);
+                path.quadTo(cx + s * 0.70f, cy + s * 0.74f, cx, cy + s * 0.98f);
+                path.quadTo(cx - s * 0.70f, cy + s * 0.74f, cx - s * 0.80f, cy + s * 0.08f);
+                path.lineTo(cx - s * 0.80f, cy - s * 0.58f);
+                path.close();
+                canvas.drawPath(path, strokePaint);
+
+                path.reset();
+                path.moveTo(cx - s * 0.32f, cy + s * 0.04f);
+                path.lineTo(cx - s * 0.06f, cy + s * 0.32f);
+                path.lineTo(cx + s * 0.36f, cy - s * 0.22f);
+                canvas.drawPath(path, strokePaint);
                 break;
             }
             default: {

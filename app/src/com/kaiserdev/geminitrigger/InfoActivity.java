@@ -2,6 +2,7 @@ package com.kaiserdev.geminitrigger;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.app.ProgressDialog;
 import android.app.StatusBarManager;
 import android.content.ComponentName;
@@ -10,6 +11,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
@@ -59,6 +61,7 @@ public class InfoActivity extends Activity {
     private View secureDot;
     private TextView tvSecureState;
     private LinearLayout shizukuActionSlot;
+    private TextView tvDebloatSub;
 
     private int currentTab = 0;
 
@@ -634,6 +637,13 @@ public class InfoActivity extends Activity {
         shizukuSheet.addView(shizukuActionSlot);
         page.addView(shizukuSheet);
 
+        page.addView(createSectionCaption("ОПТИМИЗАЦИЯ ORIGINOS"));
+
+        LinearLayout debloatSheet = createMachinedSheet();
+        tvDebloatSub = new TextView(this);
+        debloatSheet.addView(createDebloatNavRow());
+        page.addView(debloatSheet);
+
         page.addView(createSectionCaption("РАЗРЕШЕНИЯ ORIGINOS 7"));
 
         LinearLayout permSheet = createMachinedSheet();
@@ -726,7 +736,7 @@ public class InfoActivity extends Activity {
         colophon.setPadding(0, dpInt(10), 0, dpInt(8));
 
         TextView tvCol = new TextView(this);
-        tvCol.setText("KAI STUDIO  ·  СБОРКА 3.3.0");
+        tvCol.setText("KAI STUDIO  ·  СБОРКА 3.3.1");
         tvCol.setTextSize(10.5f);
         tvCol.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         tvCol.setLetterSpacing(0.16f);
@@ -1270,6 +1280,38 @@ public class InfoActivity extends Activity {
                 ));
             }
         }
+
+        if (tvDebloatSub != null) {
+            final boolean shizukuReady = shizukuRunning && shizukuPerm;
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    final OriginOsDebloatEngine.AuditReport report = OriginOsDebloatEngine.scanSystem(InfoActivity.this);
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (tvDebloatSub == null || isFinishing() || isDestroyed()) {
+                                return;
+                            }
+                            int activeDisableCount = report.level1Active.size()
+                                    + report.getLevel2EligibleCount()
+                                    + report.getLevel3Count();
+                            if (activeDisableCount > 0) {
+                                tvDebloatSub.setText(
+                                        "Найдено к очистке: " + activeDisableCount
+                                                + (report.bgMuteActive.isEmpty() ? "" : " · Фон: " + report.bgMuteActive.size())
+                                                + (shizukuReady ? " · Готово" : " · Нужен Shizuku")
+                                );
+                            } else if (report.getTotalUndoAvailable() > 0) {
+                                tvDebloatSub.setText("Отключено пакетов: " + report.getTotalUndoAvailable() + " · Доступен откат");
+                            } else {
+                                tvDebloatSub.setText("Система чиста · 75 служб ядра защищены");
+                            }
+                        }
+                    });
+                }
+            }).start();
+        }
     }
 
     private void configureEdgeToEdgeWindow() {
@@ -1421,6 +1463,382 @@ public class InfoActivity extends Activity {
             intent.setData(Uri.parse("package:" + packageName));
             startActivity(intent);
         }
+    }
+
+    private LinearLayout createDebloatNavRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dpInt(15), dpInt(13), dpInt(15), dpInt(13));
+        row.setClickable(true);
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openDebloatSheetDialog();
+            }
+        });
+
+        row.addView(new EliteUiComponents.MonochromeIconWell(this, EliteUiComponents.ICON_CLEAN_SHIELD, 34, true));
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        colLp.setMargins(dpInt(13), 0, dpInt(8), 0);
+        col.setLayoutParams(colLp);
+
+        TextView tvT = new TextView(this);
+        tvT.setText("Очистка китайского балласта");
+        tvT.setTextSize(14f);
+        tvT.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tvT.setTextColor(EliteUiComponents.COL_INK);
+        col.addView(tvT);
+
+        tvDebloatSub.setText("Аудит компонентов OriginOS...");
+        tvDebloatSub.setTextSize(11.5f);
+        tvDebloatSub.setTextColor(EliteUiComponents.COL_SECONDARY);
+        tvDebloatSub.setPadding(0, dpInt(2), 0, 0);
+        col.addView(tvDebloatSub);
+        row.addView(col);
+
+        TextView chevron = new TextView(this);
+        chevron.setText("›");
+        chevron.setTextSize(20f);
+        chevron.setTextColor(EliteUiComponents.COL_GOLD);
+        row.addView(chevron);
+        return row;
+    }
+
+    private void openDebloatSheetDialog() {
+        final OriginOsDebloatEngine.AuditReport report = OriginOsDebloatEngine.scanSystem(this);
+        final boolean shizukuRunning = GeminiPowerService.isShizukuRunning(this);
+        final boolean shizukuPerm = ShizukuHelper.hasPermission();
+        final boolean shizukuReady = shizukuRunning && shizukuPerm;
+
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        }
+
+        LinearLayout outer = new LinearLayout(this);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setPadding(dpInt(16), dpInt(16), dpInt(16), dpInt(16));
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dpInt(18), dpInt(18), dpInt(18), dpInt(18));
+        card.setBackground(new EliteUiComponents.MachinedGlassDrawable(
+                dp, 22f,
+                EliteUiComponents.COL_SURFACE_TOP, EliteUiComponents.COL_SURFACE_BOT,
+                0x35D6B370, 0x16FFFFFF, 0x0AFFFFFF
+        ));
+
+        // Dialog Header
+        LinearLayout hdr = new LinearLayout(this);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        hdr.addView(new EliteUiComponents.MonochromeIconWell(this, EliteUiComponents.ICON_CLEAN_SHIELD, 38, true));
+
+        LinearLayout hdrTxt = new LinearLayout(this);
+        hdrTxt.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams hdrLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        hdrLp.setMargins(dpInt(12), 0, 0, 0);
+        hdrTxt.setLayoutParams(hdrLp);
+
+        TextView tvTitle = new TextView(this);
+        tvTitle.setText("Очистка OriginOS");
+        tvTitle.setTextSize(17f);
+        tvTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tvTitle.setTextColor(EliteUiComponents.COL_INK);
+        hdrTxt.addView(tvTitle);
+
+        TextView tvSub = new TextView(this);
+        tvSub.setText("Anti-Brick профиль без Root  ·  Защита 75 служб");
+        tvSub.setTextSize(11.5f);
+        tvSub.setTextColor(EliteUiComponents.COL_SECONDARY);
+        hdrTxt.addView(tvSub);
+        hdr.addView(hdrTxt);
+        card.addView(hdr);
+
+        View div1 = createRowDivider(0);
+        LinearLayout.LayoutParams divLp1 = (LinearLayout.LayoutParams) div1.getLayoutParams();
+        divLp1.setMargins(0, dpInt(14), 0, dpInt(10));
+        card.addView(div1);
+
+        // Toggle 1: Level 1 + Background Mute
+        final boolean[] selLvl1 = new boolean[]{report.getLevel1TotalCount() > 0};
+        final EliteUiComponents.PrecisionSwitchView sw1 = new EliteUiComponents.PrecisionSwitchView(this, selLvl1[0]);
+        card.addView(createDebloatOptionRow(
+                "Мусор и фоновые ленты (Ур. 1)",
+                "Найдено " + report.level1Active.size() + " к откл. · " + report.bgMuteActive.size() + " в фоне (HiBoard, Quick Apps, виджеты)",
+                sw1,
+                selLvl1
+        ));
+
+        // Toggle 2: Replaceable built-in (with alternative summary)
+        int l2Count = report.getLevel2EligibleCount();
+        StringBuilder altDesc = new StringBuilder();
+        if (report.altBrowserLabel != null && report.browserActive) {
+            altDesc.append(report.altBrowserLabel);
+        }
+        if (report.altImeId != null && !report.chineseImesActive.isEmpty()) {
+            if (altDesc.length() > 0) altDesc.append(" · ");
+            altDesc.append(report.altImeLabel);
+        }
+        if (report.altStoreLabel != null && report.appStoreActive) {
+            if (altDesc.length() > 0) altDesc.append(" · ");
+            altDesc.append(report.altStoreLabel);
+        }
+        final boolean l2Available = l2Count > 0;
+        final boolean[] selLvl2 = new boolean[]{l2Available};
+        final EliteUiComponents.PrecisionSwitchView sw2 = new EliteUiComponents.PrecisionSwitchView(this, selLvl2[0]);
+        sw2.setEnabled(l2Available);
+        card.addView(createDebloatOptionRow(
+                "Браузер Vivo, клавы и V-Appstore",
+                l2Available ? ("Найдено " + l2Count + " · Замена: " + altDesc) : "Защищено или уже оптимизировано",
+                sw2,
+                l2Available ? selLvl2 : new boolean[]{false}
+        ));
+
+        // Toggle 3: Preloaded Chinese Media/Promo
+        final boolean[] selLvl3 = new boolean[]{report.getLevel3Count() > 0};
+        final EliteUiComponents.PrecisionSwitchView sw3 = new EliteUiComponents.PrecisionSwitchView(this, selLvl3[0]);
+        card.addView(createDebloatOptionRow(
+                "Китайские видео, читалки и промо",
+                report.getLevel3Count() > 0
+                        ? ("Найдено " + report.getLevel3Count() + " (Douyin, Kuaishou, Sohu, читалки)")
+                        : "Не найдено или уже отключены",
+                sw3,
+                selLvl3
+        ));
+
+        // Status / Live Progress Box
+        final TextView tvStatusBox = new TextView(this);
+        tvStatusBox.setTextSize(11.5f);
+        tvStatusBox.setTextColor(EliteUiComponents.COL_PLATINUM);
+        tvStatusBox.setPadding(dpInt(12), dpInt(10), dpInt(12), dpInt(10));
+        tvStatusBox.setBackground(new EliteUiComponents.MachinedGlassDrawable(
+                dp, 12f, EliteUiComponents.COL_WELL, EliteUiComponents.COL_WELL,
+                0x1AFFFFFF, 0x0CFFFFFF, 0x06FFFFFF
+        ));
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        stLp.setMargins(0, dpInt(10), 0, dpInt(14));
+        tvStatusBox.setLayoutParams(stLp);
+        if (!shizukuRunning) {
+            tvStatusBox.setText("Для выполнения очистки запустите сервер Shizuku. Уже отключено в системе: " + report.alreadyDisabledCount);
+        } else if (!shizukuPerm) {
+            tvStatusBox.setText("Сервер Shizuku работает — предоставьте приложению доступ для очистки.");
+        } else {
+            tvStatusBox.setText("Используется безопасный pm disable-user (без удаления ядра и запроса пароля Vivo). Полный откат всегда доступен.");
+        }
+        card.addView(tvStatusBox);
+
+        // Action Bar
+        LinearLayout btnBar = new LinearLayout(this);
+        btnBar.setOrientation(LinearLayout.HORIZONTAL);
+        btnBar.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+
+        final TextView btnClose = createDialogPillButton("Закрыть", false);
+        btnClose.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dialog.dismiss();
+            }
+        });
+        btnBar.addView(btnClose);
+
+        final int undoTotal = report.getTotalUndoAvailable();
+        final TextView btnRestore = createDialogPillButton("Откат (" + undoTotal + ")", false);
+        if (undoTotal <= 0 || !shizukuReady) {
+            btnRestore.setVisibility(View.GONE);
+        } else {
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            );
+            rLp.setMargins(dpInt(8), 0, 0, 0);
+            btnRestore.setLayoutParams(rLp);
+        }
+        btnBar.addView(btnRestore);
+
+        String primaryLabel;
+        if (!shizukuRunning) {
+            primaryLabel = ShizukuHelper.isShizukuInstalled(this) ? "Открыть Shizuku" : "Скачать Shizuku";
+        } else if (!shizukuPerm) {
+            primaryLabel = "Дать доступ";
+        } else {
+            primaryLabel = "Очистить";
+        }
+
+        final TextView btnPrimary = createDialogPillButton(primaryLabel, true);
+        LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        pLp.setMargins(dpInt(8), 0, 0, 0);
+        btnPrimary.setLayoutParams(pLp);
+        btnBar.addView(btnPrimary);
+
+        btnRestore.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                btnPrimary.setEnabled(false);
+                btnRestore.setEnabled(false);
+                btnClose.setEnabled(false);
+                OriginOsDebloatEngine.runRestore(InfoActivity.this, new OriginOsDebloatEngine.DebloatCallback() {
+                    @Override
+                    public void onProgress(String statusText) {
+                        tvStatusBox.setText(statusText);
+                    }
+
+                    @Override
+                    public void onComplete(boolean success, String summaryMessage) {
+                        tvStatusBox.setText(summaryMessage);
+                        btnRestore.setVisibility(View.GONE);
+                        btnPrimary.setEnabled(true);
+                        btnClose.setEnabled(true);
+                        updateStatusIndicators();
+                    }
+                });
+            }
+        });
+
+        btnPrimary.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (!shizukuRunning) {
+                    dialog.dismiss();
+                    openOrDownloadShizuku();
+                    return;
+                }
+                if (!shizukuPerm) {
+                    dialog.dismiss();
+                    ShizukuHelper.requestPermission(ShizukuHelper.SHIZUKU_REQ_CODE);
+                    return;
+                }
+                if (!selLvl1[0] && !selLvl2[0] && !selLvl3[0]) {
+                    Toast.makeText(InfoActivity.this, "Выберите хотя бы один уровень очистки", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                btnPrimary.setEnabled(false);
+                btnRestore.setEnabled(false);
+                btnClose.setEnabled(false);
+                dialog.setCancelable(false);
+
+                OriginOsDebloatEngine.runDebloat(
+                        InfoActivity.this, selLvl1[0], selLvl2[0], selLvl3[0],
+                        new OriginOsDebloatEngine.DebloatCallback() {
+                            @Override
+                            public void onProgress(String statusText) {
+                                tvStatusBox.setText(statusText);
+                            }
+
+                            @Override
+                            public void onComplete(boolean success, String summaryMessage) {
+                                dialog.setCancelable(true);
+                                tvStatusBox.setText(summaryMessage);
+                                btnPrimary.setVisibility(View.GONE);
+                                OriginOsDebloatEngine.AuditReport after = OriginOsDebloatEngine.scanSystem(InfoActivity.this);
+                                if (after.getTotalUndoAvailable() > 0) {
+                                    btnRestore.setText("Откат (" + after.getTotalUndoAvailable() + ")");
+                                    btnRestore.setVisibility(View.VISIBLE);
+                                    btnRestore.setEnabled(true);
+                                }
+                                btnClose.setText("Готово");
+                                btnClose.setEnabled(true);
+                                updateStatusIndicators();
+                            }
+                        }
+                );
+            }
+        });
+
+        card.addView(btnBar);
+        outer.addView(card);
+        dialog.setContentView(outer);
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setLayout(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+            );
+        }
+        dialog.show();
+    }
+
+    private LinearLayout createDebloatOptionRow(String title, String subtitle,
+                                                final EliteUiComponents.PrecisionSwitchView sw,
+                                                final boolean[] flagHolder) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dpInt(8), 0, dpInt(8));
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        colLp.setMargins(0, 0, dpInt(12), 0);
+        col.setLayoutParams(colLp);
+
+        TextView tvT = new TextView(this);
+        tvT.setText(title);
+        tvT.setTextSize(13.5f);
+        tvT.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tvT.setTextColor(EliteUiComponents.COL_INK);
+        col.addView(tvT);
+
+        TextView tvS = new TextView(this);
+        tvS.setText(subtitle);
+        tvS.setTextSize(11f);
+        tvS.setTextColor(EliteUiComponents.COL_SECONDARY);
+        tvS.setPadding(0, dpInt(2), 0, 0);
+        col.addView(tvS);
+        row.addView(col);
+
+        sw.setOnToggleListener(new EliteUiComponents.PrecisionSwitchView.OnToggleListener() {
+            @Override
+            public void onToggle(boolean checked) {
+                flagHolder[0] = checked;
+                GeminiPowerService.performHaptic(InfoActivity.this);
+            }
+        });
+        row.addView(sw);
+        if (sw.isEnabled()) {
+            row.setClickable(true);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    boolean next = !sw.isChecked();
+                    sw.setChecked(next, true);
+                    flagHolder[0] = next;
+                    GeminiPowerService.performHaptic(InfoActivity.this);
+                }
+            });
+        }
+        return row;
+    }
+
+    private TextView createDialogPillButton(String label, boolean goldAccent) {
+        TextView btn = new TextView(this);
+        btn.setText(label);
+        btn.setTextSize(12.5f);
+        btn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        btn.setPadding(dpInt(14), dpInt(8), dpInt(14), dpInt(8));
+        if (goldAccent) {
+            btn.setTextColor(0xFF0A0B0E);
+            GradientDrawable gd = new GradientDrawable();
+            gd.setShape(GradientDrawable.RECTANGLE);
+            gd.setCornerRadius(999f);
+            gd.setColor(EliteUiComponents.COL_GOLD);
+            btn.setBackground(gd);
+        } else {
+            btn.setTextColor(EliteUiComponents.COL_PLATINUM);
+            btn.setBackground(new EliteUiComponents.MachinedGlassDrawable(
+                    dp, 999f, EliteUiComponents.COL_WELL, EliteUiComponents.COL_WELL,
+                    0x22FFFFFF, 0x10FFFFFF, 0x06FFFFFF
+            ));
+        }
+        btn.setClickable(true);
+        return btn;
     }
 
     private int dpInt(int v) {
