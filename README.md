@@ -11,13 +11,20 @@
 [![Root](https://img.shields.io/badge/Root-NOT%20REQUIRED-brightgreen?style=for-the-badge)](#)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
 
-[🇷🇺 Инструкция на русском](#-о-проекте) | [🇬🇧 English Documentation](#-about-the-project) | [📥 Скачать APK v3.2.8 (Releases)](releases/Gemini_by_kaiser_v3.2.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
+[🇷🇺 Инструкция на русском](#-о-проекте) | [🇬🇧 English Documentation](#-about-the-project) | [📥 Скачать APK v3.3.0 (Releases)](releases/Gemini_by_kaiser_v3.3.0.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
 
 ---
 
 </div>
 
-### 🆕 Что нового в v3.2.8:
+### 🆕 Что нового в v3.3.0 (KAI Studio Flagship Edition):
+- **💎 Ультра-элитный интерфейс KAI Studio Spatial Dark**: Полный редизайн приложения с режимом Edge-to-Edge, верхним градиентным скримом под статус-бар, анимированным космическим орбом и контурным градиентом медальона, 2×2 Bento-дашбордом живой диагностики, кастомными векторными иконками и фирменными пружинными переключателями без внешних UI-библиотек (вес всего APK — ~283 КБ!).
+- **⚡ Мгновенный запуск без задержки (`0 мс` буфер + кэш Binder IPC)**: Полностью устранён буфер ожидания при перехвате кнопки питания и кэшированы системные дескрипторы `IVoiceInteractionManagerService`.
+- **🎙️ Безотказный авто-старт микрофона (`VOICE_RECOGNITION` + `!isClientSilenced()`)**: Исключено ложное подтверждение микрофона от фонового захвата `MIC` со стороны Vivo Copilot и устранён преждевременный клик по `assistant_robin_mic_button`, который выключал уже стартовавший микрофон в Google App `17.80+`. Резервный дожим микрофона теперь отсчитывает время строго от фактического появления окна `FloatyActivity` на экране.
+- **🧠 Умная логика меню выключения и Auto-TTS**: Повторное удержание открывает меню питания в окне `1.15–3.2 сек` (или до `5 сек`, пока оверлей Gemini открыт на экране), не мешая повторному вызову ассистента после закрытия окна; защита Auto-TTS обновлена под верстку Google App `17.80+`.
+- **🛡️ Фоновая стабильность и чистота ресурсов**: Автоматический контроль `assist_structure_enabled=1` и `assist_screenshot_enabled=1`, фоновая запись настроек только при реальном изменении (без лишних переподключений служб), устранение утечки `HardwareBuffer` в поиске по скриншоту и `deviceidle whitelist` для Google и Gemini в `Install_Gemini.bat` и Shizuku.
+
+### Что было в v3.2.8:
 - **🔥 Фикс Google App 17.80+ (Нативный запуск оверлея Gemini)**: После блокировки `HandsFreeActivity` со стороны Google, вызов переведён на системный `IVoiceInteractionManagerService.showSessionFromSession` (`HiddenApiBypass 6.1`) — нативный оверлей `FloatyActivity` с мгновенным микрофоном, подсветкой краёв и контекстом экрана без root и Shizuku.
 - **🔍 Встроенный нативный Circle to Search**: Больше не требует стороннего MiCTS (MiCTS и Google Объектив остались как резервные варианты).
 - **🛡️ Исправлены 8 найденных при аудите багов**: убраны слепые тапы по экрану других приложений, исправлен пропуск запусков через плитку/ярлык `TriggerActivity` (5/5), починена отправка фото в Gemini и Google Объектив (`ACTION_SEND` + `ClipData`), закрыт `ScreenshotProvider` (`exported="false"`), исправлен чек статуса Shizuku, расширена авто-настройка Shizuku и `Install_Gemini.bat` (больше не перезатирает другие службы спецвозможностей), убран дубль кнопки выключения и снижена нагрузка в `onAccessibilityEvent`.
@@ -46,7 +53,7 @@
 
 ---
 
-## ⚡ Главные возможности (v3.2)
+## ⚡ Главные возможности (v3.3)
 
 | Функция | Описание |
 |---|---|
@@ -82,8 +89,8 @@
 3. Скачайте архив из [Releases](releases/) или папки `installer/`.
 4. Запустите файл `Install_Gemini.bat`. Скрипт сам установит APK, выдаст нужные разрешения и переключит кнопку питания в OriginOS.
 
-### Способ 2: Установка прямо на телефоне (Без ПК)
-1. Установите [Gemini_by_kaiser_v3.2.apk](releases/Gemini_by_kaiser_v3.2.apk).
+### Способ 2: Установка прямо на телефоне (Без ПК / Shizuku)
+1. Установите [Gemini_by_kaiser_v3.3.0.apk](releases/Gemini_by_kaiser_v3.3.0.apk) (или [Gemini_by_kaiser_v3.2.apk](releases/Gemini_by_kaiser_v3.2.apk)).
 2. Если тумблер в *Специальных возможностях* горит серым:
    - Откройте *Настройки -> Приложения -> Gemini by kaiser*.
    - В правом верхнем углу нажмите **3 точки** -> **Разрешить доступ с ограничениями** (Allow restricted settings).

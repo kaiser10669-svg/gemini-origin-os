@@ -4,7 +4,6 @@ import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.content.ClipData;
 import android.content.ComponentName;
-import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -19,15 +18,12 @@ import android.media.AudioRecordingConfiguration;
 import android.media.MediaRecorder;
 import android.net.Uri;
 import android.os.Build;
-import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.provider.Settings;
-import android.util.DisplayMetrics;
-import android.util.Log;
 import android.view.Display;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -42,7 +38,8 @@ import java.util.concurrent.Executor;
 
 public class GeminiPowerService extends AccessibilityService {
 
-    public static GeminiPowerService instance;
+    public static volatile GeminiPowerService instance;
+    public static volatile Runnable statusListener;
     private long lastTriggerTime = 0L;
     private long lastGeminiOpenTime = 0L;
     private long lastCtsTriggerTime = 0L;
@@ -58,8 +55,9 @@ public class GeminiPowerService extends AccessibilityService {
     public static final String PREF_DOUBLE_POWER_MENU = "pref_double_power_menu";
     public static final String PREF_VTOUCH_CTS = "pref_vtouch_cts";
 
-    // Voice session tracking (mic trigger + auto-TTS speech output)
+    // Voice session tracking (mic verification + auto-TTS speech output)
     private long voiceSessionStartTime = 0L;
+    private long floatyVisibleSinceTime = 0L;
     private long lastEventCheckTime = 0L;
     private boolean micConfirmedActive = false;
     private int micAttemptCount = 0;
@@ -133,10 +131,9 @@ public class GeminiPowerService extends AccessibilityService {
                         public void onRecordingConfigChanged(List<AudioRecordingConfiguration> configs) {
                             super.onRecordingConfigChanged(configs);
                             if (voiceSessionStartTime != 0L && !micConfirmedActive) {
-                                if (isAudioRecordingActive(configs)) {
+                                if (isGeminiVoiceRecordingActive(configs)) {
                                     micConfirmedActive = true;
                                     lastPlaybackStatus = "mic_listening_hardware";
-                                    performHaptic(GeminiPowerService.this);
                                     handler.removeCallbacks(micActivationRunnable);
                                 }
                             }
@@ -153,22 +150,30 @@ public class GeminiPowerService extends AccessibilityService {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && audioManager != null) {
             try {
                 List<AudioRecordingConfiguration> configs = audioManager.getActiveRecordingConfigurations();
-                return isAudioRecordingActive(configs);
+                return isGeminiVoiceRecordingActive(configs);
             } catch (Throwable ignored) {
             }
         }
         return false;
     }
 
-    private boolean isAudioRecordingActive(List<AudioRecordingConfiguration> configs) {
+    /**
+     * Checks strictly for an active, UNSILENCED VOICE_RECOGNITION stream.
+     * Vivo Copilot uses AudioSource.MIC (1), whereas Google Gemini exclusively uses
+     * AudioSource.VOICE_RECOGNITION (6). Filtering strictly on VOICE_RECOGNITION + !isClientSilenced()
+     * prevents Vivo Copilot's transient mic capture from falsely confirming Gemini's mic!
+     */
+    private boolean isGeminiVoiceRecordingActive(List<AudioRecordingConfiguration> configs) {
         if (configs == null || configs.isEmpty()) {
             return false;
         }
         for (AudioRecordingConfiguration c : configs) {
             if (c != null) {
                 int src = c.getClientAudioSource();
-                if (src == MediaRecorder.AudioSource.VOICE_RECOGNITION 
-                        || src == MediaRecorder.AudioSource.MIC) {
+                if (src == MediaRecorder.AudioSource.VOICE_RECOGNITION) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && c.isClientSilenced()) {
+                        continue;
+                    }
                     return true;
                 }
             }
@@ -182,44 +187,64 @@ public class GeminiPowerService extends AccessibilityService {
             if (voiceSessionStartTime == 0L || micConfirmedActive) {
                 return;
             }
-            long elapsed = SystemClock.elapsedRealtime() - voiceSessionStartTime;
-            if (elapsed > 3200L) {
+            long now = SystemClock.elapsedRealtime();
+            long sessionElapsed = now - voiceSessionStartTime;
+            if (sessionElapsed > 4500L) {
                 return;
             }
 
-            // 1. If Google VoiceInteraction already started hardware mic recording natively, confirm and stop!
+            // 1. Hardware truth: if Google's VOICE_RECOGNITION AudioRecord is active & unsilenced, we're done!
             if (checkIfRecordingActive()) {
                 micConfirmedActive = true;
                 lastPlaybackStatus = "mic_listening_confirmed";
                 return;
             }
 
-            // 2. NEVER tap blindly on another app's window! Wait until Google FloatyActivity is actually on screen.
+            // 2. Wait until Google FloatyActivity's UI is genuinely visible on screen
             AccessibilityNodeInfo root = findGoogleQuickSearchBoxRoot();
             if (root == null) {
-                handler.postDelayed(this, 220L);
+                floatyVisibleSinceTime = 0L;
+                handler.postDelayed(this, 160L);
                 return;
             }
 
             try {
                 if (hasVisibleNodeWithId(root, ID_VOICE_WAVE)) {
                     micConfirmedActive = true;
-                    lastPlaybackStatus = "mic_listening";
+                    lastPlaybackStatus = "mic_listening_wave";
                     return;
                 }
 
-                // Native VoiceInteraction (vis_session_started) usually opens AudioRecord within 200-900ms.
-                // Give it a short grace window once Floaty appears before clicking the mic node as a fallback.
-                if (elapsed < 1200L) {
-                    handler.postDelayed(this, 250L);
+                boolean barReady = hasVisibleNodeWithId(root, ID_MIC_BUTTON)
+                        || hasVisibleNodeWithId(root, ID_TEXT_QUERY);
+                if (!barReady) {
+                    handler.postDelayed(this, 160L);
                     return;
                 }
 
+                if (floatyVisibleSinceTime == 0L) {
+                    floatyVisibleSinceTime = now;
+                }
+                long visibleMs = now - floatyVisibleSinceTime;
+
+                // Give Google's native VoiceInteraction 650ms AFTER FloatyActivity renders to open AudioRecord.
+                // Never click the mic button prematurely (clicking while active toggles the mic OFF!).
+                if (visibleMs < 650L) {
+                    handler.postDelayed(this, 180L);
+                    return;
+                }
+
+                // Fallback: FloatyActivity has been visible >= 650ms and VOICE_RECOGNITION is still OFF
                 if (micAttemptCount < 2 && !checkIfRecordingActive()) {
+                    boolean useGestureFallback = (micAttemptCount == 1);
                     micAttemptCount++;
-                    if (clickNodeOnlyWithId(root, ID_MIC_BUTTON)) {
-                        lastPlaybackStatus = "mic_node_clicked_" + micAttemptCount;
-                        handler.postDelayed(this, 350L);
+                    if (activateMicButtonNode(root, useGestureFallback)) {
+                        lastPlaybackStatus = useGestureFallback
+                                ? "mic_gesture_fallback_2"
+                                : "mic_action_click_1";
+                        handler.postDelayed(this, 450L);
+                    } else {
+                        handler.postDelayed(this, 250L);
                     }
                 }
             } finally {
@@ -236,7 +261,9 @@ public class GeminiPowerService extends AccessibilityService {
             }
             long elapsed = SystemClock.elapsedRealtime() - voiceSessionStartTime;
             if (elapsed > 35000L) {
-                lastPlaybackStatus = "timed_out";
+                if (!micConfirmedActive) {
+                    lastPlaybackStatus = "timed_out";
+                }
                 voiceSessionStartTime = 0L;
                 return;
             }
@@ -253,6 +280,7 @@ public class GeminiPowerService extends AccessibilityService {
             return;
         }
         svc.voiceSessionStartTime = SystemClock.elapsedRealtime();
+        svc.floatyVisibleSinceTime = 0L;
         svc.lastEventCheckTime = 0L;
         svc.micConfirmedActive = false;
         svc.micAttemptCount = 0;
@@ -260,28 +288,37 @@ public class GeminiPowerService extends AccessibilityService {
         svc.lastPlaybackStatus = "waiting_for_google_window";
         svc.lastPlaybackDescription = "";
 
-        // Safe fallback mic checker (never blind-taps other apps; waits for native AudioRecord first)
         svc.handler.removeCallbacks(svc.micActivationRunnable);
-        svc.handler.postDelayed(svc.micActivationRunnable, 500L);
+        svc.handler.postDelayed(svc.micActivationRunnable, 220L);
 
-        // Relaxed watcher for TTS answer playback
         svc.handler.removeCallbacks(svc.sessionWatcherRunnable);
-        svc.handler.postDelayed(svc.sessionWatcherRunnable, 2000L);
+        svc.handler.postDelayed(svc.sessionWatcherRunnable, 1800L);
     }
 
     private void checkVoiceSessionProgress(long elapsed) {
+        if (!micConfirmedActive && checkIfRecordingActive()) {
+            micConfirmedActive = true;
+            lastPlaybackStatus = "mic_listening_confirmed";
+            handler.removeCallbacks(micActivationRunnable);
+        }
         AccessibilityNodeInfo root = findGoogleQuickSearchBoxRoot();
         if (root == null) {
             return;
         }
         try {
-            if (!micConfirmedActive) {
-                inspectGoogleFloatyForMic(root, elapsed);
-            }
             inspectGoogleFloatyRoot(root, elapsed);
         } finally {
             root.recycle();
         }
+    }
+
+    private boolean isGoogleFloatyVisible() {
+        AccessibilityNodeInfo root = findGoogleQuickSearchBoxRoot();
+        if (root != null) {
+            root.recycle();
+            return true;
+        }
+        return false;
     }
 
     private AccessibilityNodeInfo findGoogleQuickSearchBoxRoot() {
@@ -315,35 +352,28 @@ public class GeminiPowerService extends AccessibilityService {
         return null;
     }
 
-    private void inspectGoogleFloatyForMic(AccessibilityNodeInfo root, long elapsed) {
-        if (hasVisibleNodeWithId(root, ID_VOICE_WAVE) || checkIfRecordingActive()) {
-            micConfirmedActive = true;
-            lastPlaybackStatus = "mic_listening";
-            handler.removeCallbacks(micActivationRunnable);
-            return;
+    private boolean activateMicButtonNode(AccessibilityNodeInfo root, boolean dispatchGestureAtBounds) {
+        if (checkIfRecordingActive()) {
+            return false;
         }
-
-        // Only click mic node as a fallback if native VoiceInteraction didn't open the mic after 1.2s
-        if (elapsed >= 1200L && elapsed <= 3200L && !micConfirmedActive && micAttemptCount < 2) {
-            if (hasVisibleNodeWithId(root, ID_MIC_BUTTON)) {
-                micAttemptCount++;
-                if (clickNodeOnlyWithId(root, ID_MIC_BUTTON)) {
-                    lastPlaybackStatus = "mic_tapped_event_" + micAttemptCount;
-                }
-            }
-        }
-    }
-
-    private boolean clickNodeOnlyWithId(AccessibilityNodeInfo root, String viewId) {
         try {
-            List<AccessibilityNodeInfo> nodes = root.findAccessibilityNodeInfosByViewId(viewId);
+            List<AccessibilityNodeInfo> nodes = root.findAccessibilityNodeInfosByViewId(ID_MIC_BUTTON);
             if (nodes != null && !nodes.isEmpty()) {
                 for (AccessibilityNodeInfo n : nodes) {
                     if (n != null) {
                         if (n.isVisibleToUser() && n.isEnabled()) {
-                            boolean clicked = n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                            Rect bounds = new Rect();
+                            n.getBoundsInScreen(bounds);
+                            boolean validBounds = bounds.width() >= 60 && bounds.height() >= 60
+                                    && bounds.centerX() > 0 && bounds.centerY() > 0;
+                            boolean result;
+                            if (dispatchGestureAtBounds && validBounds) {
+                                result = tapCoordinates(bounds.centerX(), bounds.centerY());
+                            } else {
+                                result = n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                            }
                             n.recycle();
-                            if (clicked) {
+                            if (result) {
                                 return true;
                             }
                         } else {
@@ -352,14 +382,23 @@ public class GeminiPowerService extends AccessibilityService {
                     }
                 }
             }
-            AccessibilityNodeInfo micDesc = findNodeByContentDesc(root, "Микрофон");
+            AccessibilityNodeInfo micDesc = findNodeByExactContentDesc(root, "Микрофон");
             if (micDesc == null) {
-                micDesc = findNodeByContentDesc(root, "Microphone");
+                micDesc = findNodeByExactContentDesc(root, "Microphone");
             }
             if (micDesc != null) {
-                boolean clicked = micDesc.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                Rect bounds = new Rect();
+                micDesc.getBoundsInScreen(bounds);
+                boolean validBounds = bounds.width() >= 60 && bounds.height() >= 60
+                        && bounds.centerX() > 0 && bounds.centerY() > 0;
+                boolean result;
+                if (dispatchGestureAtBounds && validBounds) {
+                    result = tapCoordinates(bounds.centerX(), bounds.centerY());
+                } else {
+                    result = micDesc.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                }
                 micDesc.recycle();
-                return clicked;
+                return result;
             }
         } catch (Throwable ignored) {
         }
@@ -394,12 +433,11 @@ public class GeminiPowerService extends AccessibilityService {
                         if (n.isVisibleToUser() && n.isEnabled()) {
                             Rect bounds = new Rect();
                             n.getBoundsInScreen(bounds);
-                            n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                            boolean clicked = n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
                             n.recycle();
-                            int cx = bounds.centerX();
-                            int cy = bounds.centerY();
-                            if (cx > 0 && cy > 0 && bounds.width() > 10 && bounds.height() > 10) {
-                                tapCoordinates(cx, cy);
+                            if (!clicked && bounds.centerX() > 0 && bounds.centerY() > 0
+                                    && bounds.width() > 10 && bounds.height() > 10) {
+                                return tapCoordinates(bounds.centerX(), bounds.centerY());
                             }
                             return true;
                         } else {
@@ -408,34 +446,19 @@ public class GeminiPowerService extends AccessibilityService {
                     }
                 }
             }
-            // Fallback search by contentDescription ("Микрофон" / "Microphone")
-            AccessibilityNodeInfo micDesc = findNodeByContentDesc(root, "Микрофон");
-            if (micDesc == null) {
-                micDesc = findNodeByContentDesc(root, "Microphone");
-            }
-            if (micDesc != null) {
-                Rect bounds = new Rect();
-                micDesc.getBoundsInScreen(bounds);
-                micDesc.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-                micDesc.recycle();
-                int cx = bounds.centerX();
-                int cy = bounds.centerY();
-                if (cx > 0 && cy > 0 && bounds.width() > 10 && bounds.height() > 10) {
-                    tapCoordinates(cx, cy);
-                }
-                return true;
-            }
         } catch (Throwable ignored) {
         }
         return false;
     }
 
-    private AccessibilityNodeInfo findNodeByContentDesc(AccessibilityNodeInfo root, String query) {
-        if (root == null) return null;
+    private AccessibilityNodeInfo findNodeByExactContentDesc(AccessibilityNodeInfo root, String expected) {
+        if (root == null) {
+            return null;
+        }
         try {
             CharSequence cd = root.getContentDescription();
-            if (cd != null && cd.toString().toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT))) {
-                if (root.isVisibleToUser()) {
+            if (cd != null && expected.equalsIgnoreCase(cd.toString().trim())) {
+                if (root.isVisibleToUser() && root.isEnabled()) {
                     return root;
                 }
             }
@@ -443,7 +466,7 @@ public class GeminiPowerService extends AccessibilityService {
             for (int i = 0; i < childCount; i++) {
                 AccessibilityNodeInfo child = root.getChild(i);
                 if (child != null) {
-                    AccessibilityNodeInfo match = findNodeByContentDesc(child, query);
+                    AccessibilityNodeInfo match = findNodeByExactContentDesc(child, expected);
                     if (match != null) {
                         if (match != child) {
                             child.recycle();
@@ -466,22 +489,12 @@ public class GeminiPowerService extends AccessibilityService {
             try {
                 Path clickPath = new Path();
                 clickPath.moveTo(x, y);
-                clickPath.lineTo(x, y + 2);
+                clickPath.lineTo(x, y + 1);
                 GestureDescription.StrokeDescription stroke =
                         new GestureDescription.StrokeDescription(clickPath, 0, 40);
                 GestureDescription.Builder builder = new GestureDescription.Builder();
                 builder.addStroke(stroke);
-                return dispatchGesture(builder.build(), new AccessibilityService.GestureResultCallback() {
-                    @Override
-                    public void onCompleted(GestureDescription gestureDescription) {
-                        lastPlaybackStatus = "gesture_completed";
-                    }
-
-                    @Override
-                    public void onCancelled(GestureDescription gestureDescription) {
-                        lastPlaybackStatus = "gesture_cancelled";
-                    }
-                }, null);
+                return dispatchGesture(builder.build(), null, null);
             } catch (Throwable ignored) {
             }
         }
@@ -493,37 +506,39 @@ public class GeminiPowerService extends AccessibilityService {
             return;
         }
 
-        // Once the user has spoken and Gemini renders the response card (ID_PLAYBACK_ICON becomes visible),
-        // automatically click the speaker/playback icon if TTS is not already playing out loud!
-        if (!playbackAutoClicked && elapsed >= 1200L && elapsed <= 35000L) {
+        // Never auto-click TTS playback while user is still speaking into the microphone
+        if (!playbackAutoClicked && elapsed >= 1400L && elapsed <= 35000L) {
+            if (checkIfRecordingActive() || hasVisibleNodeWithId(root, ID_VOICE_WAVE)) {
+                return;
+            }
             if (hasVisibleNodeWithId(root, ID_PLAYBACK_ICON)) {
-                if (hasVisibleNodeWithId(root, ID_VOICE_WAVE)) {
-                    lastPlaybackStatus = "mic_active";
-                    return;
-                }
                 playbackAutoClicked = true;
                 voiceSessionStartTime = 0L;
                 handler.postDelayed(new Runnable() {
                     @Override
                     public void run() {
                         try {
+                            if (checkIfRecordingActive()) {
+                                return;
+                            }
                             AccessibilityNodeInfo latestRoot = findGoogleQuickSearchBoxRoot();
                             if (latestRoot != null) {
                                 try {
                                     if (!hasVisibleNodeWithId(latestRoot, ID_VOICE_WAVE)) {
-                                        // Smart check: avoid stopping audio if already speaking
                                         List<AccessibilityNodeInfo> list = latestRoot.findAccessibilityNodeInfosByViewId(ID_PLAYBACK_ICON);
                                         if (list != null) {
                                             for (AccessibilityNodeInfo btn : list) {
-                                                if (btn != null && btn.isVisibleToUser() && btn.isEnabled()) {
-                                                    CharSequence desc = btn.getContentDescription();
-                                                    lastPlaybackDescription = desc != null ? desc.toString() : "";
-                                                    String d = lastPlaybackDescription.toLowerCase(Locale.ROOT);
-                                                    if (d.contains("stop") || d.contains("pause")
-                                                            || d.contains("останов") || d.contains("пауз")) {
-                                                        lastPlaybackStatus = "already_playing";
-                                                        btn.recycle();
-                                                        return;
+                                                if (btn != null) {
+                                                    if (btn.isVisibleToUser() && btn.isEnabled()) {
+                                                        CharSequence desc = btn.getContentDescription();
+                                                        lastPlaybackDescription = desc != null ? desc.toString() : "";
+                                                        String d = lastPlaybackDescription.toLowerCase(Locale.ROOT);
+                                                        if (d.contains("stop") || d.contains("pause")
+                                                                || d.contains("останов") || d.contains("пауз")) {
+                                                            lastPlaybackStatus = "already_playing";
+                                                            btn.recycle();
+                                                            return;
+                                                        }
                                                     }
                                                     btn.recycle();
                                                 }
@@ -565,6 +580,11 @@ public class GeminiPowerService extends AccessibilityService {
 
     public static boolean isShizukuRunning(Context context) {
         return ShizukuHelper.isBinderAlive();
+    }
+
+    public static int getTriggerCount() {
+        GeminiPowerService svc = instance;
+        return svc != null ? svc.assistantTriggerCount : 0;
     }
 
     public static boolean isShizukuInstalled(Context context) {
@@ -617,46 +637,55 @@ public class GeminiPowerService extends AccessibilityService {
                 svc.takeScreenshot(Display.DEFAULT_DISPLAY, mainExec, new TakeScreenshotCallback() {
                     @Override
                     public void onSuccess(ScreenshotResult screenshot) {
-                        try {
-                            HardwareBuffer hb = screenshot.getHardwareBuffer();
+                        Bitmap swBmp = null;
+                        try (HardwareBuffer hb = screenshot.getHardwareBuffer()) {
                             ColorSpace cs = screenshot.getColorSpace();
                             Bitmap hwBmp = Bitmap.wrapHardwareBuffer(hb, cs);
                             if (hwBmp != null) {
-                                Bitmap swBmp = hwBmp.copy(Bitmap.Config.ARGB_8888, false);
-                                hwBmp.recycle();
-                                hb.close();
-                                if (swBmp != null) {
-                                    File outFile = ScreenshotProvider.getScreenshotFile(context);
-                                    FileOutputStream fos = new FileOutputStream(outFile);
-                                    swBmp.compress(Bitmap.CompressFormat.JPEG, 92, fos);
-                                    fos.flush();
-                                    fos.close();
-                                    swBmp.recycle();
+                                try {
+                                    swBmp = hwBmp.copy(Bitmap.Config.ARGB_8888, false);
+                                } finally {
+                                    hwBmp.recycle();
+                                }
+                            }
+                        } catch (Throwable ignored) {
+                        }
 
-                                    Uri imageUri = ScreenshotProvider.getScreenshotUri();
-                                    Intent intent = new Intent(Intent.ACTION_SEND);
-                                    intent.setType("image/jpeg");
-                                    intent.putExtra(Intent.EXTRA_STREAM, imageUri);
-                                    intent.setClipData(ClipData.newRawUri("screenshot", imageUri));
-                                    intent.setComponent(new ComponentName(
-                                            GSA_PKG,
-                                            "com.google.android.apps.search.lens.LensShareEntryPointActivity"
-                                    ));
-                                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-                                    try {
-                                        context.startActivity(intent);
-                                    } catch (Throwable t) {
-                                        Intent generic = new Intent(Intent.ACTION_SEND);
-                                        generic.setType("image/jpeg");
-                                        generic.putExtra(Intent.EXTRA_STREAM, imageUri);
-                                        generic.setClipData(ClipData.newRawUri("screenshot", imageUri));
-                                        generic.setPackage(GSA_PKG);
-                                        generic.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-                                        try {
-                                            context.startActivity(generic);
-                                        } catch (Throwable ignored2) {
-                                        }
-                                    }
+                        if (swBmp == null) {
+                            return;
+                        }
+
+                        try {
+                            File outFile = ScreenshotProvider.getScreenshotFile(context);
+                            try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                                swBmp.compress(Bitmap.CompressFormat.JPEG, 92, fos);
+                                fos.flush();
+                            } finally {
+                                swBmp.recycle();
+                            }
+
+                            Uri imageUri = ScreenshotProvider.getScreenshotUri();
+                            Intent intent = new Intent(Intent.ACTION_SEND);
+                            intent.setType("image/jpeg");
+                            intent.putExtra(Intent.EXTRA_STREAM, imageUri);
+                            intent.setClipData(ClipData.newRawUri("screenshot", imageUri));
+                            intent.setComponent(new ComponentName(
+                                    GSA_PKG,
+                                    "com.google.android.apps.search.lens.LensShareEntryPointActivity"
+                            ));
+                            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                            try {
+                                context.startActivity(intent);
+                            } catch (Throwable t) {
+                                Intent generic = new Intent(Intent.ACTION_SEND);
+                                generic.setType("image/jpeg");
+                                generic.putExtra(Intent.EXTRA_STREAM, imageUri);
+                                generic.setClipData(ClipData.newRawUri("screenshot", imageUri));
+                                generic.setPackage(GSA_PKG);
+                                generic.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                                try {
+                                    context.startActivity(generic);
+                                } catch (Throwable ignored2) {
                                 }
                             }
                         } catch (Throwable ignored) {
@@ -676,14 +705,20 @@ public class GeminiPowerService extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
+        VoiceAssistInvoker.warmUp();
         setupAudioRecordingMonitor();
         TriggerActivity.ensureSystemSettingsIfPermitted(this);
+        Runnable l = statusListener;
+        if (l != null) {
+            handler.post(l);
+        }
     }
 
     @Override
     public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
         voiceSessionStartTime = 0L;
+        floatyVisibleSinceTime = 0L;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && audioManager != null && recordingCallback != null) {
             try {
                 audioManager.unregisterAudioRecordingCallback(recordingCallback);
@@ -692,6 +727,10 @@ public class GeminiPowerService extends AccessibilityService {
         }
         if (instance == this) {
             instance = null;
+        }
+        Runnable l = statusListener;
+        if (l != null) {
+            l.run();
         }
         super.onDestroy();
     }
@@ -717,10 +756,10 @@ public class GeminiPowerService extends AccessibilityService {
             }
         }
 
-        // Intercept Vivo Wallet (Double Click Power Button) -> Global Circle to Search (MiCTS)
+        // Intercept Vivo Wallet (Double Click Power Button) -> Global Circle to Search
         if (isPrefEnabled(this, PREF_WALLET_CTS, true) && pkg.contains("vivo.wallet") && !cls.contains("Setting") && !cls.contains("CardBagSetting")) {
             long now = SystemClock.elapsedRealtime();
-            if (now - lastCtsTriggerTime >= 1200L) {
+            if (now - lastCtsTriggerTime >= 1100L) {
                 lastCtsTriggerTime = now;
                 performGlobalAction(GLOBAL_ACTION_BACK);
                 handler.postDelayed(new Runnable() {
@@ -728,15 +767,15 @@ public class GeminiPowerService extends AccessibilityService {
                     public void run() {
                         triggerCircleToSearch(GeminiPowerService.this);
                     }
-                }, 80L);
+                }, 40L);
             }
             return;
         }
 
-        // Intercept Vivo's Chinese VTouch screen recognition -> Global Google Circle to Search
+        // Intercept Vivo's Chinese VTouch screen recognition -> Global Circle to Search
         if (isPrefEnabled(this, PREF_VTOUCH_CTS, true) && "com.vivo.vtouch".equals(pkg) && !cls.contains("Setting") && !cls.contains("FAQ")) {
             long now = SystemClock.elapsedRealtime();
-            if (now - lastCtsTriggerTime >= 1500L) {
+            if (now - lastCtsTriggerTime >= 1300L) {
                 lastCtsTriggerTime = now;
                 performGlobalAction(GLOBAL_ACTION_BACK);
                 handler.postDelayed(new Runnable() {
@@ -744,14 +783,14 @@ public class GeminiPowerService extends AccessibilityService {
                     public void run() {
                         triggerCircleToSearch(GeminiPowerService.this);
                     }
-                }, 100L);
+                }, 50L);
             }
             return;
         }
 
         boolean matched = isVivoCopilotPackage(pkg) && !cls.contains("Setting") && !cls.contains("Preference");
 
-        if (!matched && (pkg == null || pkg.isEmpty()) && event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+        if (!matched && pkg.isEmpty() && event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             try {
                 AccessibilityNodeInfo root = getRootInActiveWindow();
                 if (root != null) {
@@ -769,48 +808,43 @@ public class GeminiPowerService extends AccessibilityService {
             lastAssistantEvent = pkg + "/" + cls;
             long now = SystemClock.elapsedRealtime();
 
-            // 1. Debounce hardware button press:
-            // A physical hold lasts ~1000-1400ms. Discard repeat events from the SAME hold!
-            if (now - lastTriggerTime < 1600L) {
+            // 1. Debounce duplicate window events emitted during the same physical hold (~1.1s)
+            if (now - lastTriggerTime < 1150L) {
                 return;
             }
             lastTriggerTime = now;
             assistantTriggerCount++;
 
-            // 2. Multi-press check: Second deliberate hold within 5.5 seconds -> System Power Dialog
+            // 2. Second deliberate hold -> System Power Dialog (Shutdown / Reboot)
+            // Trigger if second hold arrives within 3.2s OR up to 5.0s while Gemini overlay is still visible
+            long sinceLastGemini = now - lastGeminiOpenTime;
             if (isPrefEnabled(this, PREF_DOUBLE_POWER_MENU, true)
                     && lastGeminiOpenTime != 0L
-                    && (now - lastGeminiOpenTime) >= 1600L
-                    && (now - lastGeminiOpenTime) <= 5500L) {
+                    && sinceLastGemini >= 1150L
+                    && (sinceLastGemini <= 3200L || (sinceLastGemini <= 5000L && isGoogleFloatyVisible()))) {
 
                 lastGeminiOpenTime = 0L;
                 voiceSessionStartTime = 0L;
+                floatyVisibleSinceTime = 0L;
                 handler.removeCallbacks(micActivationRunnable);
                 handler.removeCallbacks(sessionWatcherRunnable);
 
-                // Dismiss Copilot and open System Power Dialog
                 performGlobalAction(GLOBAL_ACTION_BACK);
                 handler.postDelayed(new Runnable() {
                     @Override
                     public void run() {
                         showSystemPowerDialog();
                     }
-                }, 100L);
+                }, 60L);
                 return;
             }
 
-            // 3. First press: launch Gemini
+            // 3. First press: Zero-lag Gemini launch!
+            // Dispatch BACK to close Vivo Copilot immediately (prevents Copilot from grabbing AudioRecord MIC),
+            // AND invoke VoiceInteraction session synchronously at 0ms BEFORE Launcher enters transition freeze!
             lastGeminiOpenTime = now;
-            // Dismiss Vivo's Chinese BlueLM Copilot / Jovi window
             performGlobalAction(GLOBAL_ACTION_BACK);
-
-            // 140ms clean window buffer to ensure Copilot dismissed cleanly before Gemini appears
-            handler.postDelayed(new Runnable() {
-                @Override
-                public void run() {
-                    TriggerActivity.launchGeminiOverlay(GeminiPowerService.this);
-                }
-            }, 140L);
+            TriggerActivity.launchGeminiOverlay(GeminiPowerService.this);
         }
     }
 
@@ -820,10 +854,12 @@ public class GeminiPowerService extends AccessibilityService {
 
     @Override
     protected void dump(FileDescriptor fd, PrintWriter writer, String[] args) {
-        writer.println("Gemini by kaiser v3.2.8 Official");
+        writer.println("Gemini by kaiser v3.3.0 Official");
         writer.println("assistantTriggerCount=" + assistantTriggerCount);
         writer.println("lastAssistantEvent=" + lastAssistantEvent);
         writer.println("voiceSessionActive=" + (voiceSessionStartTime != 0L));
+        writer.println("micConfirmedActive=" + micConfirmedActive);
+        writer.println("micAttemptCount=" + micAttemptCount);
         writer.println("lastPlaybackStatus=" + lastPlaybackStatus);
         writer.println("lastPlaybackDescription=" + lastPlaybackDescription);
         writer.println("mictsInstalled=" + isMictsInstalled(this));

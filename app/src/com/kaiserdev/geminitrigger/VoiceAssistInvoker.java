@@ -33,8 +33,24 @@ public class VoiceAssistInvoker {
     private static volatile boolean exemptionsApplied = false;
     private static volatile String lastError = "none";
 
+    // Cached binder & reflection handles for sub-millisecond invocation
+    private static volatile IBinder cachedBinder;
+    private static volatile Object cachedIvims;
+    private static volatile Class<?> cachedIvimsClass;
+    private static volatile Method cachedGetService;
+    private static volatile Method cachedAsInterface;
+    private static volatile int cachedArgCount = 0; // 4 for API 34+, 3 for older
+
     public static String getLastError() {
         return lastError;
+    }
+
+    public static void warmUp() {
+        ensureExemptions();
+        try {
+            resolveService();
+        } catch (Throwable ignored) {
+        }
     }
 
     private static void ensureExemptions() {
@@ -46,6 +62,37 @@ public class VoiceAssistInvoker {
                 Log.w(TAG, "addHiddenApiExemptions failed", t);
             }
         }
+    }
+
+    private static synchronized Object resolveService() throws Exception {
+        IBinder b = cachedBinder;
+        Object svc = cachedIvims;
+        if (b != null && svc != null && b.isBinderAlive()) {
+            return svc;
+        }
+        if (cachedGetService == null) {
+            Class<?> smClass = Class.forName("android.os.ServiceManager");
+            cachedGetService = smClass.getMethod("getService", String.class);
+        }
+        IBinder binder = (IBinder) cachedGetService.invoke(null, "voiceinteraction");
+        if (binder == null) {
+            cachedBinder = null;
+            cachedIvims = null;
+            return null;
+        }
+        if (cachedAsInterface == null) {
+            Class<?> stubClass = Class.forName("com.android.internal.app.IVoiceInteractionManagerService$Stub");
+            cachedAsInterface = stubClass.getMethod("asInterface", IBinder.class);
+        }
+        if (cachedIvimsClass == null) {
+            cachedIvimsClass = Class.forName("com.android.internal.app.IVoiceInteractionManagerService");
+        }
+        Object ivims = cachedAsInterface.invoke(null, binder);
+        if (ivims != null) {
+            cachedBinder = binder;
+            cachedIvims = ivims;
+        }
+        return ivims;
     }
 
     public static boolean invokeGeminiOverlay(Context context, boolean isLocked) {
@@ -75,30 +122,19 @@ public class VoiceAssistInvoker {
     private static boolean callShowSessionFromSession(Bundle args, int flags) {
         ensureExemptions();
         try {
-            Class<?> smClass = Class.forName("android.os.ServiceManager");
-            Method getService = smClass.getMethod("getService", String.class);
-            IBinder binder = (IBinder) getService.invoke(null, "voiceinteraction");
-            if (binder == null) {
-                lastError = "voiceinteraction_binder_null";
+            Object ivims = resolveService();
+            if (ivims == null || cachedIvimsClass == null) {
+                lastError = "voiceinteraction_service_unavailable";
                 Log.e(TAG, lastError);
                 return false;
             }
 
-            Class<?> stubClass = Class.forName("com.android.internal.app.IVoiceInteractionManagerService$Stub");
-            Method asInterface = stubClass.getMethod("asInterface", IBinder.class);
-            Object ivims = asInterface.invoke(null, binder);
-            if (ivims == null) {
-                lastError = "ivims_null";
-                Log.e(TAG, lastError);
-                return false;
-            }
-
-            Class<?> ivimsClass = Class.forName("com.android.internal.app.IVoiceInteractionManagerService");
             Object result;
-            if (Build.VERSION.SDK_INT >= 34) {
+            int mode = cachedArgCount;
+            if (mode == 4 || (mode == 0 && Build.VERSION.SDK_INT >= 34)) {
                 try {
                     result = HiddenApiBypass.invoke(
-                            ivimsClass,
+                            cachedIvimsClass,
                             ivims,
                             "showSessionFromSession",
                             null,
@@ -106,25 +142,28 @@ public class VoiceAssistInvoker {
                             flags,
                             "hyperOS_home"
                     );
+                    cachedArgCount = 4;
                 } catch (NoSuchMethodException fallback3) {
                     result = HiddenApiBypass.invoke(
-                            ivimsClass,
+                            cachedIvimsClass,
                             ivims,
                             "showSessionFromSession",
                             null,
                             args,
                             flags
                     );
+                    cachedArgCount = 3;
                 }
             } else {
                 result = HiddenApiBypass.invoke(
-                        ivimsClass,
+                        cachedIvimsClass,
                         ivims,
                         "showSessionFromSession",
                         null,
                         args,
                         flags
                 );
+                cachedArgCount = 3;
             }
 
             boolean ok = Boolean.TRUE.equals(result);
@@ -132,6 +171,8 @@ public class VoiceAssistInvoker {
             Log.i(TAG, "showSessionFromSession(flags=" + flags + ") -> " + result);
             return ok;
         } catch (Throwable t) {
+            cachedBinder = null;
+            cachedIvims = null;
             lastError = t.getClass().getSimpleName() + ": " + t.getMessage();
             Log.e(TAG, "showSessionFromSession failed", t);
             return false;

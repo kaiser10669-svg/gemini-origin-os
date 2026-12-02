@@ -180,6 +180,8 @@ public class ShizukuHelper {
 
                     postProgress(callback, "Отключение ограничений энергосбережения...");
                     exec("dumpsys deviceidle whitelist +com.kaiserdev.geminitrigger");
+                    exec("dumpsys deviceidle whitelist +com.google.android.googlequicksearchbox");
+                    exec("dumpsys deviceidle whitelist +com.google.android.apps.bard");
 
                     postProgress(callback, "Назначение Google / Gemini ассистентом...");
                     String gsaVis = "com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService";
@@ -187,6 +189,8 @@ public class ShizukuHelper {
                     exec("settings put secure assistant " + gsaVis);
                     exec("settings put secure voice_interaction_service " + gsaVis);
                     exec("settings put secure voice_recognition_service " + gsaRec);
+                    exec("settings put secure assist_structure_enabled 1");
+                    exec("settings put secure assist_screenshot_enabled 1");
 
                     postProgress(callback, "Включение службы Спец. возможностей...");
                     ExecResult currA11y = exec("settings get secure enabled_accessibility_services");
@@ -207,6 +211,8 @@ public class ShizukuHelper {
                     exec("settings put secure long_press_power_key 1");
                     exec("settings put system vivo_jovi_power_wakeup_switch 1");
                     exec("settings put secure vivo_jovi_power_wakeup_switch 1");
+                    exec("settings put secure copilot_voicewakeup_feedback 0");
+                    exec("settings put secure setting_voice_mode 2");
                     exec("settings put global power_button_long_press 5");
 
                     MAIN_HANDLER.post(new Runnable() {

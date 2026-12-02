@@ -1,10 +1,10 @@
 @echo off
 setlocal
 chcp 65001 >nul
-title Установка Gemini by kaiser v3.2 (Vivo & iQOO OriginOS)
+title Установка Gemini by kaiser v3.3.0 (Vivo & iQOO OriginOS)
 cls
 echo =====================================================================
-echo       GEMINI BY KAISER v3.2 - УСТАНОВЩИК В 1 КЛИК ДЛЯ ORIGINOS
+echo      GEMINI BY KAISER v3.3.0 - УСТАНОВЩИК В 1 КЛИК ДЛЯ ORIGINOS
 echo =====================================================================
 echo.
 echo Подключите ваш Vivo или iQOO по USB к компьютеру.
@@ -43,7 +43,7 @@ for /f "tokens=*" %%m in ('"%ADB%" shell getprop ro.product.model 2^>nul') do ec
 for /f "tokens=*" %%b in ('"%ADB%" shell getprop ro.build.display.id 2^>nul') do echo Прошивка: %%b
 echo.
 
-echo [2/4] Установка приложения Gemini by kaiser v3.2...
+echo [2/4] Установка приложения Gemini by kaiser v3.3.0...
 "%ADB%" install -r -d "%APK%"
 if errorlevel 1 (
     echo [!] Обычная установка не удалась, пробуем установку для user 0...
@@ -57,12 +57,16 @@ echo [3/4] Выдача необходимых системных разреше
 "%ADB%" shell cmd appops set com.kaiserdev.geminitrigger SYSTEM_ALERT_WINDOW allow
 "%ADB%" shell cmd appops set com.kaiserdev.geminitrigger ACCESS_RESTRICTED_SETTINGS allow
 "%ADB%" shell dumpsys deviceidle whitelist +com.kaiserdev.geminitrigger >nul 2>&1
+"%ADB%" shell dumpsys deviceidle whitelist +com.google.android.googlequicksearchbox >nul 2>&1
+"%ADB%" shell dumpsys deviceidle whitelist +com.google.android.apps.bard >nul 2>&1
 echo.
 
 echo [4/4] Активация перехвата кнопки питания и голоса в OriginOS...
 "%ADB%" shell settings put secure assistant com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService
 "%ADB%" shell settings put secure voice_interaction_service com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService
 "%ADB%" shell settings put secure voice_recognition_service com.google.android.googlequicksearchbox/com.google.android.voicesearch.serviceapi.GoogleRecognitionService
+"%ADB%" shell settings put secure assist_structure_enabled 1
+"%ADB%" shell settings put secure assist_screenshot_enabled 1
 "%ADB%" shell settings put secure long_press_power_key 1
 "%ADB%" shell settings put global power_button_long_press 5
 "%ADB%" shell settings put system vivo_jovi_power_wakeup_switch 1

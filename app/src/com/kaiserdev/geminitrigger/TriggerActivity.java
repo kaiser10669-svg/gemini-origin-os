@@ -11,33 +11,57 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import java.io.PrintWriter;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class TriggerActivity extends Activity {
 
-    private static String lastLaunchState = "not_requested";
-    private static boolean lastLaunchLocked = false;
+    private static final ExecutorService SETTINGS_EXECUTOR = Executors.newSingleThreadExecutor();
+    private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
+
+    private static volatile String lastLaunchState = "not_requested";
+    private static volatile boolean lastLaunchLocked = false;
     private boolean launched = false;
 
-    public static void ensureSystemSettingsIfPermitted(Context context) {
+    public static void ensureSystemSettingsIfPermitted(final Context context) {
+        if (context == null) {
+            return;
+        }
+        final Context appCtx = context.getApplicationContext() != null
+                ? context.getApplicationContext()
+                : context;
+        SETTINGS_EXECUTOR.execute(new Runnable() {
+            @Override
+            public void run() {
+                applySystemSettingsSync(appCtx);
+            }
+        });
+    }
+
+    private static void applySystemSettingsSync(Context context) {
         try {
             ContentResolver cr = context.getContentResolver();
             String gsaService = "com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService";
             String gsaRec = "com.google.android.googlequicksearchbox/com.google.android.voicesearch.serviceapi.GoogleRecognitionService";
-            Settings.Secure.putString(cr, "assistant", gsaService);
-            Settings.Secure.putString(cr, "voice_interaction_service", gsaService);
-            Settings.Secure.putString(cr, "voice_recognition_service", gsaRec);
-            Settings.Secure.putInt(cr, "vivo.assistant.jovi.switch", 1);
-            Settings.Secure.putInt(cr, "vivo_jovi_power_wakeup_switch", 1);
-            Settings.Secure.putInt(cr, "copilot_voicewakeup_feedback", 0);
-            Settings.Global.putInt(cr, "power_button_long_press", 5);
-            Settings.Global.putInt(cr, "system_navigation_wake_up_switch", 1);
+
+            // Only write settings if actually changed — avoids perturbing active VoiceInteraction / A11y bindings
+            putSecureStringIfChanged(cr, "assistant", gsaService);
+            putSecureStringIfChanged(cr, "voice_interaction_service", gsaService);
+            putSecureStringIfChanged(cr, "voice_recognition_service", gsaRec);
+            putSecureIntIfChanged(cr, "assist_structure_enabled", 1);
+            putSecureIntIfChanged(cr, "assist_screenshot_enabled", 1);
+            putSecureIntIfChanged(cr, "vivo.assistant.jovi.switch", 1);
+            putSecureIntIfChanged(cr, "vivo_jovi_power_wakeup_switch", 1);
+            putSecureIntIfChanged(cr, "copilot_voicewakeup_feedback", 0);
+            putGlobalIntIfChanged(cr, "power_button_long_press", 5);
+            putGlobalIntIfChanged(cr, "system_navigation_wake_up_switch", 1);
 
             try {
                 if (Settings.System.canWrite(context)) {
-                    Settings.System.putInt(cr, "vivo_jovi_power_wakeup_switch", 1);
-                    Settings.System.putInt(cr, "voicewakeup_switch", 1);
-                    Settings.System.putInt(cr, "wakeup_enhancement_switch", 1);
-                    Settings.System.putInt(cr, "wakeup_enhance_enabled", 1);
+                    putSystemIntIfChanged(cr, "vivo_jovi_power_wakeup_switch", 1);
+                    putSystemIntIfChanged(cr, "voicewakeup_switch", 1);
+                    putSystemIntIfChanged(cr, "wakeup_enhancement_switch", 1);
+                    putSystemIntIfChanged(cr, "wakeup_enhance_enabled", 1);
                 }
             } catch (Throwable ignored) {
             }
@@ -48,7 +72,7 @@ public class TriggerActivity extends Activity {
                 currentA11y = currentA11y.replace("\r", "").replace("\n", "").trim();
                 if (currentA11y.startsWith("null:")) {
                     currentA11y = currentA11y.substring(5);
-                } else if (currentA11y.equals("null")) {
+                } else if ("null".equals(currentA11y)) {
                     currentA11y = "";
                 }
             }
@@ -57,7 +81,47 @@ public class TriggerActivity extends Activity {
             } else if (!currentA11y.contains(myService)) {
                 Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, currentA11y + ":" + myService);
             }
-            Settings.Secure.putInt(cr, Settings.Secure.ACCESSIBILITY_ENABLED, 1);
+            putSecureIntIfChanged(cr, Settings.Secure.ACCESSIBILITY_ENABLED, 1);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void putSecureStringIfChanged(ContentResolver cr, String key, String value) {
+        try {
+            String cur = Settings.Secure.getString(cr, key);
+            if (!value.equals(cur)) {
+                Settings.Secure.putString(cr, key, value);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void putSecureIntIfChanged(ContentResolver cr, String key, int value) {
+        try {
+            int cur = Settings.Secure.getInt(cr, key, Integer.MIN_VALUE);
+            if (cur != value) {
+                Settings.Secure.putInt(cr, key, value);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void putGlobalIntIfChanged(ContentResolver cr, String key, int value) {
+        try {
+            int cur = Settings.Global.getInt(cr, key, Integer.MIN_VALUE);
+            if (cur != value) {
+                Settings.Global.putInt(cr, key, value);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void putSystemIntIfChanged(ContentResolver cr, String key, int value) {
+        try {
+            int cur = Settings.System.getInt(cr, key, Integer.MIN_VALUE);
+            if (cur != value) {
+                Settings.System.putInt(cr, key, value);
+            }
         } catch (Throwable ignored) {
         }
     }
@@ -72,11 +136,13 @@ public class TriggerActivity extends Activity {
         boolean isLocked = km != null && km.isKeyguardLocked();
         lastLaunchLocked = isLocked;
 
-        // SPEED OPTIMIZATION: When screen is unlocked, launch directly with 0ms lag!
-        // Only if screen is locked AND context is a background Service, use TriggerActivity as translucent bridge
+        // When screen is locked and called from background service, use TriggerActivity to wake & occlude keyguard
         if (isLocked && !(context instanceof Activity)) {
             try {
                 Intent bridge = new Intent(context, TriggerActivity.class);
+                bridge.putExtra("inv_type", invocationType);
+                bridge.putExtra("vis_flags", flags);
+                bridge.putExtra("already_haptic", true);
                 bridge.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
                 context.startActivity(bridge);
                 lastLaunchState = "bridge_started";
@@ -85,7 +151,6 @@ public class TriggerActivity extends Activity {
             }
         }
 
-        // Zero-lag instant launch (settings are already persisted at boot / onServiceConnected)
         GeminiPowerService.notifyGeminiSessionStarted();
         launchGeminiIntentOnly(context, isLocked, invocationType, flags);
     }
@@ -96,7 +161,6 @@ public class TriggerActivity extends Activity {
 
     public static void launchGeminiIntentOnly(Context context, boolean isLocked, int invocationType, int flags) {
         // 1. PRIMARY (Google App 17.80+ / Android 11-17): Native VoiceInteractionManagerService session!
-        // Invokes GsaVoiceInteractionService directly as system assistant (FloatyActivity) without THIRD_PARTY block.
         try {
             if (VoiceAssistInvoker.invokeGeminiOverlay(context, isLocked, invocationType, flags)) {
                 lastLaunchState = "vis_session_started";
@@ -108,12 +172,12 @@ public class TriggerActivity extends Activity {
         // 2. FALLBACK 1: Shizuku KEYCODE_ASSIST (219) if Shizuku permission is granted
         try {
             if (ShizukuHelper.hasPermission()) {
-                new Thread(new Runnable() {
+                SETTINGS_EXECUTOR.execute(new Runnable() {
                     @Override
                     public void run() {
                         ShizukuHelper.exec("input keyevent 219");
                     }
-                }).start();
+                });
                 lastLaunchState = "shizuku_assist_key";
                 return;
             }
@@ -159,6 +223,33 @@ public class TriggerActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+        boolean isLocked = km != null && km.isKeyguardLocked();
+        Intent in = getIntent();
+        final int invType = in != null
+                ? in.getIntExtra("inv_type", VoiceAssistInvoker.DEFAULT_INVOCATION_TYPE)
+                : VoiceAssistInvoker.DEFAULT_INVOCATION_TYPE;
+        final int flags = in != null
+                ? in.getIntExtra("vis_flags", VoiceAssistInvoker.DEFAULT_FLAGS)
+                : VoiceAssistInvoker.DEFAULT_FLAGS;
+
+        // FAST PATH (Unlocked): Finish immediately before creating a Surface (prevents 1s AssistStructure transition stall!)
+        if (!isLocked) {
+            launched = true;
+            finish();
+            overridePendingTransition(0, 0);
+            final Context appCtx = getApplicationContext();
+            MAIN_HANDLER.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    launchGeminiOverlay(appCtx, invType, flags);
+                }
+            }, 50L);
+            return;
+        }
+
+        // LOCKED PATH: Wake screen and show over keyguard
         setShowWhenLocked(true);
         setTurnScreenOn(true);
     }
@@ -173,19 +264,26 @@ public class TriggerActivity extends Activity {
     @Override
     protected void onPostResume() {
         super.onPostResume();
-        if (launched) {
+        if (launched || isFinishing()) {
             return;
         }
         launched = true;
         Intent in = getIntent();
-        final int invType = in != null ? in.getIntExtra("inv_type", VoiceAssistInvoker.DEFAULT_INVOCATION_TYPE) : VoiceAssistInvoker.DEFAULT_INVOCATION_TYPE;
-        final int flags = in != null ? in.getIntExtra("vis_flags", VoiceAssistInvoker.DEFAULT_FLAGS) : VoiceAssistInvoker.DEFAULT_FLAGS;
+        final int invType = in != null
+                ? in.getIntExtra("inv_type", VoiceAssistInvoker.DEFAULT_INVOCATION_TYPE)
+                : VoiceAssistInvoker.DEFAULT_INVOCATION_TYPE;
+        final int flags = in != null
+                ? in.getIntExtra("vis_flags", VoiceAssistInvoker.DEFAULT_FLAGS)
+                : VoiceAssistInvoker.DEFAULT_FLAGS;
 
-        // Keep this translucent activity alive while system_server processes showSessionFromSession
-        // (finishing synchronously during transition caused OriginOS to drop every other session).
-        // It finishes cleanly in onPause() once FloatyActivity takes focus, or after a 500ms safety timeout.
-        launchGeminiOverlay(this, invType, flags);
-        new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+        final boolean alreadyHaptic = in != null && in.getBooleanExtra("already_haptic", false);
+        if (!alreadyHaptic) {
+            GeminiPowerService.performHaptic(this);
+        }
+        lastLaunchLocked = true;
+        GeminiPowerService.notifyGeminiSessionStarted();
+        launchGeminiIntentOnly(this, true, invType, flags);
+        MAIN_HANDLER.postDelayed(new Runnable() {
             @Override
             public void run() {
                 if (!isFinishing()) {
