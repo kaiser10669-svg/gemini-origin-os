@@ -11,7 +11,9 @@ bin/
 *.iml
 .vscode/
 
-# OS
+# OS & Debloat Backups
 Thumbs.db
 .DS_Store
 *.log
+installer/backups/
+build_temp/
