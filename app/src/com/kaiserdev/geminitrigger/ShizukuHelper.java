@@ -172,14 +172,21 @@ public class ShizukuHelper {
                 }
 
                 try {
-                    postProgress(callback, "Выдача WRITE_SECURE_SETTINGS...");
+                    postProgress(callback, "Выдача системных разрешений...");
                     exec("pm grant com.kaiserdev.geminitrigger android.permission.WRITE_SECURE_SETTINGS");
-
-                    postProgress(callback, "Разрешение поверх других приложений...");
+                    exec("cmd appops set com.kaiserdev.geminitrigger WRITE_SETTINGS allow");
                     exec("cmd appops set com.kaiserdev.geminitrigger SYSTEM_ALERT_WINDOW allow");
+                    exec("cmd appops set com.kaiserdev.geminitrigger ACCESS_RESTRICTED_SETTINGS allow");
 
                     postProgress(callback, "Отключение ограничений энергосбережения...");
                     exec("dumpsys deviceidle whitelist +com.kaiserdev.geminitrigger");
+
+                    postProgress(callback, "Назначение Google / Gemini ассистентом...");
+                    String gsaVis = "com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService";
+                    String gsaRec = "com.google.android.googlequicksearchbox/com.google.android.voicesearch.serviceapi.GoogleRecognitionService";
+                    exec("settings put secure assistant " + gsaVis);
+                    exec("settings put secure voice_interaction_service " + gsaVis);
+                    exec("settings put secure voice_recognition_service " + gsaRec);
 
                     postProgress(callback, "Включение службы Спец. возможностей...");
                     ExecResult currA11y = exec("settings get secure enabled_accessibility_services");
@@ -197,6 +204,7 @@ public class ShizukuHelper {
                     exec("settings put secure accessibility_enabled 1");
 
                     postProgress(callback, "Настройка удержания питания OriginOS...");
+                    exec("settings put secure long_press_power_key 1");
                     exec("settings put system vivo_jovi_power_wakeup_switch 1");
                     exec("settings put secure vivo_jovi_power_wakeup_switch 1");
                     exec("settings put global power_button_long_press 5");

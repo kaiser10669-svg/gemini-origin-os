@@ -7,6 +7,8 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import java.io.PrintWriter;
 
@@ -61,6 +63,10 @@ public class TriggerActivity extends Activity {
     }
 
     public static void launchGeminiOverlay(Context context) {
+        launchGeminiOverlay(context, VoiceAssistInvoker.DEFAULT_INVOCATION_TYPE, VoiceAssistInvoker.DEFAULT_FLAGS);
+    }
+
+    public static void launchGeminiOverlay(Context context, int invocationType, int flags) {
         GeminiPowerService.performHaptic(context);
         KeyguardManager km = (KeyguardManager) context.getSystemService(Context.KEYGUARD_SERVICE);
         boolean isLocked = km != null && km.isKeyguardLocked();
@@ -81,10 +87,40 @@ public class TriggerActivity extends Activity {
 
         // Zero-lag instant launch (settings are already persisted at boot / onServiceConnected)
         GeminiPowerService.notifyGeminiSessionStarted();
-        launchGeminiIntentOnly(context, isLocked);
+        launchGeminiIntentOnly(context, isLocked, invocationType, flags);
     }
 
     public static void launchGeminiIntentOnly(Context context, boolean isLocked) {
+        launchGeminiIntentOnly(context, isLocked, VoiceAssistInvoker.DEFAULT_INVOCATION_TYPE, VoiceAssistInvoker.DEFAULT_FLAGS);
+    }
+
+    public static void launchGeminiIntentOnly(Context context, boolean isLocked, int invocationType, int flags) {
+        // 1. PRIMARY (Google App 17.80+ / Android 11-17): Native VoiceInteractionManagerService session!
+        // Invokes GsaVoiceInteractionService directly as system assistant (FloatyActivity) without THIRD_PARTY block.
+        try {
+            if (VoiceAssistInvoker.invokeGeminiOverlay(context, isLocked, invocationType, flags)) {
+                lastLaunchState = "vis_session_started";
+                return;
+            }
+        } catch (Throwable ignored) {
+        }
+
+        // 2. FALLBACK 1: Shizuku KEYCODE_ASSIST (219) if Shizuku permission is granted
+        try {
+            if (ShizukuHelper.hasPermission()) {
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        ShizukuHelper.exec("input keyevent 219");
+                    }
+                }).start();
+                lastLaunchState = "shizuku_assist_key";
+                return;
+            }
+        } catch (Throwable ignored) {
+        }
+
+        // 3. FALLBACK 2: Legacy HandsFreeActivity (older Google App versions < 17.80)
         try {
             Intent intent = new Intent("android.speech.action.VOICE_SEARCH_HANDS_FREE");
             intent.setComponent(new ComponentName(
@@ -99,6 +135,7 @@ public class TriggerActivity extends Activity {
         } catch (Throwable ignored) {
         }
 
+        // 4. FALLBACK 3: Standalone Gemini app
         try {
             Intent fallback = new Intent(Intent.ACTION_MAIN);
             fallback.setComponent(new ComponentName(
@@ -116,6 +153,7 @@ public class TriggerActivity extends Activity {
     public static void dumpState(PrintWriter writer) {
         writer.println("lastLaunchState=" + lastLaunchState);
         writer.println("lastLaunchLocked=" + lastLaunchLocked);
+        writer.println("visLastError=" + VoiceAssistInvoker.getLastError());
     }
 
     @Override
@@ -126,14 +164,44 @@ public class TriggerActivity extends Activity {
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        launched = false;
+    }
+
+    @Override
     protected void onPostResume() {
         super.onPostResume();
         if (launched) {
             return;
         }
         launched = true;
-        launchGeminiOverlay(this);
-        finish();
-        overridePendingTransition(0, 0);
+        Intent in = getIntent();
+        final int invType = in != null ? in.getIntExtra("inv_type", VoiceAssistInvoker.DEFAULT_INVOCATION_TYPE) : VoiceAssistInvoker.DEFAULT_INVOCATION_TYPE;
+        final int flags = in != null ? in.getIntExtra("vis_flags", VoiceAssistInvoker.DEFAULT_FLAGS) : VoiceAssistInvoker.DEFAULT_FLAGS;
+
+        // Keep this translucent activity alive while system_server processes showSessionFromSession
+        // (finishing synchronously during transition caused OriginOS to drop every other session).
+        // It finishes cleanly in onPause() once FloatyActivity takes focus, or after a 500ms safety timeout.
+        launchGeminiOverlay(this, invType, flags);
+        new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!isFinishing()) {
+                    finish();
+                    overridePendingTransition(0, 0);
+                }
+            }
+        }, 500L);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (launched && !isFinishing()) {
+            finish();
+            overridePendingTransition(0, 0);
+        }
     }
 }

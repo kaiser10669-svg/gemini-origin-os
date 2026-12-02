@@ -120,7 +120,7 @@ public class InfoActivity extends Activity {
         root.addView(title);
 
         TextView sub = new TextView(this);
-        sub.setText("v3.2.6 Ultimate • by kaiser & Antigravity AI (Official 4PDA Edition)");
+        sub.setText("v3.2.8 Ultimate • by kaiser & Antigravity AI (Official 4PDA Edition)");
         sub.setTextSize(12.5f);
         sub.setTextColor(Color.parseColor("#B294FF"));
         sub.setGravity(Gravity.CENTER);
@@ -179,8 +179,8 @@ public class InfoActivity extends Activity {
         tvA11yVal.setText(a11yActive ? "АКТИВНА ✅" : "ВЫКЛЮЧЕНА ❌");
         tvA11yVal.setTextColor(Color.parseColor(a11yActive ? "#10B981" : "#EF4444"));
 
-        tvMictsVal.setText(mictsInstalled ? "УСТАНОВЛЕН ✅" : "НЕ НАЙДЕН ℹ️");
-        tvMictsVal.setTextColor(Color.parseColor(mictsInstalled ? "#10B981" : "#94A3B8"));
+        tvMictsVal.setText(mictsInstalled ? "ВСТРОЕН + MiCTS ✅" : "ВСТРОЕН (Нативный) ✅");
+        tvMictsVal.setTextColor(Color.parseColor("#10B981"));
 
         if (!shizukuInstalled) {
             tvShizukuVal.setText("НЕ УСТАНОВЛЕН ❌");
@@ -346,7 +346,7 @@ public class InfoActivity extends Activity {
     private void createSettingsCard() {
         LinearLayout card = createCardContainer();
 
-        TextView cardTitle = createSectionHeader("⚙️ Настройки поведения (v3.2)");
+        TextView cardTitle = createSectionHeader("⚙️ Настройки поведения (v3.2.8)");
         card.addView(cardTitle);
 
         card.addView(createSwitchRow(
@@ -358,7 +358,7 @@ public class InfoActivity extends Activity {
 
         card.addView(createSwitchRow(
                 "💳 Двойной клик питания -> Circle to Search",
-                "Мгновенный перехват китайского кошелька Vivo и запуск MiCTS",
+                "Мгновенный перехват китайского кошелька Vivo на встроенный Circle to Search",
                 GeminiPowerService.PREF_WALLET_CTS,
                 true
         ));
@@ -383,15 +383,6 @@ public class InfoActivity extends Activity {
                 GeminiPowerService.PREF_VTOUCH_CTS,
                 true
         ));
-
-        Button btnPowerMenu = createButton("📱 Открыть системное меню выключения", "#475569");
-        btnPowerMenu.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                GeminiPowerService.showSystemPowerDialog();
-            }
-        });
-        card.addView(btnPowerMenu);
 
         root.addView(card);
     }
@@ -460,7 +451,7 @@ public class InfoActivity extends Activity {
         });
         card.addView(btnVoiceWakeup);
 
-        Button btnTestCts = createButton("🔍 Запустить Circle to Search (MiCTS)", "#6B38FB");
+        Button btnTestCts = createButton("🔍 Запустить Circle to Search (Нативный)", "#6B38FB");
         btnTestCts.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -504,13 +495,7 @@ public class InfoActivity extends Activity {
                     i.setComponent(new ComponentName("com.vivo.wallet", "com.vivo.pay.swing.activity.ShortCutSettingActivity"));
                     startActivity(i);
                 } catch (Throwable t) {
-                    try {
-                        Intent i2 = new Intent();
-                        i2.setComponent(new ComponentName("com.android.settings", "com.android.settings.Settings$PowerMenuSettingsActivity"));
-                        startActivity(i2);
-                    } catch (Throwable t2) {
-                        startActivity(new Intent(Settings.ACTION_SETTINGS));
-                    }
+                    startActivity(new Intent(Settings.ACTION_SETTINGS));
                 }
             }
         });

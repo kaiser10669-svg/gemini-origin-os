@@ -55,17 +55,22 @@ echo [3/4] Выдача необходимых системных разреше
 "%ADB%" shell pm grant com.kaiserdev.geminitrigger android.permission.WRITE_SECURE_SETTINGS
 "%ADB%" shell cmd appops set com.kaiserdev.geminitrigger WRITE_SETTINGS allow
 "%ADB%" shell cmd appops set com.kaiserdev.geminitrigger SYSTEM_ALERT_WINDOW allow
-"%ADB%" shell appops set com.kaiserdev.geminitrigger ACCESS_RESTRICTED_SETTINGS allow
+"%ADB%" shell cmd appops set com.kaiserdev.geminitrigger ACCESS_RESTRICTED_SETTINGS allow
+"%ADB%" shell dumpsys deviceidle whitelist +com.kaiserdev.geminitrigger >nul 2>&1
 echo.
 
 echo [4/4] Активация перехвата кнопки питания и голоса в OriginOS...
+"%ADB%" shell settings put secure assistant com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService
+"%ADB%" shell settings put secure voice_interaction_service com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService
+"%ADB%" shell settings put secure voice_recognition_service com.google.android.googlequicksearchbox/com.google.android.voicesearch.serviceapi.GoogleRecognitionService
 "%ADB%" shell settings put secure long_press_power_key 1
 "%ADB%" shell settings put global power_button_long_press 5
 "%ADB%" shell settings put system vivo_jovi_power_wakeup_switch 1
+"%ADB%" shell settings put secure vivo_jovi_power_wakeup_switch 1
 "%ADB%" shell settings put system voicewakeup_switch 1
 "%ADB%" shell settings put secure copilot_voicewakeup_feedback 0
 "%ADB%" shell settings put secure setting_voice_mode 2
-"%ADB%" shell settings put secure enabled_accessibility_services com.kaiserdev.geminitrigger/.GeminiPowerService
+"%ADB%" shell "S='com.kaiserdev.geminitrigger/com.kaiserdev.geminitrigger.GeminiPowerService'; C=$(settings get secure enabled_accessibility_services); case $C in *$S*) ;; ''|null) settings put secure enabled_accessibility_services $S ;; *) settings put secure enabled_accessibility_services $C:$S ;; esac"
 "%ADB%" shell settings put secure accessibility_enabled 1
 echo.
 

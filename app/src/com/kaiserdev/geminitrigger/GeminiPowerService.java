@@ -2,6 +2,7 @@ package com.kaiserdev.geminitrigger;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
+import android.content.ClipData;
 import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.Context;
@@ -59,6 +60,7 @@ public class GeminiPowerService extends AccessibilityService {
 
     // Voice session tracking (mic trigger + auto-TTS speech output)
     private long voiceSessionStartTime = 0L;
+    private long lastEventCheckTime = 0L;
     private boolean micConfirmedActive = false;
     private int micAttemptCount = 0;
     private boolean playbackAutoClicked = false;
@@ -181,33 +183,47 @@ public class GeminiPowerService extends AccessibilityService {
                 return;
             }
             long elapsed = SystemClock.elapsedRealtime() - voiceSessionStartTime;
-            if (elapsed > 2500L) {
+            if (elapsed > 3200L) {
                 return;
             }
 
-            // Check if audio recording is already active
+            // 1. If Google VoiceInteraction already started hardware mic recording natively, confirm and stop!
             if (checkIfRecordingActive()) {
                 micConfirmedActive = true;
                 lastPlaybackStatus = "mic_listening_confirmed";
-                performHaptic(GeminiPowerService.this);
                 return;
             }
 
-            // Calculate precise physical coordinates of the microphone button on Gemini card
-            DisplayMetrics dm = getResources().getDisplayMetrics();
-            int screenWidth = dm.widthPixels;
-            int screenHeight = dm.heightPixels;
-            // Physical button center on Vivo X300 Ultra (1260x2772: 867, 2625)
-            int micX = (int) (screenWidth * 0.6881f);
-            int micY = (int) (screenHeight * 0.94697f);
+            // 2. NEVER tap blindly on another app's window! Wait until Google FloatyActivity is actually on screen.
+            AccessibilityNodeInfo root = findGoogleQuickSearchBoxRoot();
+            if (root == null) {
+                handler.postDelayed(this, 220L);
+                return;
+            }
 
-            micAttemptCount++;
-            lastPlaybackStatus = "mic_tap_phys_" + micAttemptCount;
-            tapCoordinates(micX, micY);
+            try {
+                if (hasVisibleNodeWithId(root, ID_VOICE_WAVE)) {
+                    micConfirmedActive = true;
+                    lastPlaybackStatus = "mic_listening";
+                    return;
+                }
 
-            // Retry after 260ms if still not active and attempt count < 3
-            if (micAttemptCount < 3 && !micConfirmedActive && voiceSessionStartTime != 0L) {
-                handler.postDelayed(this, 260L);
+                // Native VoiceInteraction (vis_session_started) usually opens AudioRecord within 200-900ms.
+                // Give it a short grace window once Floaty appears before clicking the mic node as a fallback.
+                if (elapsed < 1200L) {
+                    handler.postDelayed(this, 250L);
+                    return;
+                }
+
+                if (micAttemptCount < 2 && !checkIfRecordingActive()) {
+                    micAttemptCount++;
+                    if (clickNodeOnlyWithId(root, ID_MIC_BUTTON)) {
+                        lastPlaybackStatus = "mic_node_clicked_" + micAttemptCount;
+                        handler.postDelayed(this, 350L);
+                    }
+                }
+            } finally {
+                root.recycle();
             }
         }
     };
@@ -237,15 +253,16 @@ public class GeminiPowerService extends AccessibilityService {
             return;
         }
         svc.voiceSessionStartTime = SystemClock.elapsedRealtime();
+        svc.lastEventCheckTime = 0L;
         svc.micConfirmedActive = false;
         svc.micAttemptCount = 0;
         svc.playbackAutoClicked = false;
         svc.lastPlaybackStatus = "waiting_for_google_window";
         svc.lastPlaybackDescription = "";
 
-        // Physical mic activation ticker (starts at 290ms when Floaty card has slid up)
+        // Safe fallback mic checker (never blind-taps other apps; waits for native AudioRecord first)
         svc.handler.removeCallbacks(svc.micActivationRunnable);
-        svc.handler.postDelayed(svc.micActivationRunnable, 290L);
+        svc.handler.postDelayed(svc.micActivationRunnable, 500L);
 
         // Relaxed watcher for TTS answer playback
         svc.handler.removeCallbacks(svc.sessionWatcherRunnable);
@@ -299,21 +316,54 @@ public class GeminiPowerService extends AccessibilityService {
     }
 
     private void inspectGoogleFloatyForMic(AccessibilityNodeInfo root, long elapsed) {
-        if (hasVisibleNodeWithId(root, ID_VOICE_WAVE)) {
+        if (hasVisibleNodeWithId(root, ID_VOICE_WAVE) || checkIfRecordingActive()) {
             micConfirmedActive = true;
             lastPlaybackStatus = "mic_listening";
-            performHaptic(this);
+            handler.removeCallbacks(micActivationRunnable);
             return;
         }
 
-        if (elapsed >= 220L && !micConfirmedActive) {
-            if (hasVisibleNodeWithId(root, ID_MIC_BUTTON) || hasVisibleNodeWithId(root, ID_TEXT_QUERY)) {
+        // Only click mic node as a fallback if native VoiceInteraction didn't open the mic after 1.2s
+        if (elapsed >= 1200L && elapsed <= 3200L && !micConfirmedActive && micAttemptCount < 2) {
+            if (hasVisibleNodeWithId(root, ID_MIC_BUTTON)) {
                 micAttemptCount++;
-                if (tapNodeWithId(root, ID_MIC_BUTTON)) {
+                if (clickNodeOnlyWithId(root, ID_MIC_BUTTON)) {
                     lastPlaybackStatus = "mic_tapped_event_" + micAttemptCount;
                 }
             }
         }
+    }
+
+    private boolean clickNodeOnlyWithId(AccessibilityNodeInfo root, String viewId) {
+        try {
+            List<AccessibilityNodeInfo> nodes = root.findAccessibilityNodeInfosByViewId(viewId);
+            if (nodes != null && !nodes.isEmpty()) {
+                for (AccessibilityNodeInfo n : nodes) {
+                    if (n != null) {
+                        if (n.isVisibleToUser() && n.isEnabled()) {
+                            boolean clicked = n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                            n.recycle();
+                            if (clicked) {
+                                return true;
+                            }
+                        } else {
+                            n.recycle();
+                        }
+                    }
+                }
+            }
+            AccessibilityNodeInfo micDesc = findNodeByContentDesc(root, "Микрофон");
+            if (micDesc == null) {
+                micDesc = findNodeByContentDesc(root, "Microphone");
+            }
+            if (micDesc != null) {
+                boolean clicked = micDesc.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                micDesc.recycle();
+                return clicked;
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
     }
 
     private boolean hasVisibleNodeWithId(AccessibilityNodeInfo root, String viewId) {
@@ -514,17 +564,7 @@ public class GeminiPowerService extends AccessibilityService {
     }
 
     public static boolean isShizukuRunning(Context context) {
-        if (ShizukuHelper.isBinderAlive()) {
-            return true;
-        }
-        try {
-            Uri uri = Uri.parse("content://moe.shizuku.privileged.api.shizuku");
-            ContentResolver cr = context.getContentResolver();
-            Bundle res = cr.call(uri, "getVersion", null, null);
-            return res != null;
-        } catch (Throwable ignored) {
-            return false;
-        }
+        return ShizukuHelper.isBinderAlive();
     }
 
     public static boolean isShizukuInstalled(Context context) {
@@ -540,7 +580,15 @@ public class GeminiPowerService extends AccessibilityService {
     public static void triggerCircleToSearch(final Context context) {
         performHaptic(context);
 
-        // 1. TOP PRIORITY: Launch native Circle to Search (MiCTS) with original Google shimmer
+        // 1. TOP PRIORITY: Native Circle to Search directly via VoiceInteractionManagerService
+        try {
+            if (VoiceAssistInvoker.invokeCircleToSearch(context)) {
+                return;
+            }
+        } catch (Throwable ignored) {
+        }
+
+        // 2. Fallback: External MiCTS app if installed
         try {
             PackageManager pm = context.getPackageManager();
             pm.getPackageInfo("com.parallelc.micts", 0);
@@ -552,7 +600,7 @@ public class GeminiPowerService extends AccessibilityService {
         } catch (Throwable ignored) {
         }
 
-        // 2. Standalone fallback (only if MiCTS is not installed): Google Lens Screen Search
+        // 3. Standalone fallback: Google Lens Screen Search
         triggerLensScreenSearch(context);
     }
 
@@ -586,17 +634,28 @@ public class GeminiPowerService extends AccessibilityService {
                                     swBmp.recycle();
 
                                     Uri imageUri = ScreenshotProvider.getScreenshotUri();
-                                    Intent intent = new Intent(Intent.ACTION_VIEW);
-                                    intent.setDataAndType(imageUri, "image/jpeg");
+                                    Intent intent = new Intent(Intent.ACTION_SEND);
+                                    intent.setType("image/jpeg");
+                                    intent.putExtra(Intent.EXTRA_STREAM, imageUri);
+                                    intent.setClipData(ClipData.newRawUri("screenshot", imageUri));
+                                    intent.setComponent(new ComponentName(
+                                            GSA_PKG,
+                                            "com.google.android.apps.search.lens.LensShareEntryPointActivity"
+                                    ));
                                     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-                                    intent.setPackage(GSA_PKG);
                                     try {
                                         context.startActivity(intent);
                                     } catch (Throwable t) {
-                                        Intent generic = new Intent(Intent.ACTION_VIEW);
-                                        generic.setDataAndType(imageUri, "image/jpeg");
+                                        Intent generic = new Intent(Intent.ACTION_SEND);
+                                        generic.setType("image/jpeg");
+                                        generic.putExtra(Intent.EXTRA_STREAM, imageUri);
+                                        generic.setClipData(ClipData.newRawUri("screenshot", imageUri));
+                                        generic.setPackage(GSA_PKG);
                                         generic.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-                                        context.startActivity(generic);
+                                        try {
+                                            context.startActivity(generic);
+                                        } catch (Throwable ignored2) {
+                                        }
                                     }
                                 }
                             }
@@ -648,10 +707,12 @@ public class GeminiPowerService extends AccessibilityService {
         CharSequence clsCs = event.getClassName();
         String cls = clsCs != null ? clsCs.toString() : "";
 
-        // Monitor Google FloatyActivity during active voice session for auto-TTS playback
+        // Monitor Google FloatyActivity during active voice session for auto-TTS playback (throttled)
         if (GSA_PKG.equals(pkg) && voiceSessionStartTime != 0L) {
-            long elapsed = SystemClock.elapsedRealtime() - voiceSessionStartTime;
-            if (elapsed <= 35000L) {
+            long nowEv = SystemClock.elapsedRealtime();
+            long elapsed = nowEv - voiceSessionStartTime;
+            if (elapsed <= 35000L && (nowEv - lastEventCheckTime) >= 300L) {
+                lastEventCheckTime = nowEv;
                 checkVoiceSessionProgress(elapsed);
             }
         }
@@ -688,7 +749,7 @@ public class GeminiPowerService extends AccessibilityService {
             return;
         }
 
-        boolean matched = isVivoCopilotPackage(pkg);
+        boolean matched = isVivoCopilotPackage(pkg) && !cls.contains("Setting") && !cls.contains("Preference");
 
         if (!matched && (pkg == null || pkg.isEmpty()) && event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             try {
@@ -724,6 +785,7 @@ public class GeminiPowerService extends AccessibilityService {
 
                 lastGeminiOpenTime = 0L;
                 voiceSessionStartTime = 0L;
+                handler.removeCallbacks(micActivationRunnable);
                 handler.removeCallbacks(sessionWatcherRunnable);
 
                 // Dismiss Copilot and open System Power Dialog
@@ -758,7 +820,7 @@ public class GeminiPowerService extends AccessibilityService {
 
     @Override
     protected void dump(FileDescriptor fd, PrintWriter writer, String[] args) {
-        writer.println("Gemini by kaiser v3.2 Official");
+        writer.println("Gemini by kaiser v3.2.8 Official");
         writer.println("assistantTriggerCount=" + assistantTriggerCount);
         writer.println("lastAssistantEvent=" + lastAssistantEvent);
         writer.println("voiceSessionActive=" + (voiceSessionStartTime != 0L));

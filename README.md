@@ -11,13 +11,18 @@
 [![Root](https://img.shields.io/badge/Root-NOT%20REQUIRED-brightgreen?style=for-the-badge)](#)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
 
-[🇷🇺 Инструкция на русском](#-о-проекте) | [🇬🇧 English Documentation](#-about-the-project) | [📥 Скачать APK v3.2 (Releases)](releases/Gemini_by_kaiser_v3.2.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
+[🇷🇺 Инструкция на русском](#-о-проекте) | [🇬🇧 English Documentation](#-about-the-project) | [📥 Скачать APK v3.2.8 (Releases)](releases/Gemini_by_kaiser_v3.2.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
 
 ---
 
 </div>
 
-### 🆕 Что нового в v3.2.6:
+### 🆕 Что нового в v3.2.8:
+- **🔥 Фикс Google App 17.80+ (Нативный запуск оверлея Gemini)**: После блокировки `HandsFreeActivity` со стороны Google, вызов переведён на системный `IVoiceInteractionManagerService.showSessionFromSession` (`HiddenApiBypass 6.1`) — нативный оверлей `FloatyActivity` с мгновенным микрофоном, подсветкой краёв и контекстом экрана без root и Shizuku.
+- **🔍 Встроенный нативный Circle to Search**: Больше не требует стороннего MiCTS (MiCTS и Google Объектив остались как резервные варианты).
+- **🛡️ Исправлены 8 найденных при аудите багов**: убраны слепые тапы по экрану других приложений, исправлен пропуск запусков через плитку/ярлык `TriggerActivity` (5/5), починена отправка фото в Gemini и Google Объектив (`ACTION_SEND` + `ClipData`), закрыт `ScreenshotProvider` (`exported="false"`), исправлен чек статуса Shizuku, расширена авто-настройка Shizuku и `Install_Gemini.bat` (больше не перезатирает другие службы спецвозможностей), убран дубль кнопки выключения и снижена нагрузка в `onAccessibilityEvent`.
+
+### Что было в v3.2.6:
 - **⚡ Авто-настройка в 1 клик через Shizuku**: Автоматическая выдача WRITE_SECURE_SETTINGS, активация службы спец. возможностей, отключение энергосбережения и перенаправление кнопки питания прямо из приложения — **без ПК**!
 - **🔑 Полная интеграция API Shizuku**: Отображение статуса сервера и разрешения в реальном времени, встроенный запрос доступа прямо из приложения.
 - **🎙️ Физический авто-клик микрофона Gemini**: Мгновенный переход Gemini в режим прослушивания голоса с аппаратным виброщелчком.
