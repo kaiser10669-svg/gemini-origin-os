@@ -99,12 +99,12 @@
 3. Включите службу в *Специальных возможностях* -> *Скачанные службы* -> *Gemini by kaiser*.
 
 ### 🧹 Безопасная очистка китайского софта (Debloat OriginOS)
-В папке `installer/` добавлен скрипт [Debloat_OriginOS.bat](installer/Debloat_OriginOS.bat) (и движок [Debloat_OriginOS.ps1](installer/Debloat_OriginOS.ps1)) с 3 уровнями очистки, автоматическим бэкапом и функцией отката:
+В папке `installer/` добавлен скрипт [Debloat_OriginOS.bat](installer/Debloat_OriginOS.bat) (и движок [Debloat_OriginOS.ps1](installer/Debloat_OriginOS.ps1)) с живой Anti-Brick защитой (`sharedUserId` / `PERSISTENT` чекер перед каждым удалением), автоматическим бэкапом и функцией отката:
 - **[0] Сухой аудит** — показывает найденный китайский мусор и текущее потребление ОЗУ, ничего не меняя на телефоне.
-- **[1] Базовая очистка OriginOS** — удаляет рекламу, рекомендации (`com.vivo.are`), Quick Apps (`com.vivo.hybrid`), левую ленту `HiBoard`, журнал блокировки, китайские виджеты и телеметрию с железной защитой триггеров Gemini (`copilot`, `wallet`, `SmartKey`, `vtouch`) и камеры Zeiss.
+- **[1] Безопасная очистка OriginOS** — удаляет только полностью изолированные виджеты, рекламу (`com.vivo.are`, `com.vivo.nps`), Quick Apps (`com.vivo.hybrid`) и `HiBoard`, а системно-связанные модули (`magazine`, `sdkplugin`, `familycare.local`, `Tips`, `space`) **не удаляет**, а только тихо глушит в фоне (0% риска для ядра и Настроек). Триггеры Gemini (`copilot`, `wallet`, `SmartKey`, `vtouch`) и камера Zeiss жёстко защищены.
 - **[2] Расширенная очистка** — убирает браузер Vivo, клавиатуры Baidu/Jovi и `V-Appstore` **только** при наличии на устройстве альтернативы (Chrome/Yandex, Gboard/SwiftKey, Google Play/RuStore).
 - **[3] Китайские медиа и промо** — выборочное удаление китайских сервисов из V-Appstore / preload (Douyin, Kuaishou, Sohu, читалки и др.).
-- **[4] Откат** — восстановление системных пакетов из сохранённого бэкапа.
+- **[4] Откат** — восстановление системных пакетов и фоновой активности из сохранённого бэкапа.
 
 ---
 

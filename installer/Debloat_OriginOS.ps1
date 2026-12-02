@@ -96,24 +96,38 @@ $script:ProtectedPackages = @(
     'com.bbk.facewake',
     'com.vivo.networkstate',
     'com.vivo.telephonyapp',
-    'com.vivo.smartanswer'
+    'com.vivo.smartanswer',
+    # Системные/sharedUser/PERSISTENT пакеты OriginOS — защищены от удаления, чтобы телефон не помер!
+    'com.android.bbklog',
+    'com.vivo.vivokaraoke',
+    'com.vivo.gamewatch',
+    'com.bbk.iqoo.logsystem',
+    'com.vivo.car.networking',
+    'com.vivo.doubletimezoneclock',
+    'com.vivo.sdkplugin',
+    'com.vivo.familycare.local',
+    'com.vivo.Tips',
+    'com.vivo.space',
+    'com.vivo.magazine'
 )
 
-# Категория 1: Безопасный китайский мусор, реклама, виджеты, Quick Apps и телеметрия OriginOS
+# Пакеты со скрытыми системными привязками: НЕ удаляются (0% риска краша), а только глушатся в фоне!
+$script:BackgroundMutePackages = [ordered]@{
+    'com.vivo.magazine'         = 'Журнал блокировки (глушится в фоне без сноса ради стабильности LockScreen)'
+    'com.vivo.sdkplugin'        = 'VivoUnion SDK (глушится в фоне без сноса, на него ссылаются dr/epm)'
+    'com.vivo.familycare.local' = 'Family Care Local (глушится в фоне, нужен экрану «Экранное время»)'
+    'com.vivo.Tips'             = 'Подсказки OriginOS (глушатся в фоне)'
+    'com.vivo.space'            = 'Vivo Space (глушится в фоне)'
+}
+
+# Категория 1: Полностью изолированный китайский мусор OriginOS (без sharedUser/PERSISTENT/привязок ядра)
 $script:Level1OriginOsBloat = [ordered]@{
     'com.vivo.are'                      = 'Рекомендации приложений (AppRecommendation)'
     'com.vivo.nps'                      = 'Опросы удовлетворённости Vivo (NPS)'
     'com.vivo.hybrid'                   = 'Движок китайских Quick Apps (без установки)'
-    'com.vivo.sdkplugin'                = 'Китайский игровой/рекламный SDK VivoUnion'
-    'com.bbk.iqoo.logsystem'            = 'Отправка системных логов в Китай (LogSystem)'
-    'com.android.bbklog'                = 'Инженерный сборщик логов BBK'
     'com.vivo.hiboard'                  = 'Китайская левая лента Jovi Home (HiBoard)'
     'com.vivo.puresearch'               = 'Китайский системный поиск PureSearch'
-    'com.vivo.magazine'                 = 'Журнал рекламных обоев экрана блокировки'
-    'com.vivo.space'                    = 'Китайский форум и магазин сообщества Vivo Space'
-    'com.vivo.Tips'                     = 'Советы и подсказки OriginOS (Tips)'
     'com.vivo.cardstore'                = 'Магазин китайских карточек/виджетов'
-    'com.vivo.vivokaraoke'              = 'Китайское караоке (KTV)'
     'com.vivo.walkietalkie'             = 'Рация Vivo (WalkieTalkie)'
     'com.vivo.remoteassistant'          = 'Китайский удалённый помощник Vivo'
     'com.vivo.smartoffice'              = 'Встроенный офисный пакет Vivo (SmartOffice)'
@@ -132,7 +146,6 @@ $script:Level1OriginOsBloat = [ordered]@{
     'com.xtc.originwidget'              = 'Виджет китайских детских часов XTC'
     'com.vivo.sosappwidget'             = 'Виджет SOS (китайский сервис)'
     'com.vivo.familycare.widget'        = 'Виджет Family Care'
-    'com.vivo.familycare.local'         = 'Сервис Family Care Local'
     'com.vivo.wallet.appwidget'         = 'Виджет учёта трат Vivo (сама кнопка Wallet остаётся!)'
     'com.vivo.ese.widget'               = 'Виджет транспортных карт Китая (NfcWidget)'
     'com.vivo.video.widget'             = 'Виджет китайского плеера Vivo Video'
@@ -142,8 +155,6 @@ $script:Level1OriginOsBloat = [ordered]@{
     'com.rongcard.eid'                  = 'Китайский электронный паспорт eID'
     'com.vivo.game'                     = 'Китайский игровой центр Vivo Game Center'
     'com.vivo.gametrain'                = 'Игровой ассистент/тренер Vivo'
-    'com.vivo.gamewatch'                = 'Фоновый трекер GameWatch'
-    'com.vivo.doubletimezoneclock'      = 'Виджет двойных китайских часов'
     'com.vivo.countdownwidget'          = 'Виджет обратного отсчёта Vivo'
     'com.vivo.card'                     = 'Сервис промо-карточек SuperCard'
     'com.vivo.ai.widget.component'      = 'Китайские AI-виджеты (компонент)'
@@ -161,7 +172,6 @@ $script:Level2Replaceable = [ordered]@{
 $script:Level2AutoPackages = [ordered]@{
     'com.baidu.carlife.vivo' = 'Baidu CarLife для Vivo (китайский авторежим)'
     'com.vivo.carlauncher'   = 'Автолаунчер OriginOS CarLauncher'
-    'com.vivo.car.networking' = 'Служба подключения к китайским авто'
 }
 
 # Категория 3: Китайские видео, читалки, шоппинг и промо из V-Appstore / preload
@@ -341,6 +351,7 @@ function Save-Snapshot($inv) {
         SafeSerial   = $safeSerial
         SnapshotPath = $snapPath
         RemovedPath  = (Join-Path $script:BackupDir ("removed_{0}_{1}.txt" -f $safeSerial, $stamp))
+        MutedPath    = (Join-Path $script:BackupDir ("muted_{0}_{1}.txt" -f $safeSerial, $stamp))
     }
 }
 
@@ -358,8 +369,25 @@ function Show-Audit($inv, $ctx) {
             $hit1 += [pscustomobject]@{ Pkg = $kv.Key; Desc = $kv.Value; RamMb = $mb }
         }
     }
-    Write-Host ("[Уровень 1] Безопасный мусор OriginOS: найдено {0} (в ОЗУ сейчас ~{1} МБ)" -f $hit1.Count, [math]::Round($totalMb1, 0)) -ForegroundColor Green
+    Write-Host ("[Уровень 1] Изолированный мусор OriginOS: найдено {0} (в ОЗУ сейчас ~{1} МБ)" -f $hit1.Count, [math]::Round($totalMb1, 0)) -ForegroundColor Green
     foreach ($item in $hit1) {
+        $ramTag = if ($item.RamMb -gt 0) { ("[{0} МБ в ОЗУ] " -f $item.RamMb) } else { "" }
+        Write-Host ("  - {0,-35} {1}{2}" -f $item.Pkg, $ramTag, $item.Desc)
+    }
+
+    Write-Host ""
+    $totalMbMute = 0.0
+    $hitMute = @()
+    foreach ($kv in $script:BackgroundMutePackages.GetEnumerator()) {
+        if ($inv.Installed.Contains($kv.Key) -and -not $inv.Disabled.Contains($kv.Key)) {
+            $mb = 0.0
+            if ($inv.RamByPkg.ContainsKey($kv.Key)) { $mb = [math]::Round($inv.RamByPkg[$kv.Key] / 1024.0, 1) }
+            $totalMbMute += $mb
+            $hitMute += [pscustomobject]@{ Pkg = $kv.Key; Desc = $kv.Value; RamMb = $mb }
+        }
+    }
+    Write-Host ("[Уровень 1B] Ограничение фона (БЕЗ удаления APK, 0% риска): найдено {0} (в ОЗУ ~{1} МБ)" -f $hitMute.Count, [math]::Round($totalMbMute, 0)) -ForegroundColor Cyan
+    foreach ($item in $hitMute) {
         $ramTag = if ($item.RamMb -gt 0) { ("[{0} МБ в ОЗУ] " -f $item.RamMb) } else { "" }
         Write-Host ("  - {0,-35} {1}{2}" -f $item.Pkg, $ramTag, $item.Desc)
     }
@@ -401,9 +429,21 @@ function Show-Audit($inv, $ctx) {
     Write-Host "=================================================================" -ForegroundColor Cyan
 }
 
+function Test-SystemBoundPackage([string]$pkg) {
+    $res = Invoke-Adb @('shell', "dumpsys package $pkg | grep -E 'sharedUser=|^[ ]*flags=\[' | head -n 3")
+    if ($res.Text -match 'sharedUser=') { return 'SHARED_UID' }
+    if ($res.Text -match '\bPERSISTENT\b') { return 'PERSISTENT' }
+    return $null
+}
+
 function Remove-PackageSafely([string]$pkg, [string]$desc, $backupMeta) {
     if ($script:ProtectedPackages -contains $pkg) {
         Write-Host ("  [ПРОПУСК - ЗАЩИЩЁН] {0}" -f $pkg) -ForegroundColor DarkGray
+        return
+    }
+    $boundReason = Test-SystemBoundPackage -pkg $pkg
+    if ($boundReason) {
+        Write-Host ("  [ЗАЩИТА - {0,-10}] {1} (пропущено во избежание сбоя)" -f $boundReason, $pkg) -ForegroundColor DarkYellow
         return
     }
     $r1 = Invoke-Adb @('shell', "pm uninstall -k --user 0 $pkg")
@@ -421,14 +461,30 @@ function Remove-PackageSafely([string]$pkg, [string]$desc, $backupMeta) {
     Write-Host ("  [ПРОПУСК]  {0,-38} -> {1}" -f $pkg, ($r1.Text -replace "`r|`n", " ")) -ForegroundColor DarkYellow
 }
 
+function Silence-BackgroundPackage([string]$pkg, [string]$desc, $backupMeta) {
+    [void](Invoke-Adb @('shell', "cmd appops set $pkg RUN_ANY_IN_BACKGROUND ignore"))
+    [void](Invoke-Adb @('shell', "cmd appops set $pkg RUN_IN_BACKGROUND ignore"))
+    [void](Invoke-Adb @('shell', "cmd appops set $pkg POST_NOTIFICATION ignore"))
+    [void](Invoke-Adb @('shell', "am set-standby-bucket $pkg restricted"))
+    [void](Invoke-Adb @('shell', "am force-stop $pkg"))
+    Write-Host ("  [ПРИГЛУШЁН В ФОНЕ] {0,-32} ({1})" -f $pkg, $desc) -ForegroundColor Cyan
+    Add-Content -Path $backupMeta.MutedPath -Value $pkg -Encoding UTF8
+}
+
 function Invoke-DebloatLevel([int]$level, $inv, $ctx, $backupMeta, [bool]$interactive) {
     Write-Host ("`nСоздан снимок пакетов: {0}" -f $backupMeta.SnapshotPath) -ForegroundColor DarkCyan
 
     if ($level -ge 1) {
-        Write-Host "`n--- Уровень 1: Системный китайский балласт, реклама и виджеты OriginOS ---" -ForegroundColor Cyan
+        Write-Host "`n--- Уровень 1: Изолированный китайский балласт и виджеты OriginOS ---" -ForegroundColor Cyan
         foreach ($kv in $script:Level1OriginOsBloat.GetEnumerator()) {
             if ($inv.Installed.Contains($kv.Key) -and -not $inv.Disabled.Contains($kv.Key)) {
                 Remove-PackageSafely -pkg $kv.Key -desc $kv.Value -backupMeta $backupMeta
+            }
+        }
+        Write-Host "`n--- Уровень 1B: Мягкое ограничение фона (APK не удаляются, 0% риска) ---" -ForegroundColor Cyan
+        foreach ($kv in $script:BackgroundMutePackages.GetEnumerator()) {
+            if ($inv.Installed.Contains($kv.Key) -and -not $inv.Disabled.Contains($kv.Key)) {
+                Silence-BackgroundPackage -pkg $kv.Key -desc $kv.Value -backupMeta $backupMeta
             }
         }
     }
@@ -527,40 +583,64 @@ function Invoke-DebloatLevel([int]$level, $inv, $ctx, $backupMeta, [bool]$intera
 
 function Invoke-RestoreFlow {
     $logs = @(Get-ChildItem -Path $script:BackupDir -Filter 'removed_*.txt' | Sort-Object LastWriteTime -Descending)
-    if ($logs.Count -eq 0) {
-        Write-Host "Нет сохранённых логов removed_*.txt в папке backups." -ForegroundColor Yellow
+    $muteLogs = @(Get-ChildItem -Path $script:BackupDir -Filter 'muted_*.txt' | Sort-Object LastWriteTime -Descending)
+    if ($logs.Count -eq 0 -and $muteLogs.Count -eq 0) {
+        Write-Host "Нет сохранённых логов removed_*.txt / muted_*.txt в папке backups." -ForegroundColor Yellow
         $manualPkg = Read-Host "Введите имя пакета для восстановления (или Enter для выхода)"
         if ($manualPkg.Trim()) {
             $p = $manualPkg.Trim()
             $r = Invoke-Adb @('shell', "cmd package install-existing $p")
             [void](Invoke-Adb @('shell', "pm enable $p"))
+            [void](Invoke-Adb @('shell', "cmd appops set $p RUN_ANY_IN_BACKGROUND allow"))
+            [void](Invoke-Adb @('shell', "cmd appops set $p RUN_IN_BACKGROUND allow"))
+            [void](Invoke-Adb @('shell', "cmd appops set $p POST_NOTIFICATION allow"))
+            [void](Invoke-Adb @('shell', "am set-standby-bucket $p active"))
             Write-Host ("Результат: {0}" -f $r.Text)
         }
         return
     }
 
-    Write-Host "`nДоступные бэкапы для отката:" -ForegroundColor Cyan
-    for ($i = 0; $i -lt [math]::Min($logs.Count, 10); $i++) {
-        $count = @(Get-Content $logs[$i].FullName | Where-Object { $_.Trim() }).Count
-        Write-Host ("  [{0}] {1} ({2} пакетов)" -f ($i + 1), $logs[$i].Name, $count)
-    }
-    $pick = Read-Host "Выберите номер бэкапа (или Enter для последнего #1)"
-    $idx = 1
-    if ($pick.Trim()) {
-        if (-not ([int]::TryParse($pick, [ref]$idx) -and $idx -ge 1 -and $idx -le $logs.Count)) {
-            throw "Неверный номер бэкапа."
+    if ($logs.Count -gt 0) {
+        Write-Host "`nДоступные бэкапы удалённых пакетов:" -ForegroundColor Cyan
+        for ($i = 0; $i -lt [math]::Min($logs.Count, 10); $i++) {
+            $count = @(Get-Content $logs[$i].FullName | Where-Object { $_.Trim() }).Count
+            Write-Host ("  [{0}] {1} ({2} пакетов)" -f ($i + 1), $logs[$i].Name, $count)
+        }
+        $pick = Read-Host "Выберите номер бэкапа (или Enter для последнего #1, S — пропустить)"
+        if ($pick -notmatch '^(s|skip|п)$') {
+            $idx = 1
+            if ($pick.Trim()) {
+                if (-not ([int]::TryParse($pick, [ref]$idx) -and $idx -ge 1 -and $idx -le $logs.Count)) {
+                    throw "Неверный номер бэкапа."
+                }
+            }
+            $targetLog = $logs[$idx - 1].FullName
+            $pkgs = @(Get-Content $targetLog | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
+            Write-Host ("`nВосстанавливаю {0} пакетов из {1}..." -f $pkgs.Count, $logs[$idx - 1].Name) -ForegroundColor Cyan
+            foreach ($p in $pkgs) {
+                $r1 = Invoke-Adb @('shell', "cmd package install-existing $p")
+                $r2 = Invoke-Adb @('shell', "pm enable $p")
+                if ($r1.Text -match 'installed for user' -or $r2.Text -match 'new state: enabled') {
+                    Write-Host ("  [ВОССТАНОВЛЕН] {0}" -f $p) -ForegroundColor Green
+                } else {
+                    Write-Host ("  [ИНФО]         {0} -> {1} (сторонние APK переустановите из Play/Store)" -f $p, ($r1.Text -replace "`r|`n", " ")) -ForegroundColor DarkYellow
+                }
+            }
         }
     }
-    $targetLog = $logs[$idx - 1].FullName
-    $pkgs = @(Get-Content $targetLog | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
-    Write-Host ("`nВосстанавливаю {0} пакетов из {1}..." -f $pkgs.Count, $logs[$idx - 1].Name) -ForegroundColor Cyan
-    foreach ($p in $pkgs) {
-        $r1 = Invoke-Adb @('shell', "cmd package install-existing $p")
-        $r2 = Invoke-Adb @('shell', "pm enable $p")
-        if ($r1.Text -match 'installed for user' -or $r2.Text -match 'new state: enabled') {
-            Write-Host ("  [ВОССТАНОВЛЕН] {0}" -f $p) -ForegroundColor Green
-        } else {
-            Write-Host ("  [ИНФО]         {0} -> {1} (сторонние APK переустановите из Play/Store)" -f $p, ($r1.Text -replace "`r|`n", " ")) -ForegroundColor DarkYellow
+
+    if ($muteLogs.Count -gt 0) {
+        $latestMute = $muteLogs[0].FullName
+        $mPkgs = @(Get-Content $latestMute | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
+        if ($mPkgs.Count -gt 0) {
+            Write-Host ("`nВозвращаю фоновую активность из {0}..." -f $muteLogs[0].Name) -ForegroundColor Cyan
+            foreach ($p in $mPkgs) {
+                [void](Invoke-Adb @('shell', "cmd appops set $p RUN_ANY_IN_BACKGROUND allow"))
+                [void](Invoke-Adb @('shell', "cmd appops set $p RUN_IN_BACKGROUND allow"))
+                [void](Invoke-Adb @('shell', "cmd appops set $p POST_NOTIFICATION allow"))
+                [void](Invoke-Adb @('shell', "am set-standby-bucket $p active"))
+                Write-Host ("  [ФОН ВКЛЮЧЁН]  {0}" -f $p) -ForegroundColor Green
+            }
         }
     }
 }
