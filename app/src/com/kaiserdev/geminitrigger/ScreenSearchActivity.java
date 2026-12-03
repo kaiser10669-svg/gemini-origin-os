@@ -11,6 +11,9 @@ public class ScreenSearchActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         TriggerActivity.ensureSystemSettingsIfPermitted(this);
+        boolean fromQsTile = getIntent() != null && getIntent().getBooleanExtra("from_qs_tile", false);
+        long delayMs = fromQsTile ? 340L : 80L;
+
         finish();
         overridePendingTransition(0, 0);
 
@@ -19,6 +22,6 @@ public class ScreenSearchActivity extends Activity {
             public void run() {
                 GeminiPowerService.triggerCircleToSearch(getApplicationContext());
             }
-        }, 80L);
+        }, delayMs);
     }
 }

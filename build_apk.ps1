@@ -40,13 +40,16 @@ jar.exe uf "$outDir\unsigned.apk" -C "$outDir" classes.dex
 $apkRelease = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.2.apk"
 $apkReleaseV330 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.3.0.apk"
 $apkReleaseV331 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.3.1.apk"
+$apkReleaseV332 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.3.2.apk"
 & "$buildTools\apksigner.bat" sign --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkRelease "$outDir\aligned.apk"
 Copy-Item $apkRelease $apkReleaseV330 -Force
 Copy-Item $apkRelease $apkReleaseV331 -Force
+Copy-Item $apkRelease $apkReleaseV332 -Force
 Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v3.2.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.2_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.3.0_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.3.1_4PDA.apk" -Force
+Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.3.2_4PDA.apk" -Force
 Remove-Item -Recurse -Force $outDir
 
 if (-not $SkipInstall) {

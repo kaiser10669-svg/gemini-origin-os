@@ -47,6 +47,18 @@ public class GeminiPowerService extends AccessibilityService {
     private String lastAssistantEvent = "none";
     private final Handler handler = new Handler(Looper.getMainLooper());
 
+    // Deterministic Wallet/VTouch dismissal before Circle to Search screenshot capture
+    private String pendingCtsMatcher = null;
+    private long pendingCtsStartTime = 0L;
+    private long pendingCtsGoneTime = 0L;
+    private long lastCtsBackTime = 0L;
+    private int pendingCtsBackCount = 0;
+    private boolean pendingCtsSawOverlay = false;
+    private String lastCtsEvent = "none";
+    private String lastCtsStatus = "idle";
+    private long lastCtsDismissMs = 0L;
+    private int lastCtsBackCount = 0;
+
     // Settings Keys
     public static final String PREFS_NAME = "gemini_trigger_prefs";
     public static final String PREF_HAPTIC = "pref_haptic";
@@ -717,6 +729,7 @@ public class GeminiPowerService extends AccessibilityService {
     @Override
     public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        pendingCtsMatcher = null;
         voiceSessionStartTime = 0L;
         floatyVisibleSinceTime = 0L;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && audioManager != null && recordingCallback != null) {
@@ -756,35 +769,32 @@ public class GeminiPowerService extends AccessibilityService {
             }
         }
 
-        // Intercept Vivo Wallet (Double Click Power Button) -> Global Circle to Search
-        if (isPrefEnabled(this, PREF_WALLET_CTS, true) && pkg.contains("vivo.wallet") && !cls.contains("Setting") && !cls.contains("CardBagSetting")) {
-            long now = SystemClock.elapsedRealtime();
-            if (now - lastCtsTriggerTime >= 1100L) {
-                lastCtsTriggerTime = now;
-                performGlobalAction(GLOBAL_ACTION_BACK);
-                handler.postDelayed(new Runnable() {
-                    @Override
-                    public void run() {
-                        triggerCircleToSearch(GeminiPowerService.this);
-                    }
-                }, 40L);
+        // Intercept Vivo Wallet / QuickPay (Double Click Power Button) -> Global Circle to Search
+        if (isPrefEnabled(this, PREF_WALLET_CTS, true)) {
+            if (isVivoWalletOverlay(pkg, cls)) {
+                String matcher = pkg.startsWith("com.vivo.quickpay") ? "com.vivo.quickpay" : "com.vivo.wallet";
+                handleOverlayForCircleToSearch(matcher, pkg, cls);
+                return;
             }
-            return;
+            if (pkg.isEmpty() && (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                    || event.getEventType() == AccessibilityEvent.TYPE_WINDOWS_CHANGED)) {
+                if (isMatchingOverlayVisible("com.vivo.wallet")) {
+                    handleOverlayForCircleToSearch("com.vivo.wallet", "com.vivo.wallet", cls);
+                    return;
+                }
+                if (isMatchingOverlayVisible("com.vivo.quickpay")) {
+                    handleOverlayForCircleToSearch("com.vivo.quickpay", "com.vivo.quickpay", cls);
+                    return;
+                }
+            }
         }
 
         // Intercept Vivo's Chinese VTouch screen recognition -> Global Circle to Search
-        if (isPrefEnabled(this, PREF_VTOUCH_CTS, true) && "com.vivo.vtouch".equals(pkg) && !cls.contains("Setting") && !cls.contains("FAQ")) {
-            long now = SystemClock.elapsedRealtime();
-            if (now - lastCtsTriggerTime >= 1300L) {
-                lastCtsTriggerTime = now;
-                performGlobalAction(GLOBAL_ACTION_BACK);
-                handler.postDelayed(new Runnable() {
-                    @Override
-                    public void run() {
-                        triggerCircleToSearch(GeminiPowerService.this);
-                    }
-                }, 50L);
-            }
+        if (isPrefEnabled(this, PREF_VTOUCH_CTS, true)
+                && "com.vivo.vtouch".equals(pkg)
+                && !cls.contains("Setting")
+                && !cls.contains("FAQ")) {
+            handleOverlayForCircleToSearch("com.vivo.vtouch", pkg, cls);
             return;
         }
 
@@ -852,15 +862,174 @@ public class GeminiPowerService extends AccessibilityService {
         }
     }
 
+    private final Runnable ctsDismissWatcherRunnable = new Runnable() {
+        @Override
+        public void run() {
+            String matcher = pendingCtsMatcher;
+            if (matcher == null) {
+                return;
+            }
+            long now = SystemClock.elapsedRealtime();
+            long totalElapsed = now - pendingCtsStartTime;
+            boolean visible = isMatchingOverlayVisible(matcher);
+
+            if (visible) {
+                pendingCtsSawOverlay = true;
+                pendingCtsGoneTime = 0L;
+                if (totalElapsed > 1600L) {
+                    lastCtsDismissMs = totalElapsed;
+                    lastCtsBackCount = pendingCtsBackCount;
+                    lastCtsStatus = "dismiss_timeout_aborted";
+                    pendingCtsMatcher = null;
+                    return;
+                }
+                if (pendingCtsBackCount == 0 || (now - lastCtsBackTime >= 160L && pendingCtsBackCount < 5)) {
+                    performGlobalAction(GLOBAL_ACTION_BACK);
+                    pendingCtsBackCount++;
+                    lastCtsBackTime = now;
+                }
+                handler.postDelayed(this, 40L);
+                return;
+            }
+
+            // If event fired slightly before the window appeared in getWindows(), wait briefly
+            // so we never send BACK to the user's underlying app prematurely.
+            if (!pendingCtsSawOverlay && totalElapsed < 220L) {
+                handler.postDelayed(this, 35L);
+                return;
+            }
+
+            if (pendingCtsGoneTime == 0L) {
+                pendingCtsGoneTime = now;
+                handler.postDelayed(this, 40L);
+                return;
+            }
+
+            // Allow OriginOS exit transition animation to finish before Circle to Search captures the screen.
+            long settleDelayMs = "com.vivo.wallet".equals(matcher) ? 280L : 220L;
+            if (now - pendingCtsGoneTime < settleDelayMs) {
+                handler.postDelayed(this, 40L);
+                return;
+            }
+
+            lastCtsTriggerTime = now;
+            lastCtsDismissMs = totalElapsed;
+            lastCtsBackCount = pendingCtsBackCount;
+            lastCtsStatus = pendingCtsSawOverlay ? "cts_launched_after_dismiss" : "cts_launched_direct";
+            pendingCtsMatcher = null;
+            triggerCircleToSearch(GeminiPowerService.this);
+        }
+    };
+
+    private static boolean isVivoWalletOverlay(String pkg, String cls) {
+        if (pkg == null) {
+            return false;
+        }
+        boolean isWalletPkg = "com.vivo.wallet".equals(pkg)
+                || (pkg.startsWith("com.vivo.wallet.") && !pkg.contains("appwidget"))
+                || "com.vivo.quickpay".equals(pkg);
+        if (!isWalletPkg) {
+            return false;
+        }
+        return !cls.contains("Setting")
+                && !cls.contains("CardBagSetting")
+                && !cls.contains("Preference");
+    }
+
+    private void handleOverlayForCircleToSearch(String matcher, String pkg, String cls) {
+        long now = SystemClock.elapsedRealtime();
+        if (matcher.equals(pendingCtsMatcher)) {
+            // Overlay emitted another event while we are waiting for it to close -> reset settle timer
+            pendingCtsGoneTime = 0L;
+            if (isMatchingOverlayVisible(matcher)) {
+                pendingCtsSawOverlay = true;
+                if (pendingCtsBackCount == 0 || (now - lastCtsBackTime >= 160L && pendingCtsBackCount < 5)) {
+                    performGlobalAction(GLOBAL_ACTION_BACK);
+                    pendingCtsBackCount++;
+                    lastCtsBackTime = now;
+                }
+            }
+            return;
+        }
+        if (now - lastCtsTriggerTime < 1400L) {
+            return;
+        }
+        lastCtsEvent = pkg + "/" + cls;
+        pendingCtsMatcher = matcher;
+        pendingCtsStartTime = now;
+        pendingCtsGoneTime = 0L;
+        lastCtsBackTime = 0L;
+        pendingCtsBackCount = 0;
+        pendingCtsSawOverlay = false;
+        lastCtsStatus = "dismissing_overlay";
+
+        if (isMatchingOverlayVisible(matcher)) {
+            pendingCtsSawOverlay = true;
+            performGlobalAction(GLOBAL_ACTION_BACK);
+            pendingCtsBackCount = 1;
+            lastCtsBackTime = now;
+        }
+        handler.removeCallbacks(ctsDismissWatcherRunnable);
+        handler.postDelayed(ctsDismissWatcherRunnable, 40L);
+    }
+
+    private boolean isMatchingOverlayVisible(String pkgPrefix) {
+        if (pkgPrefix == null) {
+            return false;
+        }
+        try {
+            AccessibilityNodeInfo active = getRootInActiveWindow();
+            if (active != null) {
+                CharSequence p = active.getPackageName();
+                boolean hit = p != null && p.toString().startsWith(pkgPrefix);
+                active.recycle();
+                if (hit) {
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            List<AccessibilityWindowInfo> windows = getWindows();
+            if (windows != null) {
+                for (AccessibilityWindowInfo w : windows) {
+                    if (w == null) {
+                        continue;
+                    }
+                    Rect b = new Rect();
+                    w.getBoundsInScreen(b);
+                    if (b.width() < 120 || b.height() < 120) {
+                        continue;
+                    }
+                    AccessibilityNodeInfo root = w.getRoot();
+                    if (root != null) {
+                        CharSequence p = root.getPackageName();
+                        boolean hit = p != null && p.toString().startsWith(pkgPrefix);
+                        root.recycle();
+                        if (hit) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
     @Override
     public void onInterrupt() {
     }
 
     @Override
     protected void dump(FileDescriptor fd, PrintWriter writer, String[] args) {
-        writer.println("Gemini by kaiser v3.3.0 Official");
+        writer.println("Gemini by kaiser v3.3.2 Official");
         writer.println("assistantTriggerCount=" + assistantTriggerCount);
         writer.println("lastAssistantEvent=" + lastAssistantEvent);
+        writer.println("lastCtsEvent=" + lastCtsEvent);
+        writer.println("lastCtsStatus=" + lastCtsStatus);
+        writer.println("lastCtsDismissMs=" + lastCtsDismissMs);
+        writer.println("lastCtsBackCount=" + lastCtsBackCount);
         writer.println("voiceSessionActive=" + (voiceSessionStartTime != 0L));
         writer.println("micConfirmedActive=" + micConfirmedActive);
         writer.println("micAttemptCount=" + micAttemptCount);

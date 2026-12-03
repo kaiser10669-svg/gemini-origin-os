@@ -736,7 +736,7 @@ public class InfoActivity extends Activity {
         colophon.setPadding(0, dpInt(10), 0, dpInt(8));
 
         TextView tvCol = new TextView(this);
-        tvCol.setText("KAI STUDIO  ·  СБОРКА 3.3.1");
+        tvCol.setText("KAI STUDIO  ·  СБОРКА 3.3.2");
         tvCol.setTextSize(10.5f);
         tvCol.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         tvCol.setLetterSpacing(0.16f);

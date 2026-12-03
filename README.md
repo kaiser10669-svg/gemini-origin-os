@@ -11,13 +11,16 @@
 [![Root](https://img.shields.io/badge/Root-NOT%20REQUIRED-brightgreen?style=for-the-badge)](#)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
 
-[🇷🇺 Инструкция на русском](#-о-проекте) | [🇬🇧 English Documentation](#-about-the-project) | [📥 Скачать APK v3.3.1 (Releases)](releases/Gemini_by_kaiser_v3.3.1.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
+[🇷🇺 Инструкция на русском](#-о-проекте) | [🇬🇧 English Documentation](#-about-the-project) | [📥 Скачать APK v3.3.2 (Releases)](releases/Gemini_by_kaiser_v3.3.2.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
 
 ---
 
 </div>
 
-### 🆕 Что нового в v3.3.1:
+### 🆕 Что нового в v3.3.2:
+- **🎯 Фикс Circle to Search по двойному нажатию питания (Vivo Wallet / VTouch)**: Устранён баг, из-за которого Google Circle to Search делал снимок поверх китайского кошелька вместо экрана приложения (`40 мс` не хватало на закрытие окна Wallet). Внедрён детерминированный контроль `ctsDismissWatcherRunnable`: служба ждёт реального фокуса кошелька (`isMatchingOverlayVisible`, чтобы `BACK` никогда не закрыл приложение пользователя), закрывает `com.vivo.wallet` / `com.vivo.quickpay` с автоповтором `BACK`, дожидается полного исчезновения окна из всех слоёв + `280 мс` на завершение анимации `SurfaceFlinger`, и только после этого запускает Circle to Search. Также увеличена задержка сворачивания шторки для плитки `CircleTileService` (`340 мс`).
+
+### Что было в v3.3.1:
 - **🧹 Встроенная Anti-Brick очистка китайщины OriginOS (прямо в приложении через Shizuku!)**: На вкладку `Система` добавлен инструмент **«Очистка китайского балласта»** в стилистике Obsidian & Brushed Gold — работает прямо со смартфона без ПК и Root:
   - Автоматический аудит мусора OriginOS на устройстве (виджеты, реклама, Quick Apps, HiBoard, браузер/клавы/V-Appstore, промо-приложения из preload);
   - **75 пакетов ядра в белом списке** (камера Zeiss, звонилка, пуши, перехват Gemini `copilot`/`wallet`/`SmartKey`/`vtouch`) + живая проверка `sharedUserId` и `FLAG_PERSISTENT` перед каждым действием;
@@ -97,7 +100,7 @@
 4. Запустите файл `Install_Gemini.bat`. Скрипт сам установит APK, выдаст нужные разрешения и переключит кнопку питания в OriginOS.
 
 ### Способ 2: Установка прямо на телефоне (Без ПК / Shizuku)
-1. Установите [Gemini_by_kaiser_v3.3.1.apk](releases/Gemini_by_kaiser_v3.3.1.apk) (или [Gemini_by_kaiser_v3.2.apk](releases/Gemini_by_kaiser_v3.2.apk)).
+1. Установите [Gemini_by_kaiser_v3.3.2.apk](releases/Gemini_by_kaiser_v3.3.2.apk) (или [Gemini_by_kaiser_v3.2.apk](releases/Gemini_by_kaiser_v3.2.apk)).
 2. Если тумблер в *Специальных возможностях* горит серым:
    - Откройте *Настройки -> Приложения -> Gemini by kaiser*.
    - В правом верхнем углу нажмите **3 точки** -> **Разрешить доступ с ограничениями** (Allow restricted settings).

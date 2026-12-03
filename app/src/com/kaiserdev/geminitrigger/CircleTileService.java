@@ -17,6 +17,7 @@ public class CircleTileService extends TileService {
     public void onClick() {
         super.onClick();
         Intent intent = new Intent(this, ScreenSearchActivity.class);
+        intent.putExtra("from_qs_tile", true);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         if (Build.VERSION.SDK_INT >= 34) {
             PendingIntent pi = PendingIntent.getActivity(
