@@ -64,6 +64,7 @@ public final class EliteUiComponents {
     public static final int ICON_LAYERS = 16;
     public static final int ICON_GEAR = 17;
     public static final int ICON_CLEAN_SHIELD = 18;
+    public static final int ICON_DOWNLOAD_UPDATE = 19;
 
     public static void attachPressPhysics(final View view, final float minScale) {
         view.setOnTouchListener(new View.OnTouchListener() {
@@ -818,6 +819,23 @@ public final class EliteUiComponents {
                 path.moveTo(cx - s * 0.32f, cy + s * 0.04f);
                 path.lineTo(cx - s * 0.06f, cy + s * 0.32f);
                 path.lineTo(cx + s * 0.36f, cy - s * 0.22f);
+                canvas.drawPath(path, strokePaint);
+                break;
+            }
+            case ICON_DOWNLOAD_UPDATE: {
+                // Precision tray + downward arrow
+                canvas.drawLine(cx, cy - s * 0.88f, cx, cy + s * 0.34f, strokePaint);
+                path.reset();
+                path.moveTo(cx - s * 0.42f, cy - s * 0.06f);
+                path.lineTo(cx, cy + s * 0.38f);
+                path.lineTo(cx + s * 0.42f, cy - s * 0.06f);
+                canvas.drawPath(path, strokePaint);
+
+                path.reset();
+                path.moveTo(cx - s * 0.84f, cy + s * 0.46f);
+                path.lineTo(cx - s * 0.84f, cy + s * 0.78f);
+                path.lineTo(cx + s * 0.84f, cy + s * 0.78f);
+                path.lineTo(cx + s * 0.84f, cy + s * 0.46f);
                 canvas.drawPath(path, strokePaint);
                 break;
             }

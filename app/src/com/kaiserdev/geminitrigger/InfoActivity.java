@@ -63,6 +63,14 @@ public class InfoActivity extends Activity {
     private LinearLayout shizukuActionSlot;
     private TextView tvDebloatSub;
 
+    // Auto-Update UI Controls
+    private View cockpitUpdateBanner;
+    private TextView tvCockpitUpdateText;
+    private TextView tvUpdateTitle;
+    private TextView tvUpdateSub;
+    private AppUpdateManager.UpdateInfo latestUpdateInfo;
+    private boolean pendingInstallAfterPermission = false;
+
     private int currentTab = 0;
 
     private final Runnable serviceStateCallback = new Runnable() {
@@ -218,6 +226,7 @@ public class InfoActivity extends Activity {
 
         setContentView(shell);
         updateStatusIndicators();
+        checkUpdatesAndApplyUi(false);
     }
 
     private void switchStageTab(int nextIndex) {
@@ -323,6 +332,53 @@ public class InfoActivity extends Activity {
         ScrollView sv = createCleanScrollView();
         LinearLayout page = createStageColumn();
 
+        // Subtle Gold Update Banner (hidden unless a newer release exists on kaistudio.ru)
+        LinearLayout updBanner = new LinearLayout(this);
+        updBanner.setOrientation(LinearLayout.HORIZONTAL);
+        updBanner.setGravity(Gravity.CENTER_VERTICAL);
+        updBanner.setPadding(dpInt(14), dpInt(10), dpInt(14), dpInt(10));
+        updBanner.setBackground(new EliteUiComponents.MachinedGlassDrawable(
+                dp, 16f,
+                EliteUiComponents.COL_SURFACE_TOP, EliteUiComponents.COL_SURFACE_BOT,
+                0x45D6B370, 0x1AD6B370, 0x0AD6B370
+        ));
+        LinearLayout.LayoutParams ubLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        ubLp.setMargins(0, dpInt(2), 0, dpInt(10));
+        updBanner.setLayoutParams(ubLp);
+        updBanner.setClickable(true);
+        updBanner.setVisibility(View.GONE);
+        updBanner.addView(new EliteUiComponents.MonochromeIconWell(this, EliteUiComponents.ICON_DOWNLOAD_UPDATE, 30, true));
+
+        tvCockpitUpdateText = new TextView(this);
+        tvCockpitUpdateText.setText("Доступно обновление");
+        tvCockpitUpdateText.setTextSize(13f);
+        tvCockpitUpdateText.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tvCockpitUpdateText.setTextColor(EliteUiComponents.COL_GOLD);
+        LinearLayout.LayoutParams uTxtLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        uTxtLp.setMargins(dpInt(11), 0, dpInt(8), 0);
+        tvCockpitUpdateText.setLayoutParams(uTxtLp);
+        updBanner.addView(tvCockpitUpdateText);
+
+        TextView uArrow = new TextView(this);
+        uArrow.setText("›");
+        uArrow.setTextSize(19f);
+        uArrow.setTextColor(EliteUiComponents.COL_GOLD);
+        updBanner.addView(uArrow);
+
+        updBanner.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (latestUpdateInfo != null && latestUpdateInfo.updateAvailable) {
+                    openUpdateDialog(latestUpdateInfo);
+                }
+            }
+        });
+        cockpitUpdateBanner = updBanner;
+        page.addView(updBanner);
+
         // Focal Instrument Card (Centerpiece Dial + Readout + 3-Cell Telemetry Strip)
         LinearLayout heroCard = new LinearLayout(this);
         heroCard.setOrientation(LinearLayout.VERTICAL);
@@ -337,7 +393,7 @@ public class InfoActivity extends Activity {
         heroCard.setLayoutParams(heroLp);
 
         TextView microTag = new TextView(this);
-        microTag.setText("ГОЛОСОВОЙ ПРИВОД  ·  V3.3");
+        microTag.setText("ГОЛОСОВОЙ ПРИВОД  ·  V3.4");
         microTag.setTextSize(10f);
         microTag.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         microTag.setLetterSpacing(0.18f);
@@ -644,6 +700,16 @@ public class InfoActivity extends Activity {
         debloatSheet.addView(createDebloatNavRow());
         page.addView(debloatSheet);
 
+        page.addView(createSectionCaption("ОБНОВЛЕНИЯ KAI STUDIO"));
+
+        LinearLayout updateSheet = createMachinedSheet();
+        tvUpdateTitle = new TextView(this);
+        tvUpdateSub = new TextView(this);
+        updateSheet.addView(createUpdateCheckRow());
+        updateSheet.addView(createRowDivider(dpInt(62)));
+        updateSheet.addView(createAutoUpdateToggleRow());
+        page.addView(updateSheet);
+
         page.addView(createSectionCaption("РАЗРЕШЕНИЯ ORIGINOS 7"));
 
         LinearLayout permSheet = createMachinedSheet();
@@ -736,7 +802,7 @@ public class InfoActivity extends Activity {
         colophon.setPadding(0, dpInt(10), 0, dpInt(8));
 
         TextView tvCol = new TextView(this);
-        tvCol.setText("KAI STUDIO  ·  СБОРКА 3.3.2");
+        tvCol.setText("KAI STUDIO  ·  СБОРКА 3.4.0");
         tvCol.setTextSize(10.5f);
         tvCol.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         tvCol.setLetterSpacing(0.16f);
@@ -1152,6 +1218,10 @@ public class InfoActivity extends Activity {
         GeminiPowerService.statusListener = serviceStateCallback;
         TriggerActivity.ensureSystemSettingsIfPermitted(this);
         updateStatusIndicators();
+        if (pendingInstallAfterPermission && AppUpdateManager.canInstallPackages(this)) {
+            pendingInstallAfterPermission = false;
+            AppUpdateManager.launchPackageInstaller(this);
+        }
         if (stageContainer != null) {
             stageContainer.postDelayed(new Runnable() {
                 @Override
@@ -1839,6 +1909,376 @@ public class InfoActivity extends Activity {
         }
         btn.setClickable(true);
         return btn;
+    }
+
+    private LinearLayout createUpdateCheckRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dpInt(15), dpInt(13), dpInt(15), dpInt(13));
+        row.setClickable(true);
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (latestUpdateInfo != null && latestUpdateInfo.updateAvailable) {
+                    openUpdateDialog(latestUpdateInfo);
+                } else {
+                    checkUpdatesAndApplyUi(true);
+                }
+            }
+        });
+
+        row.addView(new EliteUiComponents.MonochromeIconWell(this, EliteUiComponents.ICON_DOWNLOAD_UPDATE, 34, false));
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        colLp.setMargins(dpInt(13), 0, dpInt(8), 0);
+        col.setLayoutParams(colLp);
+
+        tvUpdateTitle.setText("Проверить обновления");
+        tvUpdateTitle.setTextSize(14f);
+        tvUpdateTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tvUpdateTitle.setTextColor(EliteUiComponents.COL_INK);
+        col.addView(tvUpdateTitle);
+
+        tvUpdateSub.setText("Сборка " + AppUpdateManager.getShortCurrentVersion(this) + " · Сервер kaistudio.ru");
+        tvUpdateSub.setTextSize(11.5f);
+        tvUpdateSub.setTextColor(EliteUiComponents.COL_SECONDARY);
+        tvUpdateSub.setPadding(0, dpInt(2), 0, 0);
+        col.addView(tvUpdateSub);
+        row.addView(col);
+
+        TextView chevron = new TextView(this);
+        chevron.setText("›");
+        chevron.setTextSize(20f);
+        chevron.setTextColor(EliteUiComponents.COL_TERTIARY);
+        row.addView(chevron);
+        return row;
+    }
+
+    private LinearLayout createAutoUpdateToggleRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dpInt(15), dpInt(13), dpInt(15), dpInt(13));
+
+        row.addView(new EliteUiComponents.MonochromeIconWell(this, EliteUiComponents.ICON_SLIDERS, 34, false));
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        colLp.setMargins(dpInt(13), 0, dpInt(10), 0);
+        col.setLayoutParams(colLp);
+
+        TextView tvT = new TextView(this);
+        tvT.setText("Автопроверка обновлений");
+        tvT.setTextSize(14f);
+        tvT.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tvT.setTextColor(EliteUiComponents.COL_INK);
+        col.addView(tvT);
+
+        TextView tvS = new TextView(this);
+        tvS.setText("Анонимная проверка версии на kaistudio.ru");
+        tvS.setTextSize(11.5f);
+        tvS.setTextColor(EliteUiComponents.COL_SECONDARY);
+        tvS.setPadding(0, dpInt(2), 0, 0);
+        col.addView(tvS);
+        row.addView(col);
+
+        boolean enabled = AppUpdateManager.isAutoCheckEnabled(this);
+        final EliteUiComponents.PrecisionSwitchView sw = new EliteUiComponents.PrecisionSwitchView(this, enabled);
+        sw.setOnToggleListener(new EliteUiComponents.PrecisionSwitchView.OnToggleListener() {
+            @Override
+            public void onToggle(boolean checked) {
+                AppUpdateManager.setAutoCheckEnabled(InfoActivity.this, checked);
+                GeminiPowerService.performHaptic(InfoActivity.this);
+                if (checked) {
+                    checkUpdatesAndApplyUi(false);
+                }
+            }
+        });
+        row.addView(sw);
+
+        row.setClickable(true);
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                boolean next = !sw.isChecked();
+                sw.setChecked(next, true);
+                AppUpdateManager.setAutoCheckEnabled(InfoActivity.this, next);
+                GeminiPowerService.performHaptic(InfoActivity.this);
+                if (next) {
+                    checkUpdatesAndApplyUi(false);
+                }
+            }
+        });
+        return row;
+    }
+
+    private void checkUpdatesAndApplyUi(final boolean forceManual) {
+        if (forceManual && tvUpdateSub != null) {
+            tvUpdateSub.setText("Связь с kaistudio.ru...");
+        }
+        AppUpdateManager.checkForUpdates(this, forceManual, new AppUpdateManager.CheckCallback() {
+            @Override
+            public void onResult(boolean ok, AppUpdateManager.UpdateInfo info, String errorMessage) {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                if (!ok) {
+                    if (forceManual) {
+                        if (tvUpdateSub != null) {
+                            tvUpdateSub.setText(errorMessage != null ? errorMessage : "Не удалось проверить обновления");
+                        }
+                        Toast.makeText(InfoActivity.this,
+                                errorMessage != null ? errorMessage : "Не удалось проверить обновления",
+                                Toast.LENGTH_SHORT).show();
+                    }
+                    return;
+                }
+                latestUpdateInfo = info;
+                applyUpdateUi(info, forceManual);
+            }
+        });
+    }
+
+    private void applyUpdateUi(AppUpdateManager.UpdateInfo info, boolean openDialogIfAvailable) {
+        String curVer = AppUpdateManager.getShortCurrentVersion(this);
+        if (info != null && info.updateAvailable) {
+            String verLabel = TextUtils.isEmpty(info.shortVersion) ? info.remoteVersionName : info.shortVersion;
+            if (cockpitUpdateBanner != null) {
+                cockpitUpdateBanner.setVisibility(View.VISIBLE);
+            }
+            if (tvCockpitUpdateText != null) {
+                tvCockpitUpdateText.setText("Доступно обновление v" + verLabel);
+            }
+            if (tvUpdateTitle != null) {
+                tvUpdateTitle.setText("Доступна версия v" + verLabel);
+                tvUpdateTitle.setTextColor(EliteUiComponents.COL_GOLD);
+            }
+            if (tvUpdateSub != null) {
+                long kb = Math.max(1L, info.apkSizeBytes / 1024L);
+                tvUpdateSub.setText("Текущая " + curVer + " → Новая " + verLabel + " (" + kb + " КБ) · Установить");
+            }
+            if (openDialogIfAvailable) {
+                openUpdateDialog(info);
+            }
+        } else {
+            if (cockpitUpdateBanner != null) {
+                cockpitUpdateBanner.setVisibility(View.GONE);
+            }
+            if (tvUpdateTitle != null) {
+                tvUpdateTitle.setText("Проверить обновления");
+                tvUpdateTitle.setTextColor(EliteUiComponents.COL_INK);
+            }
+            if (tvUpdateSub != null) {
+                tvUpdateSub.setText("Установлена актуальная сборка " + curVer + " · kaistudio.ru");
+            }
+            if (openDialogIfAvailable) {
+                Toast.makeText(this, "Установлена актуальная версия " + curVer, Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
+    private void openUpdateDialog(final AppUpdateManager.UpdateInfo info) {
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        }
+
+        LinearLayout outer = new LinearLayout(this);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setPadding(dpInt(16), dpInt(16), dpInt(16), dpInt(16));
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dpInt(18), dpInt(18), dpInt(18), dpInt(18));
+        card.setBackground(new EliteUiComponents.MachinedGlassDrawable(
+                dp, 22f,
+                EliteUiComponents.COL_SURFACE_TOP, EliteUiComponents.COL_SURFACE_BOT,
+                0x40D6B370, 0x16FFFFFF, 0x0AFFFFFF
+        ));
+
+        // Header
+        LinearLayout hdr = new LinearLayout(this);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        hdr.addView(new EliteUiComponents.MonochromeIconWell(this, EliteUiComponents.ICON_DOWNLOAD_UPDATE, 38, true));
+
+        LinearLayout hdrTxt = new LinearLayout(this);
+        hdrTxt.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams hdrLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        hdrLp.setMargins(dpInt(12), 0, 0, 0);
+        hdrTxt.setLayoutParams(hdrLp);
+
+        String verLabel = TextUtils.isEmpty(info.shortVersion) ? info.remoteVersionName : info.shortVersion;
+        TextView tvTitle = new TextView(this);
+        tvTitle.setText("Обновление v" + verLabel);
+        tvTitle.setTextSize(17f);
+        tvTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tvTitle.setTextColor(EliteUiComponents.COL_INK);
+        hdrTxt.addView(tvTitle);
+
+        long kb = Math.max(1L, info.apkSizeBytes / 1024L);
+        TextView tvMeta = new TextView(this);
+        tvMeta.setText(kb + " КБ  ·  SHA-256  ·  kaistudio.ru");
+        tvMeta.setTextSize(11.5f);
+        tvMeta.setTextColor(EliteUiComponents.COL_SECONDARY);
+        hdrTxt.addView(tvMeta);
+        hdr.addView(hdrTxt);
+        card.addView(hdr);
+
+        View div = createRowDivider(0);
+        LinearLayout.LayoutParams divLp = (LinearLayout.LayoutParams) div.getLayoutParams();
+        divLp.setMargins(0, dpInt(14), 0, dpInt(12));
+        card.addView(div);
+
+        // Changelog Box
+        TextView tvNotes = new TextView(this);
+        tvNotes.setText(TextUtils.isEmpty(info.changelog)
+                ? "• Улучшения стабильности и совместимости с OriginOS"
+                : info.changelog);
+        tvNotes.setTextSize(12.5f);
+        tvNotes.setLineSpacing(dpInt(3), 1f);
+        tvNotes.setTextColor(EliteUiComponents.COL_PLATINUM);
+        tvNotes.setPadding(dpInt(12), dpInt(11), dpInt(12), dpInt(11));
+        tvNotes.setBackground(new EliteUiComponents.MachinedGlassDrawable(
+                dp, 12f, EliteUiComponents.COL_WELL, EliteUiComponents.COL_WELL,
+                0x1AFFFFFF, 0x0CFFFFFF, 0x06FFFFFF
+        ));
+        card.addView(tvNotes);
+
+        // Progress Bar + Status (initially hidden until download starts)
+        final LinearLayout progWrap = new LinearLayout(this);
+        progWrap.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams pwLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        pwLp.setMargins(0, dpInt(12), 0, 0);
+        progWrap.setLayoutParams(pwLp);
+        progWrap.setVisibility(View.GONE);
+
+        final TextView tvProg = new TextView(this);
+        tvProg.setTextSize(11.5f);
+        tvProg.setTextColor(EliteUiComponents.COL_GOLD);
+        progWrap.addView(tvProg);
+
+        FrameLayout track = new FrameLayout(this);
+        GradientDrawable trackBg = new GradientDrawable();
+        trackBg.setCornerRadius(999f);
+        trackBg.setColor(0xFF1A1D24);
+        track.setBackground(trackBg);
+        LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dpInt(5)
+        );
+        trLp.setMargins(0, dpInt(6), 0, 0);
+        track.setLayoutParams(trLp);
+
+        final View fill = new View(this);
+        GradientDrawable fillBg = new GradientDrawable();
+        fillBg.setCornerRadius(999f);
+        fillBg.setColor(EliteUiComponents.COL_GOLD);
+        fill.setBackground(fillBg);
+        fill.setLayoutParams(new FrameLayout.LayoutParams(0, FrameLayout.LayoutParams.MATCH_PARENT));
+        track.addView(fill);
+        progWrap.addView(track);
+        card.addView(progWrap);
+
+        // Action Bar
+        LinearLayout btnBar = new LinearLayout(this);
+        btnBar.setOrientation(LinearLayout.HORIZONTAL);
+        btnBar.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams bbLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        bbLp.setMargins(0, dpInt(16), 0, 0);
+        btnBar.setLayoutParams(bbLp);
+
+        final TextView btnLater = createDialogPillButton("Позже", false);
+        btnLater.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dialog.dismiss();
+            }
+        });
+        btnBar.addView(btnLater);
+
+        final TextView btnUpdate = createDialogPillButton("Обновить", true);
+        LinearLayout.LayoutParams upLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        upLp.setMargins(dpInt(8), 0, 0, 0);
+        btnUpdate.setLayoutParams(upLp);
+        btnBar.addView(btnUpdate);
+
+        btnUpdate.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                btnUpdate.setEnabled(false);
+                btnLater.setEnabled(false);
+                dialog.setCancelable(false);
+                progWrap.setVisibility(View.VISIBLE);
+                tvProg.setTextColor(EliteUiComponents.COL_GOLD);
+                tvProg.setText("Подготовка загрузки...");
+
+                AppUpdateManager.downloadAndVerifyApk(InfoActivity.this, info, new AppUpdateManager.DownloadCallback() {
+                    @Override
+                    public void onProgress(int percent, long downloadedBytes, long totalBytes, String statusText) {
+                        if (isFinishing() || isDestroyed()) return;
+                        tvProg.setText(statusText);
+                        int trackW = track.getWidth();
+                        if (trackW > 0) {
+                            FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) fill.getLayoutParams();
+                            flp.width = Math.max(dpInt(6), (trackW * percent) / 100);
+                            fill.setLayoutParams(flp);
+                        }
+                    }
+
+                    @Override
+                    public void onComplete(boolean ok, String errorMessage) {
+                        if (isFinishing() || isDestroyed()) return;
+                        dialog.setCancelable(true);
+                        if (!ok) {
+                            tvProg.setTextColor(EliteUiComponents.COL_LED_RED);
+                            tvProg.setText(errorMessage != null ? errorMessage : "Не удалось загрузить обновление");
+                            btnUpdate.setText("Повторить");
+                            btnUpdate.setEnabled(true);
+                            btnLater.setEnabled(true);
+                            return;
+                        }
+                        if (!AppUpdateManager.canInstallPackages(InfoActivity.this)) {
+                            pendingInstallAfterPermission = true;
+                            tvProg.setText("Разрешите установку обновлений для Gemini by kaiser и вернитесь назад");
+                            Toast.makeText(InfoActivity.this,
+                                    "Включите «Установка неизвестных приложений» и нажмите Назад",
+                                    Toast.LENGTH_LONG).show();
+                            AppUpdateManager.openUnknownSourcesSettings(InfoActivity.this);
+                            btnUpdate.setText("Установить");
+                            btnUpdate.setEnabled(true);
+                            btnLater.setEnabled(true);
+                            return;
+                        }
+                        dialog.dismiss();
+                        if (!AppUpdateManager.launchPackageInstaller(InfoActivity.this)) {
+                            Toast.makeText(InfoActivity.this, "Не удалось открыть системный установщик", Toast.LENGTH_LONG).show();
+                        }
+                    }
+                });
+            }
+        });
+
+        card.addView(btnBar);
+        outer.addView(card);
+        dialog.setContentView(outer);
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setLayout(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+            );
+        }
+        dialog.show();
     }
 
     private int dpInt(int v) {

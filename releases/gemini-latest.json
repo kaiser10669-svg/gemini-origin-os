@@ -1,0 +1,14 @@
+{
+    "versionCode":  18,
+    "versionName":  "3.4.0-by-kaiser",
+    "shortVersion":  "3.4.0",
+    "apkUrl":  "https://kaistudio.ru/dl/Gemini_by_kaiser_v3.4.0.apk",
+    "apkSizeBytes":  311873,
+    "sha256":  "01184d6220f49f9a6634dce1dcf08dcd78b055c6ab79df3b6ffc09adda5adc8b",
+    "releasedAt":  "2026-12-03",
+    "changelog":  [
+                      "Встроенные автообновления прямо с kaistudio.ru (проверка SHA-256 и установка в 1 клик)",
+                      "Детерминированное закрытие Vivo Wallet / VTouch перед Circle to Search (без захвата кошелька)",
+                      "Встроенная Anti-Brick очистка китайского балласта OriginOS через Shizuku с откатом"
+                  ]
+}

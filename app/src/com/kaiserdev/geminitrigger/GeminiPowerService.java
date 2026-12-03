@@ -1023,7 +1023,7 @@ public class GeminiPowerService extends AccessibilityService {
 
     @Override
     protected void dump(FileDescriptor fd, PrintWriter writer, String[] args) {
-        writer.println("Gemini by kaiser v3.3.2 Official");
+        writer.println("Gemini by kaiser v3.4.0 Official");
         writer.println("assistantTriggerCount=" + assistantTriggerCount);
         writer.println("lastAssistantEvent=" + lastAssistantEvent);
         writer.println("lastCtsEvent=" + lastCtsEvent);
