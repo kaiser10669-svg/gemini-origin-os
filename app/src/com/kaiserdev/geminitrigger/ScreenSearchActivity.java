@@ -20,7 +20,10 @@ public class ScreenSearchActivity extends Activity {
         new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
             @Override
             public void run() {
-                GeminiPowerService.triggerCircleToSearch(getApplicationContext());
+                GeminiPowerService.triggerCircleToSearchUnified(
+                        getApplicationContext(),
+                        fromQsTile ? "qs_tile" : "shortcut"
+                );
             }
         }, delayMs);
     }

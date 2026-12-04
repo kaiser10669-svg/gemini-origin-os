@@ -30,16 +30,18 @@ public final class EliteUiComponents {
     private EliteUiComponents() {
     }
 
-    // Strict Architectural Palette
+    // Strict Architectural Palette (Dark Glassmorphism over Cinematic Space Backdrop)
     public static final int COL_BG = 0xFF07080A;
-    public static final int COL_SURFACE_TOP = 0xFF13151A;
-    public static final int COL_SURFACE_BOT = 0xFF0C0E12;
-    public static final int COL_WELL = 0xFF171A21;
-    public static final int COL_INK = 0xFFF4F5F7;
-    public static final int COL_PLATINUM = 0xFFD4D7DF;
-    public static final int COL_SECONDARY = 0xFF8A909E;
-    public static final int COL_TERTIARY = 0xFF555B66;
-    public static final int COL_DIVIDER = 0xFF1B1E26;
+    public static final int COL_SURFACE_TOP = 0xCC13161E;
+    public static final int COL_SURFACE_BOT = 0xBD0A0C11;
+    public static final int COL_SOLID_SURFACE_TOP = 0xF5141720;
+    public static final int COL_SOLID_SURFACE_BOT = 0xF70A0C11;
+    public static final int COL_WELL = 0xCC171B24;
+    public static final int COL_INK = 0xFFF5F6F8;
+    public static final int COL_PLATINUM = 0xFFDCE0E8;
+    public static final int COL_SECONDARY = 0xFF9EA5B4;
+    public static final int COL_TERTIARY = 0xFF6E7584;
+    public static final int COL_DIVIDER = 0x26FFFFFF;
     public static final int COL_GOLD = 0xFFD6B370;
     public static final int COL_LED_GREEN = 0xFF2ECC71;
     public static final int COL_LED_AMBER = 0xFFE5A93C;
@@ -65,6 +67,15 @@ public final class EliteUiComponents {
     public static final int ICON_GEAR = 17;
     public static final int ICON_CLEAN_SHIELD = 18;
     public static final int ICON_DOWNLOAD_UPDATE = 19;
+    public static final int ICON_PLAY = 20;
+    public static final int ICON_PAUSE = 21;
+    public static final int ICON_INFO_STUDIO = 22;
+    public static final int ICON_BACK_TAP = 23;
+    public static final int ICON_BOTTOM_PILL = 24;
+    public static final int ICON_ENGINEERING = 25;
+    public static final int ICON_PURE_SOFTWARE = 26;
+    public static final int ICON_DESIGN_CRAFT = 27;
+    public static final int ICON_OTA_LIVE = 28;
 
     public static void attachPressPhysics(final View view, final float minScale) {
         view.setOnTouchListener(new View.OnTouchListener() {
@@ -591,8 +602,8 @@ public final class EliteUiComponents {
     public static final class MonochromeIconWell extends View {
         private final float dp;
         private final int sizePx;
-        private final int iconType;
-        private final boolean goldStroke;
+        private int iconType;
+        private boolean goldStroke;
         private final Paint wellPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -611,8 +622,8 @@ public final class EliteUiComponents {
             wellPaint.setColor(COL_WELL);
 
             rimPaint.setStyle(Paint.Style.STROKE);
-            rimPaint.setStrokeWidth(0.9f * dp);
-            rimPaint.setColor(0x16FFFFFF);
+            rimPaint.setStrokeWidth(0.95f * dp);
+            rimPaint.setColor(goldAccent ? 0x42D6B370 : 0x22FFFFFF);
 
             strokePaint.setStyle(Paint.Style.STROKE);
             strokePaint.setStrokeWidth(1.5f * dp);
@@ -622,6 +633,15 @@ public final class EliteUiComponents {
 
             dotPaint.setStyle(Paint.Style.FILL);
             dotPaint.setColor(goldAccent ? COL_GOLD : COL_PLATINUM);
+        }
+
+        public void setIconState(int iconType, boolean goldAccent) {
+            this.iconType = iconType;
+            this.goldStroke = goldAccent;
+            rimPaint.setColor(goldAccent ? 0x42D6B370 : 0x22FFFFFF);
+            strokePaint.setColor(goldAccent ? COL_GOLD : COL_PLATINUM);
+            dotPaint.setColor(goldAccent ? COL_GOLD : COL_PLATINUM);
+            invalidate();
         }
 
         @Override
@@ -839,6 +859,93 @@ public final class EliteUiComponents {
                 canvas.drawPath(path, strokePaint);
                 break;
             }
+            case ICON_PLAY: {
+                path.reset();
+                path.moveTo(cx - s * 0.48f, cy - s * 0.78f);
+                path.lineTo(cx + s * 0.76f, cy);
+                path.lineTo(cx - s * 0.48f, cy + s * 0.78f);
+                path.close();
+                canvas.drawPath(path, strokePaint);
+                break;
+            }
+            case ICON_PAUSE: {
+                canvas.drawLine(cx - s * 0.38f, cy - s * 0.72f, cx - s * 0.38f, cy + s * 0.72f, strokePaint);
+                canvas.drawLine(cx + s * 0.38f, cy - s * 0.72f, cx + s * 0.38f, cy + s * 0.72f, strokePaint);
+                break;
+            }
+            case ICON_INFO_STUDIO: {
+                canvas.drawCircle(cx, cy, s * 0.90f, strokePaint);
+                canvas.drawCircle(cx, cy - s * 0.40f, s * 0.13f, fillPaint);
+                canvas.drawLine(cx, cy - s * 0.06f, cx, cy + s * 0.50f, strokePaint);
+                break;
+            }
+            case ICON_BACK_TAP: {
+                // Phone body + rear-shell tap concentric waves
+                rect.set(cx - s * 0.72f, cy - s * 0.90f, cx + s * 0.34f, cy + s * 0.90f);
+                canvas.drawRoundRect(rect, s * 0.22f, s * 0.22f, strokePaint);
+                canvas.drawCircle(cx - s * 0.19f, cy - s * 0.46f, s * 0.13f, fillPaint);
+                rect.set(cx + s * 0.12f, cy - s * 0.44f, cx + s * 0.82f, cy + s * 0.44f);
+                canvas.drawArc(rect, -52f, 104f, false, strokePaint);
+                rect.set(cx + s * 0.34f, cy - s * 0.72f, cx + s * 1.12f, cy + s * 0.72f);
+                canvas.drawArc(rect, -46f, 92f, false, strokePaint);
+                break;
+            }
+            case ICON_BOTTOM_PILL: {
+                // Bottom screen frame + long-press navigation bar pill
+                rect.set(cx - s * 0.84f, cy - s * 0.86f, cx + s * 0.84f, cy + s * 0.86f);
+                canvas.drawRoundRect(rect, s * 0.24f, s * 0.24f, strokePaint);
+                canvas.drawLine(cx - s * 0.46f, cy + s * 0.48f, cx + s * 0.46f, cy + s * 0.48f, strokePaint);
+                canvas.drawCircle(cx, cy - s * 0.08f, s * 0.22f, strokePaint);
+                break;
+            }
+            case ICON_ENGINEERING: {
+                // Hexagonal precision nut / micro-architecture core
+                path.reset();
+                for (int i = 0; i < 6; i++) {
+                    double a = Math.toRadians(-90.0 + i * 60.0);
+                    float px = cx + (float) Math.cos(a) * s * 0.90f;
+                    float py = cy + (float) Math.sin(a) * s * 0.90f;
+                    if (i == 0) path.moveTo(px, py);
+                    else path.lineTo(px, py);
+                }
+                path.close();
+                canvas.drawPath(path, strokePaint);
+                canvas.drawCircle(cx, cy, s * 0.28f, strokePaint);
+                break;
+            }
+            case ICON_PURE_SOFTWARE: {
+                // Minimalist crisp 4-point star / zero-bloat clarity glyph
+                path.reset();
+                path.moveTo(cx, cy - s * 0.94f);
+                path.quadTo(cx + s * 0.14f, cy - s * 0.14f, cx + s * 0.94f, cy);
+                path.quadTo(cx + s * 0.14f, cy + s * 0.14f, cx, cy + s * 0.94f);
+                path.quadTo(cx - s * 0.14f, cy + s * 0.14f, cx - s * 0.94f, cy);
+                path.quadTo(cx - s * 0.14f, cy - s * 0.14f, cx, cy - s * 0.94f);
+                path.close();
+                canvas.drawPath(path, strokePaint);
+                break;
+            }
+            case ICON_DESIGN_CRAFT: {
+                // Faceted diamond / optical prism
+                path.reset();
+                path.moveTo(cx - s * 0.56f, cy - s * 0.76f);
+                path.lineTo(cx + s * 0.56f, cy - s * 0.76f);
+                path.lineTo(cx + s * 0.94f, cy - s * 0.18f);
+                path.lineTo(cx, cy + s * 0.88f);
+                path.lineTo(cx - s * 0.94f, cy - s * 0.18f);
+                path.close();
+                canvas.drawPath(path, strokePaint);
+                canvas.drawLine(cx - s * 0.94f, cy - s * 0.18f, cx + s * 0.94f, cy - s * 0.18f, strokePaint);
+                break;
+            }
+            case ICON_OTA_LIVE: {
+                // Orbital OTA sync arcs + gold pulse dot
+                rect.set(cx - s * 0.82f, cy - s * 0.82f, cx + s * 0.82f, cy + s * 0.82f);
+                canvas.drawArc(rect, -60f, 130f, false, strokePaint);
+                canvas.drawArc(rect, 120f, 130f, false, strokePaint);
+                canvas.drawCircle(cx, cy, s * 0.24f, fillPaint);
+                break;
+            }
             default: {
                 canvas.drawLine(cx - s * 0.85f, cy - s * 0.5f, cx + s * 0.85f, cy - s * 0.5f, strokePaint);
                 canvas.drawLine(cx - s * 0.85f, cy, cx + s * 0.85f, cy, strokePaint);
@@ -1038,6 +1145,289 @@ public final class EliteUiComponents {
                 );
                 canvas.drawText(lbl, startX + iconSpan + gap, cy + textBaselineOffset, textPaint);
             }
+        }
+    }
+
+    /**
+     * Compact 3-segment hardware choice bar (e.g. Sensitivity: Low / Medium / High).
+     */
+    public static final class SegmentedChoiceView extends View {
+        public interface OnChoiceSelectedListener {
+            void onChoiceSelected(int index);
+        }
+
+        private final float dp;
+        private final String[] labels;
+        private final Paint trackFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint trackRim = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint activeFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint activeRim = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF trackRect = new RectF();
+        private final RectF pillRect = new RectF();
+
+        private int selectedIndex;
+        private float indicatorPos;
+        private ValueAnimator anim;
+        private OnChoiceSelectedListener listener;
+
+        public SegmentedChoiceView(Context context, String[] labels, int initialIndex) {
+            super(context);
+            this.dp = context.getResources().getDisplayMetrics().density;
+            this.labels = labels;
+            this.selectedIndex = Math.max(0, Math.min(labels.length - 1, initialIndex));
+            this.indicatorPos = this.selectedIndex;
+
+            trackFill.setStyle(Paint.Style.FILL);
+            trackFill.setColor(0xBB0C0E13);
+
+            trackRim.setStyle(Paint.Style.STROKE);
+            trackRim.setStrokeWidth(1.0f * dp);
+            trackRim.setColor(0x20FFFFFF);
+
+            activeFill.setStyle(Paint.Style.FILL);
+            activeFill.setColor(0x2ED6B370);
+
+            activeRim.setStyle(Paint.Style.STROKE);
+            activeRim.setStrokeWidth(1.0f * dp);
+            activeRim.setColor(0x66D6B370);
+
+            textPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            textPaint.setTextSize(11.8f * context.getResources().getDisplayMetrics().scaledDensity);
+            textPaint.setTextAlign(Paint.Align.CENTER);
+            setClickable(true);
+        }
+
+        public void setOnChoiceSelectedListener(OnChoiceSelectedListener l) {
+            this.listener = l;
+        }
+
+        public int getSelectedIndex() {
+            return selectedIndex;
+        }
+
+        public void setSelectedIndex(int idx, boolean animate) {
+            int clamped = Math.max(0, Math.min(labels.length - 1, idx));
+            if (clamped == selectedIndex && animate) {
+                return;
+            }
+            selectedIndex = clamped;
+            if (anim != null) {
+                anim.cancel();
+            }
+            if (!animate) {
+                indicatorPos = clamped;
+                invalidate();
+                return;
+            }
+            anim = ValueAnimator.ofFloat(indicatorPos, (float) clamped);
+            anim.setDuration(180L);
+            anim.setInterpolator(new DecelerateInterpolator(1.6f));
+            anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override
+                public void onAnimationUpdate(ValueAnimator animation) {
+                    indicatorPos = (Float) animation.getAnimatedValue();
+                    invalidate();
+                }
+            });
+            anim.start();
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int w = MeasureSpec.getSize(widthMeasureSpec);
+            int h = (int) (36f * dp + 0.5f);
+            setMeasuredDimension(w, h);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                float w = getWidth();
+                if (w > 0 && labels.length > 0) {
+                    int idx = Math.max(0, Math.min(labels.length - 1, (int) (event.getX() / (w / labels.length))));
+                    if (idx != selectedIndex) {
+                        setSelectedIndex(idx, true);
+                        if (listener != null) {
+                            listener.onChoiceSelected(idx);
+                        }
+                    }
+                }
+                return true;
+            }
+            return true;
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0 || h <= 0 || labels.length == 0) {
+                return;
+            }
+            float r = 11f * dp;
+            trackRect.set(0.5f * dp, 0.5f * dp, w - 0.5f * dp, h - 0.5f * dp);
+            canvas.drawRoundRect(trackRect, r, r, trackFill);
+            canvas.drawRoundRect(trackRect, r, r, trackRim);
+
+            float pad = 3f * dp;
+            float segW = (w - pad * 2f) / labels.length;
+            float pillLeft = pad + segW * indicatorPos;
+            pillRect.set(pillLeft, pad, pillLeft + segW, h - pad);
+            float pillR = 8.5f * dp;
+            canvas.drawRoundRect(pillRect, pillR, pillR, activeFill);
+            canvas.drawRoundRect(pillRect, pillR, pillR, activeRim);
+
+            Paint.FontMetrics fm = textPaint.getFontMetrics();
+            float baselineY = h * 0.5f - (fm.ascent + fm.descent) * 0.5f;
+            for (int i = 0; i < labels.length; i++) {
+                boolean active = Math.abs(indicatorPos - i) < 0.45f;
+                textPaint.setColor(active ? COL_GOLD : COL_SECONDARY);
+                canvas.drawText(labels[i], pad + segW * (i + 0.5f), baselineY, textPaint);
+            }
+        }
+    }
+
+    /**
+     * Machined anodized range slider with champagne-gold active track & tactile thumb.
+     */
+    public static final class PrecisionSliderView extends View {
+        public interface OnValueChangeListener {
+            void onValueChanged(int value, boolean fromUser);
+        }
+
+        private final float dp;
+        private final int minVal;
+        private final int maxVal;
+        private final int step;
+        private int currentVal;
+        private boolean dragging = false;
+        private OnValueChangeListener listener;
+
+        private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint activePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint thumbOuter = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint thumbInner = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+
+        public PrecisionSliderView(Context context, int minVal, int maxVal, int step, int initialVal) {
+            super(context);
+            this.dp = context.getResources().getDisplayMetrics().density;
+            this.minVal = minVal;
+            this.maxVal = Math.max(minVal + 1, maxVal);
+            this.step = Math.max(1, step);
+            this.currentVal = snap(initialVal);
+
+            trackPaint.setStyle(Paint.Style.FILL);
+            trackPaint.setColor(0x33FFFFFF);
+
+            activePaint.setStyle(Paint.Style.FILL);
+            activePaint.setColor(COL_GOLD);
+
+            thumbOuter.setStyle(Paint.Style.FILL);
+            thumbOuter.setColor(COL_GOLD);
+
+            thumbInner.setStyle(Paint.Style.FILL);
+            thumbInner.setColor(0xFF0A0C10);
+        }
+
+        public void setOnValueChangeListener(OnValueChangeListener l) {
+            this.listener = l;
+        }
+
+        public int getValue() {
+            return currentVal;
+        }
+
+        public void setValue(int val) {
+            int snapped = snap(val);
+            if (snapped != currentVal) {
+                currentVal = snapped;
+                invalidate();
+            }
+        }
+
+        private int snap(int raw) {
+            int clamped = Math.max(minVal, Math.min(maxVal, raw));
+            int offset = clamped - minVal;
+            int snappedOffset = Math.round((float) offset / (float) step) * step;
+            return Math.max(minVal, Math.min(maxVal, minVal + snappedOffset));
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int w = MeasureSpec.getSize(widthMeasureSpec);
+            int h = (int) (32f * dp + 0.5f);
+            setMeasuredDimension(w, h);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                dragging = true;
+                if (getParent() != null) {
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                }
+                updateFromTouchX(event.getX());
+                return true;
+            } else if (action == MotionEvent.ACTION_MOVE && dragging) {
+                updateFromTouchX(event.getX());
+                return true;
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                if (dragging) {
+                    dragging = false;
+                    if (getParent() != null) {
+                        getParent().requestDisallowInterceptTouchEvent(false);
+                    }
+                    invalidate();
+                }
+                return true;
+            }
+            return super.onTouchEvent(event);
+        }
+
+        private void updateFromTouchX(float x) {
+            float pad = 11f * dp;
+            float usable = Math.max(1f, getWidth() - pad * 2f);
+            float frac = Math.max(0f, Math.min(1f, (x - pad) / usable));
+            int next = snap(Math.round(minVal + frac * (maxVal - minVal)));
+            if (next != currentVal) {
+                currentVal = next;
+                invalidate();
+                if (listener != null) {
+                    listener.onValueChanged(currentVal, true);
+                }
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0 || h <= 0) {
+                return;
+            }
+            float pad = 11f * dp;
+            float cy = h * 0.5f;
+            float trackH = 4f * dp;
+            float left = pad;
+            float right = w - pad;
+            float frac = (float) (currentVal - minVal) / (float) (maxVal - minVal);
+            float thumbX = left + (right - left) * frac;
+
+            rect.set(left, cy - trackH * 0.5f, right, cy + trackH * 0.5f);
+            canvas.drawRoundRect(rect, trackH, trackH, trackPaint);
+
+            rect.set(left, cy - trackH * 0.5f, Math.max(left + trackH, thumbX), cy + trackH * 0.5f);
+            canvas.drawRoundRect(rect, trackH, trackH, activePaint);
+
+            float outerR = dragging ? 9.5f * dp : 8.0f * dp;
+            float innerR = 3.2f * dp;
+            canvas.drawCircle(thumbX, cy, outerR, thumbOuter);
+            canvas.drawCircle(thumbX, cy, innerR, thumbInner);
         }
     }
 }

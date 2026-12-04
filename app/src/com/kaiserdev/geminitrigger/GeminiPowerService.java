@@ -2,10 +2,12 @@ package com.kaiserdev.geminitrigger;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
@@ -20,6 +22,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
@@ -67,6 +70,30 @@ public class GeminiPowerService extends AccessibilityService {
     public static final String PREF_DOUBLE_POWER_MENU = "pref_double_power_menu";
     public static final String PREF_VTOUCH_CTS = "pref_vtouch_cts";
 
+    // v3.5.0: Multi-trigger CTS & Cinematic UI settings
+    public static final String PREF_BACK_TAP_CTS = "pref_back_tap_cts";
+    public static final String PREF_BACK_TAP_SENSITIVITY = "pref_back_tap_sensitivity";
+    public static final String PREF_BOTTOM_PILL_CTS = "pref_bottom_pill_cts";
+    public static final String PREF_BOTTOM_PILL_HOLD_MS = "pref_bottom_pill_hold_ms";
+    public static final String PREF_BOTTOM_PILL_WIDTH_DP = "pref_bottom_pill_width_dp";
+    public static final String PREF_BOTTOM_PILL_HEIGHT_DP = "pref_bottom_pill_height_dp";
+    public static final String PREF_BOTTOM_PILL_HIGHLIGHT = "pref_bottom_pill_highlight";
+    public static final String PREF_LIVE_VIDEO_BG = "pref_live_video_bg";
+    public static final String PREF_WELCOME_SHOWN_CODE = "pref_welcome_shown_code";
+
+    // Unified CTS cross-trigger debounce & trigger module instances
+    private static final long GLOBAL_CTS_DEBOUNCE_MS = 1200L;
+    private static final Object CTS_LOCK = new Object();
+    private static long globalLastCtsLaunchMs = 0L;
+    private static volatile String lastCtsSource = "none";
+
+    private BackTapDetector backTapDetector;
+    private BottomPillOverlayController bottomPillController;
+    private BroadcastReceiver screenStateReceiver;
+    private boolean screenReceiverRegistered = false;
+    private int backTapTriggerCount = 0;
+    private int bottomPillTriggerCount = 0;
+
     // Voice session tracking (mic verification + auto-TTS speech output)
     private long voiceSessionStartTime = 0L;
     private long floatyVisibleSinceTime = 0L;
@@ -101,6 +128,21 @@ public class GeminiPowerService extends AccessibilityService {
     public static void setPrefEnabled(Context context, String key, boolean val) {
         try {
             getPrefs(context).edit().putBoolean(key, val).apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static int getPrefInt(Context context, String key, int def) {
+        try {
+            return getPrefs(context).getInt(key, def);
+        } catch (Throwable ignored) {
+            return def;
+        }
+    }
+
+    public static void setPrefInt(Context context, String key, int val) {
+        try {
+            getPrefs(context).edit().putInt(key, val).apply();
         } catch (Throwable ignored) {
         }
     }
@@ -610,14 +652,49 @@ public class GeminiPowerService extends AccessibilityService {
     }
 
     public static void triggerCircleToSearch(final Context context) {
+        triggerCircleToSearchUnified(context, "direct");
+    }
+
+    /**
+     * Unified debounced entry point shared across all Circle to Search triggers:
+     * 1) Power button double-click (Wallet/QuickPay interception)
+     * 2) Rear-shell double-tap (BackTapDetector)
+     * 3) Bottom pill long-press (VoiceInteractionService or TYPE_ACCESSIBILITY_OVERLAY)
+     * 4) Quick Settings tile / VTouch / Launcher shortcut
+     */
+    public static boolean triggerCircleToSearchUnified(final Context context, final String source) {
+        if (context == null) {
+            return false;
+        }
+        long now = SystemClock.elapsedRealtime();
+        synchronized (CTS_LOCK) {
+            if (now - globalLastCtsLaunchMs < GLOBAL_CTS_DEBOUNCE_MS) {
+                return false;
+            }
+            globalLastCtsLaunchMs = now;
+        }
+        lastCtsSource = source != null ? source : "unknown";
+        GeminiPowerService svc = instance;
+        if (svc != null) {
+            svc.lastCtsTriggerTime = now;
+            if (!"power_wallet".equals(source) && !"vtouch".equals(source)) {
+                svc.lastCtsStatus = "cts_launched_" + lastCtsSource;
+            }
+        }
+
         performHaptic(context);
 
+        // Avoid recursive VoiceInteractionManagerService call if we are currently the active VoiceInteractionService
+        boolean skipVoiceInteractionApi = "voice_interaction_service".equals(source);
+
         // 1. TOP PRIORITY: Native Circle to Search directly via VoiceInteractionManagerService
-        try {
-            if (VoiceAssistInvoker.invokeCircleToSearch(context)) {
-                return;
+        if (!skipVoiceInteractionApi) {
+            try {
+                if (VoiceAssistInvoker.invokeCircleToSearch(context)) {
+                    return true;
+                }
+            } catch (Throwable ignored) {
             }
-        } catch (Throwable ignored) {
         }
 
         // 2. Fallback: External MiCTS app if installed
@@ -628,12 +705,135 @@ public class GeminiPowerService extends AccessibilityService {
             micts.setComponent(new ComponentName("com.parallelc.micts", "com.parallelc.micts.ui.activity.MainActivity"));
             micts.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             context.startActivity(micts);
-            return;
+            return true;
         } catch (Throwable ignored) {
         }
 
         // 3. Standalone fallback: Google Lens Screen Search
         triggerLensScreenSearch(context);
+        return true;
+    }
+
+    public static void reloadTriggerConfigs() {
+        final GeminiPowerService svc = instance;
+        if (svc == null) {
+            return;
+        }
+        svc.handler.post(new Runnable() {
+            @Override
+            public void run() {
+                svc.applyTriggerConfigsInternal();
+            }
+        });
+    }
+
+    private boolean isScreenInteractiveNow() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            return pm == null || pm.isInteractive();
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
+    private void initCtsTriggerModules() {
+        if (backTapDetector == null) {
+            backTapDetector = new BackTapDetector(this, new BackTapDetector.Listener() {
+                @Override
+                public void onBackDoubleTap() {
+                    if (isPrefEnabled(GeminiPowerService.this, PREF_BACK_TAP_CTS, false)) {
+                        backTapTriggerCount++;
+                        triggerCircleToSearchUnified(GeminiPowerService.this, "back_tap");
+                    }
+                }
+            });
+        }
+        if (bottomPillController == null) {
+            bottomPillController = new BottomPillOverlayController(this, new BottomPillOverlayController.Listener() {
+                @Override
+                public void onBottomPillLongPress() {
+                    if (isPrefEnabled(GeminiPowerService.this, PREF_BOTTOM_PILL_CTS, false)) {
+                        bottomPillTriggerCount++;
+                        triggerCircleToSearchUnified(GeminiPowerService.this, "bottom_pill_overlay");
+                    }
+                }
+            });
+        }
+        registerScreenStateReceiver();
+        applyTriggerConfigsInternal();
+    }
+
+    private void applyTriggerConfigsInternal() {
+        boolean interactive = isScreenInteractiveNow();
+        if (backTapDetector != null) {
+            boolean backTapOn = isPrefEnabled(this, PREF_BACK_TAP_CTS, false);
+            int sensitivity = getPrefInt(this, PREF_BACK_TAP_SENSITIVITY, BackTapDetector.SENSITIVITY_MEDIUM);
+            backTapDetector.configure(backTapOn, sensitivity, interactive);
+        }
+        if (bottomPillController != null) {
+            boolean pillOn = isPrefEnabled(this, PREF_BOTTOM_PILL_CTS, false);
+            int holdMs = getPrefInt(this, PREF_BOTTOM_PILL_HOLD_MS, BottomPillOverlayController.DEFAULT_HOLD_MS);
+            int widthDp = getPrefInt(this, PREF_BOTTOM_PILL_WIDTH_DP, BottomPillOverlayController.DEFAULT_WIDTH_DP);
+            int heightDp = getPrefInt(this, PREF_BOTTOM_PILL_HEIGHT_DP, BottomPillOverlayController.DEFAULT_HEIGHT_DP);
+            boolean highlight = isPrefEnabled(this, PREF_BOTTOM_PILL_HIGHLIGHT, false);
+            bottomPillController.configure(pillOn, holdMs, widthDp, heightDp, highlight, interactive);
+        }
+    }
+
+    private void registerScreenStateReceiver() {
+        if (screenReceiverRegistered) {
+            return;
+        }
+        screenStateReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (intent == null || intent.getAction() == null) {
+                    return;
+                }
+                String action = intent.getAction();
+                if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                    if (backTapDetector != null) {
+                        backTapDetector.setScreenInteractive(false);
+                    }
+                    if (bottomPillController != null) {
+                        bottomPillController.setScreenInteractive(false);
+                    }
+                } else if (Intent.ACTION_SCREEN_ON.equals(action) || Intent.ACTION_USER_PRESENT.equals(action)) {
+                    boolean interactive = isScreenInteractiveNow();
+                    if (backTapDetector != null) {
+                        backTapDetector.setScreenInteractive(interactive);
+                    }
+                    if (bottomPillController != null) {
+                        bottomPillController.setScreenInteractive(interactive);
+                    }
+                }
+            }
+        };
+        try {
+            IntentFilter filter = new IntentFilter();
+            filter.addAction(Intent.ACTION_SCREEN_OFF);
+            filter.addAction(Intent.ACTION_SCREEN_ON);
+            filter.addAction(Intent.ACTION_USER_PRESENT);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(screenStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(screenStateReceiver, filter);
+            }
+            screenReceiverRegistered = true;
+        } catch (Throwable ignored) {
+            screenReceiverRegistered = false;
+        }
+    }
+
+    private void unregisterScreenStateReceiver() {
+        if (screenReceiverRegistered && screenStateReceiver != null) {
+            try {
+                unregisterReceiver(screenStateReceiver);
+            } catch (Throwable ignored) {
+            }
+        }
+        screenReceiverRegistered = false;
+        screenStateReceiver = null;
     }
 
     public static void triggerLensScreenSearch(final Context context) {
@@ -719,6 +919,7 @@ public class GeminiPowerService extends AccessibilityService {
         instance = this;
         VoiceAssistInvoker.warmUp();
         setupAudioRecordingMonitor();
+        initCtsTriggerModules();
         TriggerActivity.ensureSystemSettingsIfPermitted(this);
         Runnable l = statusListener;
         if (l != null) {
@@ -732,6 +933,15 @@ public class GeminiPowerService extends AccessibilityService {
         pendingCtsMatcher = null;
         voiceSessionStartTime = 0L;
         floatyVisibleSinceTime = 0L;
+        unregisterScreenStateReceiver();
+        if (backTapDetector != null) {
+            backTapDetector.destroy();
+            backTapDetector = null;
+        }
+        if (bottomPillController != null) {
+            bottomPillController.destroy();
+            bottomPillController = null;
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && audioManager != null && recordingCallback != null) {
             try {
                 audioManager.unregisterAudioRecordingCallback(recordingCallback);
@@ -916,8 +1126,9 @@ public class GeminiPowerService extends AccessibilityService {
             lastCtsDismissMs = totalElapsed;
             lastCtsBackCount = pendingCtsBackCount;
             lastCtsStatus = pendingCtsSawOverlay ? "cts_launched_after_dismiss" : "cts_launched_direct";
+            String srcTag = "com.vivo.vtouch".equals(matcher) ? "vtouch" : "power_wallet";
             pendingCtsMatcher = null;
-            triggerCircleToSearch(GeminiPowerService.this);
+            triggerCircleToSearchUnified(GeminiPowerService.this, srcTag);
         }
     };
 
@@ -1023,13 +1234,24 @@ public class GeminiPowerService extends AccessibilityService {
 
     @Override
     protected void dump(FileDescriptor fd, PrintWriter writer, String[] args) {
-        writer.println("Gemini by kaiser v3.4.0 Official");
+        writer.println("Gemini by kaiser v3.5.0 Official");
         writer.println("assistantTriggerCount=" + assistantTriggerCount);
         writer.println("lastAssistantEvent=" + lastAssistantEvent);
         writer.println("lastCtsEvent=" + lastCtsEvent);
         writer.println("lastCtsStatus=" + lastCtsStatus);
+        writer.println("lastCtsSource=" + lastCtsSource);
         writer.println("lastCtsDismissMs=" + lastCtsDismissMs);
         writer.println("lastCtsBackCount=" + lastCtsBackCount);
+        writer.println("backTapEnabled=" + isPrefEnabled(this, PREF_BACK_TAP_CTS, false));
+        writer.println("backTapListening=" + (backTapDetector != null && backTapDetector.isActiveListening()));
+        writer.println("backTapSensitivity=" + getPrefInt(this, PREF_BACK_TAP_SENSITIVITY, BackTapDetector.SENSITIVITY_MEDIUM));
+        writer.println("backTapTriggerCount=" + backTapTriggerCount);
+        writer.println("bottomPillEnabled=" + isPrefEnabled(this, PREF_BOTTOM_PILL_CTS, false));
+        writer.println("bottomPillAttached=" + (bottomPillController != null && bottomPillController.isAttached()));
+        writer.println("bottomPillHoldMs=" + getPrefInt(this, PREF_BOTTOM_PILL_HOLD_MS, BottomPillOverlayController.DEFAULT_HOLD_MS));
+        writer.println("bottomPillSizeDp=" + getPrefInt(this, PREF_BOTTOM_PILL_WIDTH_DP, BottomPillOverlayController.DEFAULT_WIDTH_DP)
+                + "x" + getPrefInt(this, PREF_BOTTOM_PILL_HEIGHT_DP, BottomPillOverlayController.DEFAULT_HEIGHT_DP));
+        writer.println("bottomPillTriggerCount=" + bottomPillTriggerCount);
         writer.println("voiceSessionActive=" + (voiceSessionStartTime != 0L));
         writer.println("micConfirmedActive=" + micConfirmedActive);
         writer.println("micAttemptCount=" + micAttemptCount);

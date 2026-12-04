@@ -1,14 +1,14 @@
 {
-    "versionCode":  18,
-    "versionName":  "3.4.0-by-kaiser",
-    "shortVersion":  "3.4.0",
-    "apkUrl":  "https://kaistudio.ru/dl/Gemini_by_kaiser_v3.4.0.apk",
-    "apkSizeBytes":  311873,
-    "sha256":  "01184d6220f49f9a6634dce1dcf08dcd78b055c6ab79df3b6ffc09adda5adc8b",
-    "releasedAt":  "2026-12-03",
+    "versionCode":  19,
+    "versionName":  "3.5.0-by-kaiser",
+    "shortVersion":  "3.5.0",
+    "apkUrl":  "https://kaistudio.ru/dl/Gemini_by_kaiser_v3.5.0.apk",
+    "apkSizeBytes":  1725221,
+    "sha256":  "cbeed2981bdc1b749c37531b5918248fd27f40e6f5f37a935c656d00576700d0",
+    "releasedAt":  "2026-12-04",
     "changelog":  [
-                      "Встроенные автообновления прямо с kaistudio.ru (проверка SHA-256 и установка в 1 клик)",
-                      "Детерминированное закрытие Vivo Wallet / VTouch перед Circle to Search (без захвата кошелька)",
-                      "Встроенная Anti-Brick очистка китайского балласта OriginOS через Shizuku с откатом"
+                      "3 независимых способа вызова Circle to Search: кнопка питания, двойной тап по задней крышке (с настройкой чувствительности и автопаузой при выключенном экране) и долгое удержание нижней планки (оверлей + VoiceInteraction)",
+                      "Кинематографичный интерфейс с бесшовным космическим видео-фоном, тёмным glassmorphism и кнопкой включения/паузы живого фона в шапке",
+                      "Приветственная презентация KAI Studio при первом запуске и R8-оптимизация релизной сборки"
                   ]
 }

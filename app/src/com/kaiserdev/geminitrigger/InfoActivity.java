@@ -38,6 +38,10 @@ public class InfoActivity extends Activity {
 
     private float dp;
 
+    // Cinematic Video Backdrop & Header Controls
+    private CinematicVideoBgView videoBgView;
+    private EliteUiComponents.MonochromeIconWell btnVideoToggle;
+
     // Header & Stage Views
     private LinearLayout topBar;
     private FrameLayout stageContainer;
@@ -146,6 +150,15 @@ public class InfoActivity extends Activity {
         FrameLayout shell = new FrameLayout(this);
         shell.setBackgroundColor(EliteUiComponents.COL_BG);
 
+        // 0. Cinematic Space Video Backdrop (hardware decoded, zero audio focus, instant pause/release)
+        videoBgView = new CinematicVideoBgView(this);
+        boolean liveBgEnabled = GeminiPowerService.isPrefEnabled(this, GeminiPowerService.PREF_LIVE_VIDEO_BG, true);
+        videoBgView.setLiveVideoEnabled(liveBgEnabled);
+        shell.addView(videoBgView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+        ));
+
         LinearLayout mainColumn = new LinearLayout(this);
         mainColumn.setOrientation(LinearLayout.VERTICAL);
         shell.addView(mainColumn, new FrameLayout.LayoutParams(
@@ -215,7 +228,7 @@ public class InfoActivity extends Activity {
                 public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
                     int topInset = insets.getInsets(WindowInsets.Type.statusBars()).top;
                     int botInset = insets.getInsets(WindowInsets.Type.navigationBars()).bottom;
-                    topBar.setPadding(dpInt(20), topInset + dpInt(12), dpInt(20), dpInt(10));
+                    topBar.setPadding(dpInt(16), topInset + dpInt(12), dpInt(16), dpInt(10));
                     dockLp.setMargins(dpInt(22), 0, dpInt(22), botInset + dpInt(14));
                     bottomDock.setLayoutParams(dockLp);
                     bScrimLp.height = botInset + dpInt(92);
@@ -227,6 +240,19 @@ public class InfoActivity extends Activity {
         setContentView(shell);
         updateStatusIndicators();
         checkUpdatesAndApplyUi(false);
+
+        // First-launch KAI Studio welcome presentation for new release (versionCode 19)
+        final long currentVerCode = Math.max(19L, AppUpdateManager.getCurrentVersionCode(this));
+        if (GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WELCOME_SHOWN_CODE, 0) < (int) currentVerCode) {
+            shell.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (!isFinishing() && !isDestroyed()) {
+                        showKaiStudioWelcomeDialog(false);
+                    }
+                }
+            }, 260L);
+        }
     }
 
     private void switchStageTab(int nextIndex) {
@@ -259,40 +285,100 @@ public class InfoActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dpInt(20), dpInt(42), dpInt(20), dpInt(10));
+        bar.setPadding(dpInt(16), dpInt(42), dpInt(16), dpInt(10));
 
-        bar.addView(new EliteUiComponents.KaiMonogramView(this, 26));
+        bar.addView(new EliteUiComponents.KaiMonogramView(this, 24));
 
         LinearLayout brandCol = new LinearLayout(this);
         brandCol.setOrientation(LinearLayout.HORIZONTAL);
         brandCol.setGravity(Gravity.CENTER_VERTICAL);
-        brandCol.setPadding(dpInt(10), 0, 0, 0);
+        brandCol.setPadding(dpInt(8), 0, dpInt(6), 0);
         brandCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView tvBrand = new TextView(this);
         tvBrand.setText("GEMINI");
-        tvBrand.setTextSize(15.5f);
+        tvBrand.setTextSize(14.5f);
         tvBrand.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        tvBrand.setLetterSpacing(0.12f);
+        tvBrand.setLetterSpacing(0.10f);
         tvBrand.setTextColor(EliteUiComponents.COL_INK);
+        tvBrand.setSingleLine(true);
         brandCol.addView(tvBrand);
 
         TextView tvSeries = new TextView(this);
         tvSeries.setText("ORIGIN");
-        tvSeries.setTextSize(15.5f);
+        tvSeries.setTextSize(14.5f);
         tvSeries.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-        tvSeries.setLetterSpacing(0.12f);
+        tvSeries.setLetterSpacing(0.10f);
         tvSeries.setTextColor(EliteUiComponents.COL_SECONDARY);
-        tvSeries.setPadding(dpInt(6), 0, 0, 0);
+        tvSeries.setPadding(dpInt(5), 0, 0, 0);
+        tvSeries.setSingleLine(true);
         brandCol.addView(tvSeries);
 
         bar.addView(brandCol);
+
+        // Live Video Background Play/Pause Toggle Button
+        boolean liveBg = GeminiPowerService.isPrefEnabled(this, GeminiPowerService.PREF_LIVE_VIDEO_BG, true);
+        btnVideoToggle = new EliteUiComponents.MonochromeIconWell(
+                this,
+                liveBg ? EliteUiComponents.ICON_PAUSE : EliteUiComponents.ICON_PLAY,
+                32,
+                liveBg
+        );
+        btnVideoToggle.setContentDescription("Живой фон");
+        btnVideoToggle.setClickable(true);
+        EliteUiComponents.attachPressPhysics(btnVideoToggle, 0.92f);
+        LinearLayout.LayoutParams vidLp = new LinearLayout.LayoutParams(dpInt(32), dpInt(32));
+        vidLp.setMargins(0, 0, dpInt(7), 0);
+        btnVideoToggle.setLayoutParams(vidLp);
+        btnVideoToggle.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                boolean next = !GeminiPowerService.isPrefEnabled(InfoActivity.this, GeminiPowerService.PREF_LIVE_VIDEO_BG, true);
+                GeminiPowerService.setPrefEnabled(InfoActivity.this, GeminiPowerService.PREF_LIVE_VIDEO_BG, next);
+                GeminiPowerService.performHaptic(InfoActivity.this);
+                if (videoBgView != null) {
+                    videoBgView.setLiveVideoEnabled(next);
+                }
+                btnVideoToggle.setIconState(
+                        next ? EliteUiComponents.ICON_PAUSE : EliteUiComponents.ICON_PLAY,
+                        next
+                );
+                Toast.makeText(
+                        InfoActivity.this,
+                        next ? "Живой фон включён" : "Живой фон остановлен",
+                        Toast.LENGTH_SHORT
+                ).show();
+            }
+        });
+        bar.addView(btnVideoToggle);
+
+        // KAI Studio Presentation ("О студии") Button
+        EliteUiComponents.MonochromeIconWell btnStudioInfo = new EliteUiComponents.MonochromeIconWell(
+                this,
+                EliteUiComponents.ICON_INFO_STUDIO,
+                32,
+                false
+        );
+        btnStudioInfo.setContentDescription("О студии KAI Studio");
+        btnStudioInfo.setClickable(true);
+        EliteUiComponents.attachPressPhysics(btnStudioInfo, 0.92f);
+        LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(dpInt(32), dpInt(32));
+        infoLp.setMargins(0, 0, dpInt(7), 0);
+        btnStudioInfo.setLayoutParams(infoLp);
+        btnStudioInfo.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                GeminiPowerService.performHaptic(InfoActivity.this);
+                showKaiStudioWelcomeDialog(true);
+            }
+        });
+        bar.addView(btnStudioInfo);
 
         // Minimalist Machined Status Pill
         LinearLayout statusPill = new LinearLayout(this);
         statusPill.setOrientation(LinearLayout.HORIZONTAL);
         statusPill.setGravity(Gravity.CENTER_VERTICAL);
-        statusPill.setPadding(dpInt(11), dpInt(6), dpInt(12), dpInt(6));
+        statusPill.setPadding(dpInt(10), dpInt(6), dpInt(11), dpInt(6));
         statusPill.setBackground(new EliteUiComponents.MachinedGlassDrawable(dp, 999f, false));
         statusPill.setClickable(true);
         EliteUiComponents.attachPressPhysics(statusPill, 0.96f);
@@ -310,15 +396,16 @@ public class InfoActivity extends Activity {
 
         headerStatusDot = createLedDot(EliteUiComponents.COL_LED_GREEN);
         LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dpInt(6), dpInt(6));
-        dotLp.setMargins(0, 0, dpInt(7), 0);
+        dotLp.setMargins(0, 0, dpInt(6), 0);
         headerStatusDot.setLayoutParams(dotLp);
         statusPill.addView(headerStatusDot);
 
         headerStatusText = new TextView(this);
-        headerStatusText.setTextSize(11.5f);
+        headerStatusText.setTextSize(11f);
         headerStatusText.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         headerStatusText.setLetterSpacing(0.03f);
         headerStatusText.setTextColor(EliteUiComponents.COL_PLATINUM);
+        headerStatusText.setSingleLine(true);
         statusPill.addView(headerStatusText);
 
         bar.addView(statusPill);
@@ -393,7 +480,7 @@ public class InfoActivity extends Activity {
         heroCard.setLayoutParams(heroLp);
 
         TextView microTag = new TextView(this);
-        microTag.setText("ГОЛОСОВОЙ ПРИВОД  ·  V3.4");
+        microTag.setText("ГОЛОСОВОЙ ПРИВОД  ·  V3.5");
         microTag.setTextSize(10f);
         microTag.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         microTag.setLetterSpacing(0.18f);
@@ -564,12 +651,36 @@ public class InfoActivity extends Activity {
     }
 
     /**
-     * TAB 2: Hardware Gestures, Audio & Quick Settings Tiles
+     * TAB 2: 3 Switchable Circle to Search Triggers, Hardware Gestures, Audio & QS Tiles
      */
     private View buildGesturesTab() {
         ScrollView sv = createCleanScrollView();
         LinearLayout page = createStageColumn();
 
+        // === SECTION 1: 3 INDEPENDENT & COMBINABLE CIRCLE TO SEARCH TRIGGERS ===
+        page.addView(createSectionCaption("CIRCLE TO SEARCH · 3 СПОСОБА ВЫЗОВА"));
+
+        LinearLayout ctsSheet = createMachinedSheet();
+
+        // Trigger 1: Power Button Double-Click (existing)
+        ctsSheet.addView(createSwitchRow(
+                EliteUiComponents.ICON_DOUBLE_PRESS,
+                "1. Двойной клик питания",
+                "Перехват Vivo Wallet / QuickPay → Circle to Search",
+                GeminiPowerService.PREF_WALLET_CTS,
+                true,
+                true
+        ));
+
+        // Trigger 2: Rear-Shell Double-Tap (Back Tap with Sensitivity selector directly underneath)
+        ctsSheet.addView(createBackTapTriggerSection());
+        ctsSheet.addView(createRowDivider(dpInt(16)));
+
+        // Trigger 3: Bottom Pill Long-Press (Overlay + VoiceInteractionService)
+        ctsSheet.addView(createBottomPillTriggerSection());
+        page.addView(ctsSheet);
+
+        // === SECTION 2: ASSISTANT, AUDIO & SYSTEM SHORTCUTS ===
         page.addView(createSectionCaption("КЛАВИШИ И ГОЛОСОВОЙ ОТВЕТ"));
 
         LinearLayout sheetSwitches = createMachinedSheet();
@@ -578,14 +689,6 @@ public class InfoActivity extends Activity {
                 "Тактильный отклик",
                 "Короткий импульс вибромотора при вызове",
                 GeminiPowerService.PREF_HAPTIC,
-                true,
-                true
-        ));
-        sheetSwitches.addView(createSwitchRow(
-                EliteUiComponents.ICON_DOUBLE_PRESS,
-                "Двойной клик питания",
-                "Circle to Search вместо кошелька Vivo Wallet",
-                GeminiPowerService.PREF_WALLET_CTS,
                 true,
                 true
         ));
@@ -662,6 +765,382 @@ public class InfoActivity extends Activity {
 
         sv.addView(page);
         return sv;
+    }
+
+    private LinearLayout createBackTapTriggerSection() {
+        LinearLayout block = new LinearLayout(this);
+        block.setOrientation(LinearLayout.VERTICAL);
+
+        final boolean initialEnabled = GeminiPowerService.isPrefEnabled(
+                this, GeminiPowerService.PREF_BACK_TAP_CTS, false);
+        final LinearLayout subPanel = new LinearLayout(this);
+        subPanel.setOrientation(LinearLayout.VERTICAL);
+        subPanel.setPadding(dpInt(15), dpInt(2), dpInt(15), dpInt(14));
+        subPanel.setAlpha(initialEnabled ? 1.0f : 0.48f);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dpInt(15), dpInt(13), dpInt(15), dpInt(10));
+
+        row.addView(new EliteUiComponents.MonochromeIconWell(this, EliteUiComponents.ICON_BACK_TAP, 34, false));
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        colLp.setMargins(dpInt(13), 0, dpInt(10), 0);
+        col.setLayoutParams(colLp);
+
+        TextView tvT = new TextView(this);
+        tvT.setText("2. Двойной тап по крышке");
+        tvT.setTextSize(14f);
+        tvT.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tvT.setTextColor(EliteUiComponents.COL_INK);
+        col.addView(tvT);
+
+        TextView tvS = new TextView(this);
+        tvS.setText("Акселерометр + гироскоп · автопауза при выключении экрана");
+        tvS.setTextSize(11.5f);
+        tvS.setTextColor(EliteUiComponents.COL_SECONDARY);
+        tvS.setPadding(0, dpInt(2), 0, 0);
+        col.addView(tvS);
+        row.addView(col);
+
+        final EliteUiComponents.PrecisionSwitchView sw = new EliteUiComponents.PrecisionSwitchView(this, initialEnabled);
+        final Runnable onStateChanged = new Runnable() {
+            @Override
+            public void run() {
+                boolean checked = sw.isChecked();
+                GeminiPowerService.setPrefEnabled(InfoActivity.this, GeminiPowerService.PREF_BACK_TAP_CTS, checked);
+                GeminiPowerService.performHaptic(InfoActivity.this);
+                subPanel.animate().alpha(checked ? 1.0f : 0.48f).setDuration(180L).start();
+                GeminiPowerService.reloadTriggerConfigs();
+                if (checked && GeminiPowerService.instance == null) {
+                    Toast.makeText(InfoActivity.this, "Включите службу в «Система» для работы Back Tap", Toast.LENGTH_SHORT).show();
+                }
+            }
+        };
+        sw.setOnToggleListener(new EliteUiComponents.PrecisionSwitchView.OnToggleListener() {
+            @Override
+            public void onToggle(boolean checked) {
+                onStateChanged.run();
+            }
+        });
+        row.addView(sw);
+
+        row.setClickable(true);
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                sw.setChecked(!sw.isChecked(), true);
+                onStateChanged.run();
+            }
+        });
+        block.addView(row);
+
+        // Sensitivity selector directly under the toggle
+        LinearLayout sensHead = new LinearLayout(this);
+        sensHead.setOrientation(LinearLayout.HORIZONTAL);
+        sensHead.setGravity(Gravity.CENTER_VERTICAL);
+        sensHead.setPadding(0, 0, 0, dpInt(7));
+
+        TextView tvSensLabel = new TextView(this);
+        tvSensLabel.setText("Чувствительность постукивания");
+        tvSensLabel.setTextSize(11.5f);
+        tvSensLabel.setTextColor(EliteUiComponents.COL_SECONDARY);
+        tvSensLabel.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        sensHead.addView(tvSensLabel);
+
+        final String[] sensNames = new String[]{"Низкая", "Средняя", "Высокая"};
+        int savedSens = GeminiPowerService.getPrefInt(
+                this, GeminiPowerService.PREF_BACK_TAP_SENSITIVITY, BackTapDetector.SENSITIVITY_MEDIUM);
+        savedSens = Math.max(0, Math.min(2, savedSens));
+
+        final TextView tvSensVal = new TextView(this);
+        tvSensVal.setText(sensNames[savedSens]);
+        tvSensVal.setTextSize(11.5f);
+        tvSensVal.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tvSensVal.setTextColor(EliteUiComponents.COL_GOLD);
+        sensHead.addView(tvSensVal);
+        subPanel.addView(sensHead);
+
+        EliteUiComponents.SegmentedChoiceView sensBar = new EliteUiComponents.SegmentedChoiceView(this, sensNames, savedSens);
+        sensBar.setOnChoiceSelectedListener(new EliteUiComponents.SegmentedChoiceView.OnChoiceSelectedListener() {
+            @Override
+            public void onChoiceSelected(int index) {
+                GeminiPowerService.setPrefInt(InfoActivity.this, GeminiPowerService.PREF_BACK_TAP_SENSITIVITY, index);
+                GeminiPowerService.performHaptic(InfoActivity.this);
+                tvSensVal.setText(sensNames[index]);
+                GeminiPowerService.reloadTriggerConfigs();
+            }
+        });
+        subPanel.addView(sensBar, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dpInt(36)
+        ));
+
+        block.addView(subPanel);
+        return block;
+    }
+
+    private LinearLayout createBottomPillTriggerSection() {
+        LinearLayout block = new LinearLayout(this);
+        block.setOrientation(LinearLayout.VERTICAL);
+
+        final boolean initialEnabled = GeminiPowerService.isPrefEnabled(
+                this, GeminiPowerService.PREF_BOTTOM_PILL_CTS, false);
+        final LinearLayout configPanel = new LinearLayout(this);
+        configPanel.setOrientation(LinearLayout.VERTICAL);
+        configPanel.setPadding(dpInt(15), dpInt(2), dpInt(15), dpInt(12));
+        configPanel.setAlpha(initialEnabled ? 1.0f : 0.48f);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dpInt(15), dpInt(13), dpInt(15), dpInt(10));
+
+        row.addView(new EliteUiComponents.MonochromeIconWell(this, EliteUiComponents.ICON_BOTTOM_PILL, 34, false));
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        colLp.setMargins(dpInt(13), 0, dpInt(10), 0);
+        col.setLayoutParams(colLp);
+
+        TextView tvT = new TextView(this);
+        tvT.setText("3. Удержание нижней планки");
+        tvT.setTextSize(14f);
+        tvT.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tvT.setTextColor(EliteUiComponents.COL_INK);
+        col.addView(tvT);
+
+        TextView tvS = new TextView(this);
+        tvS.setText("Сенсорная зона поверх навигации · свайпы домой сохраняются");
+        tvS.setTextSize(11.5f);
+        tvS.setTextColor(EliteUiComponents.COL_SECONDARY);
+        tvS.setPadding(0, dpInt(2), 0, 0);
+        col.addView(tvS);
+        row.addView(col);
+
+        final EliteUiComponents.PrecisionSwitchView sw = new EliteUiComponents.PrecisionSwitchView(this, initialEnabled);
+        final Runnable onStateChanged = new Runnable() {
+            @Override
+            public void run() {
+                boolean checked = sw.isChecked();
+                GeminiPowerService.setPrefEnabled(InfoActivity.this, GeminiPowerService.PREF_BOTTOM_PILL_CTS, checked);
+                GeminiPowerService.performHaptic(InfoActivity.this);
+                configPanel.animate().alpha(checked ? 1.0f : 0.48f).setDuration(180L).start();
+                GeminiPowerService.reloadTriggerConfigs();
+                if (checked && GeminiPowerService.instance == null) {
+                    Toast.makeText(InfoActivity.this, "Включите службу в «Система» для работы оверлея планки", Toast.LENGTH_SHORT).show();
+                }
+            }
+        };
+        sw.setOnToggleListener(new EliteUiComponents.PrecisionSwitchView.OnToggleListener() {
+            @Override
+            public void onToggle(boolean checked) {
+                onStateChanged.run();
+            }
+        });
+        row.addView(sw);
+
+        row.setClickable(true);
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                sw.setChecked(!sw.isChecked(), true);
+                onStateChanged.run();
+            }
+        });
+        block.addView(row);
+
+        // Hold delay slider (300 - 500 ms)
+        int curHold = GeminiPowerService.getPrefInt(
+                this, GeminiPowerService.PREF_BOTTOM_PILL_HOLD_MS, BottomPillOverlayController.DEFAULT_HOLD_MS);
+        configPanel.addView(createSliderControlRow(
+                "Задержка удержания",
+                " мс",
+                BottomPillOverlayController.MIN_HOLD_MS,
+                BottomPillOverlayController.MAX_HOLD_MS,
+                10,
+                curHold,
+                GeminiPowerService.PREF_BOTTOM_PILL_HOLD_MS
+        ));
+
+        // Zone width slider (64 - 220 dp)
+        int curW = GeminiPowerService.getPrefInt(
+                this, GeminiPowerService.PREF_BOTTOM_PILL_WIDTH_DP, BottomPillOverlayController.DEFAULT_WIDTH_DP);
+        configPanel.addView(createSliderControlRow(
+                "Ширина зоны",
+                " dp",
+                BottomPillOverlayController.MIN_WIDTH_DP,
+                BottomPillOverlayController.MAX_WIDTH_DP,
+                4,
+                curW,
+                GeminiPowerService.PREF_BOTTOM_PILL_WIDTH_DP
+        ));
+
+        // Zone height slider (18 - 52 dp)
+        int curH = GeminiPowerService.getPrefInt(
+                this, GeminiPowerService.PREF_BOTTOM_PILL_HEIGHT_DP, BottomPillOverlayController.DEFAULT_HEIGHT_DP);
+        configPanel.addView(createSliderControlRow(
+                "Высота зоны",
+                " dp",
+                BottomPillOverlayController.MIN_HEIGHT_DP,
+                BottomPillOverlayController.MAX_HEIGHT_DP,
+                2,
+                curH,
+                GeminiPowerService.PREF_BOTTOM_PILL_HEIGHT_DP
+        ));
+
+        // Visual highlight preview toggle while calibrating
+        LinearLayout hiRow = new LinearLayout(this);
+        hiRow.setOrientation(LinearLayout.HORIZONTAL);
+        hiRow.setGravity(Gravity.CENTER_VERTICAL);
+        hiRow.setPadding(0, dpInt(6), 0, dpInt(4));
+
+        LinearLayout hiCol = new LinearLayout(this);
+        hiCol.setOrientation(LinearLayout.VERTICAL);
+        hiCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView hiTitle = new TextView(this);
+        hiTitle.setText("Подсветить зону на время настройки");
+        hiTitle.setTextSize(12.5f);
+        hiTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        hiTitle.setTextColor(EliteUiComponents.COL_PLATINUM);
+        hiCol.addView(hiTitle);
+
+        TextView hiSub = new TextView(this);
+        hiSub.setText("Показывает золотую рамку внизу экрана поверх планки");
+        hiSub.setTextSize(11f);
+        hiSub.setTextColor(EliteUiComponents.COL_SECONDARY);
+        hiCol.addView(hiSub);
+        hiRow.addView(hiCol);
+
+        boolean curHi = GeminiPowerService.isPrefEnabled(this, GeminiPowerService.PREF_BOTTOM_PILL_HIGHLIGHT, false);
+        final EliteUiComponents.PrecisionSwitchView swHi = new EliteUiComponents.PrecisionSwitchView(this, curHi);
+        swHi.setOnToggleListener(new EliteUiComponents.PrecisionSwitchView.OnToggleListener() {
+            @Override
+            public void onToggle(boolean checked) {
+                GeminiPowerService.setPrefEnabled(InfoActivity.this, GeminiPowerService.PREF_BOTTOM_PILL_HIGHLIGHT, checked);
+                GeminiPowerService.performHaptic(InfoActivity.this);
+                GeminiPowerService.reloadTriggerConfigs();
+            }
+        });
+        hiRow.addView(swHi);
+        hiRow.setClickable(true);
+        hiRow.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                boolean next = !swHi.isChecked();
+                swHi.setChecked(next, true);
+                GeminiPowerService.setPrefEnabled(InfoActivity.this, GeminiPowerService.PREF_BOTTOM_PILL_HIGHLIGHT, next);
+                GeminiPowerService.performHaptic(InfoActivity.this);
+                GeminiPowerService.reloadTriggerConfigs();
+            }
+        });
+        configPanel.addView(hiRow);
+
+        // Optional System VoiceInteractionService assistant link
+        LinearLayout sysRow = new LinearLayout(this);
+        sysRow.setOrientation(LinearLayout.HORIZONTAL);
+        sysRow.setGravity(Gravity.CENTER_VERTICAL);
+        sysRow.setPadding(dpInt(11), dpInt(9), dpInt(11), dpInt(9));
+        LinearLayout.LayoutParams srLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        srLp.setMargins(0, dpInt(6), 0, 0);
+        sysRow.setLayoutParams(srLp);
+        sysRow.setBackground(new EliteUiComponents.MachinedGlassDrawable(
+                dp, 12f, EliteUiComponents.COL_WELL, EliteUiComponents.COL_WELL,
+                0x22FFFFFF, 0x0EFFFFFF, 0x06FFFFFF
+        ));
+        sysRow.setClickable(true);
+        sysRow.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    startActivity(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS));
+                } catch (Throwable t) {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        });
+
+        LinearLayout sysTxt = new LinearLayout(this);
+        sysTxt.setOrientation(LinearLayout.VERTICAL);
+        sysTxt.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView tvSysT = new TextView(this);
+        tvSysT.setText("Системный ассистент (VoiceInteraction)");
+        tvSysT.setTextSize(12f);
+        tvSysT.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tvSysT.setTextColor(EliteUiComponents.COL_PLATINUM);
+        sysTxt.addView(tvSysT);
+
+        TextView tvSysS = new TextView(this);
+        tvSysS.setText("Для AOSP-прошивок · на OriginOS лучше оставить Google + оверлей выше");
+        tvSysS.setTextSize(10.5f);
+        tvSysS.setTextColor(EliteUiComponents.COL_SECONDARY);
+        sysTxt.addView(tvSysS);
+        sysRow.addView(sysTxt);
+
+        TextView sysChev = new TextView(this);
+        sysChev.setText("›");
+        sysChev.setTextSize(18f);
+        sysChev.setTextColor(EliteUiComponents.COL_GOLD);
+        sysChev.setPadding(dpInt(8), 0, 0, 0);
+        sysRow.addView(sysChev);
+        configPanel.addView(sysRow);
+
+        block.addView(configPanel);
+        return block;
+    }
+
+    private LinearLayout createSliderControlRow(String label, final String suffix,
+                                                int minVal, int maxVal, int step,
+                                                int initialVal, final String prefKey) {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(0, dpInt(2), 0, dpInt(4));
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView tvLbl = new TextView(this);
+        tvLbl.setText(label);
+        tvLbl.setTextSize(11.5f);
+        tvLbl.setTextColor(EliteUiComponents.COL_SECONDARY);
+        tvLbl.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        head.addView(tvLbl);
+
+        final TextView tvVal = new TextView(this);
+        tvVal.setText(initialVal + suffix);
+        tvVal.setTextSize(11.5f);
+        tvVal.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tvVal.setFontFeatureSettings("tnum");
+        tvVal.setTextColor(EliteUiComponents.COL_GOLD);
+        head.addView(tvVal);
+        wrap.addView(head);
+
+        EliteUiComponents.PrecisionSliderView slider = new EliteUiComponents.PrecisionSliderView(
+                this, minVal, maxVal, step, initialVal
+        );
+        slider.setOnValueChangeListener(new EliteUiComponents.PrecisionSliderView.OnValueChangeListener() {
+            @Override
+            public void onValueChanged(int value, boolean fromUser) {
+                tvVal.setText(value + suffix);
+                GeminiPowerService.setPrefInt(InfoActivity.this, prefKey, value);
+                GeminiPowerService.reloadTriggerConfigs();
+            }
+        });
+        wrap.addView(slider, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dpInt(32)
+        ));
+        return wrap;
     }
 
     /**
@@ -802,7 +1281,7 @@ public class InfoActivity extends Activity {
         colophon.setPadding(0, dpInt(10), 0, dpInt(8));
 
         TextView tvCol = new TextView(this);
-        tvCol.setText("KAI STUDIO  ·  СБОРКА 3.4.0");
+        tvCol.setText("KAI STUDIO  ·  СБОРКА 3.5.0");
         tvCol.setTextSize(10.5f);
         tvCol.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         tvCol.setLetterSpacing(0.16f);
@@ -1215,6 +1694,9 @@ public class InfoActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (videoBgView != null) {
+            videoBgView.onHostResume();
+        }
         GeminiPowerService.statusListener = serviceStateCallback;
         TriggerActivity.ensureSystemSettingsIfPermitted(this);
         updateStatusIndicators();
@@ -1235,7 +1717,26 @@ public class InfoActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        if (videoBgView != null) {
+            videoBgView.onHostPause();
+        }
+        super.onPause();
+    }
+
+    @Override
+    protected void onStop() {
+        if (videoBgView != null) {
+            videoBgView.onHostStop();
+        }
+        super.onStop();
+    }
+
+    @Override
     protected void onDestroy() {
+        if (videoBgView != null) {
+            videoBgView.onHostDestroy();
+        }
         if (GeminiPowerService.statusListener == serviceStateCallback) {
             GeminiPowerService.statusListener = null;
         }
@@ -1599,7 +2100,7 @@ public class InfoActivity extends Activity {
         card.setPadding(dpInt(18), dpInt(18), dpInt(18), dpInt(18));
         card.setBackground(new EliteUiComponents.MachinedGlassDrawable(
                 dp, 22f,
-                EliteUiComponents.COL_SURFACE_TOP, EliteUiComponents.COL_SURFACE_BOT,
+                EliteUiComponents.COL_SOLID_SURFACE_TOP, EliteUiComponents.COL_SOLID_SURFACE_BOT,
                 0x35D6B370, 0x16FFFFFF, 0x0AFFFFFF
         ));
 
@@ -2058,8 +2559,7 @@ public class InfoActivity extends Activity {
                 tvUpdateTitle.setTextColor(EliteUiComponents.COL_GOLD);
             }
             if (tvUpdateSub != null) {
-                long kb = Math.max(1L, info.apkSizeBytes / 1024L);
-                tvUpdateSub.setText("Текущая " + curVer + " → Новая " + verLabel + " (" + kb + " КБ) · Установить");
+                tvUpdateSub.setText("Текущая " + curVer + " → Новая " + verLabel + " (" + formatByteSize(info.apkSizeBytes) + ") · Установить");
             }
             if (openDialogIfAvailable) {
                 openUpdateDialog(info);
@@ -2097,8 +2597,8 @@ public class InfoActivity extends Activity {
         card.setPadding(dpInt(18), dpInt(18), dpInt(18), dpInt(18));
         card.setBackground(new EliteUiComponents.MachinedGlassDrawable(
                 dp, 22f,
-                EliteUiComponents.COL_SURFACE_TOP, EliteUiComponents.COL_SURFACE_BOT,
-                0x40D6B370, 0x16FFFFFF, 0x0AFFFFFF
+                EliteUiComponents.COL_SOLID_SURFACE_TOP, EliteUiComponents.COL_SOLID_SURFACE_BOT,
+                0x48D6B370, 0x1AFFFFFF, 0x0AFFFFFF
         ));
 
         // Header
@@ -2121,9 +2621,8 @@ public class InfoActivity extends Activity {
         tvTitle.setTextColor(EliteUiComponents.COL_INK);
         hdrTxt.addView(tvTitle);
 
-        long kb = Math.max(1L, info.apkSizeBytes / 1024L);
         TextView tvMeta = new TextView(this);
-        tvMeta.setText(kb + " КБ  ·  SHA-256  ·  kaistudio.ru");
+        tvMeta.setText(formatByteSize(info.apkSizeBytes) + "  ·  SHA-256  ·  kaistudio.ru");
         tvMeta.setTextSize(11.5f);
         tvMeta.setTextColor(EliteUiComponents.COL_SECONDARY);
         hdrTxt.addView(tvMeta);
@@ -2279,6 +2778,227 @@ public class InfoActivity extends Activity {
             );
         }
         dialog.show();
+    }
+
+    /**
+     * Cinematic KAI Studio Welcome Modal shown once on first launch of a new version
+     * and re-openable anytime from the "О студии" button in the top header bar.
+     */
+    private void showKaiStudioWelcomeDialog(boolean manualOpen) {
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            dialog.getWindow().setDimAmount(0.74f);
+        }
+
+        final int verCodeToSave = (int) Math.max(19L, AppUpdateManager.getCurrentVersionCode(this));
+        final Runnable markShown = new Runnable() {
+            @Override
+            public void run() {
+                GeminiPowerService.setPrefInt(InfoActivity.this, GeminiPowerService.PREF_WELCOME_SHOWN_CODE, verCodeToSave);
+            }
+        };
+
+        dialog.setOnCancelListener(new android.content.DialogInterface.OnCancelListener() {
+            @Override
+            public void onCancel(android.content.DialogInterface d) {
+                markShown.run();
+            }
+        });
+
+        ScrollView scrollOuter = new ScrollView(this);
+        scrollOuter.setVerticalScrollBarEnabled(false);
+
+        LinearLayout outer = new LinearLayout(this);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setPadding(dpInt(16), dpInt(18), dpInt(16), dpInt(18));
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dpInt(20), dpInt(20), dpInt(20), dpInt(18));
+        card.setBackground(new EliteUiComponents.MachinedGlassDrawable(
+                dp, 26f,
+                EliteUiComponents.COL_SOLID_SURFACE_TOP, EliteUiComponents.COL_SOLID_SURFACE_BOT,
+                0x60D6B370, 0x24D6B370, 0x0CFFFFFF
+        ));
+
+        // Top studio crest row
+        LinearLayout crestRow = new LinearLayout(this);
+        crestRow.setOrientation(LinearLayout.HORIZONTAL);
+        crestRow.setGravity(Gravity.CENTER_VERTICAL);
+        crestRow.addView(new EliteUiComponents.KaiMonogramView(this, 30));
+
+        TextView tvBadge = new TextView(this);
+        tvBadge.setText("KAI STUDIO  ·  V" + AppUpdateManager.getShortCurrentVersion(this));
+        tvBadge.setTextSize(10.5f);
+        tvBadge.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tvBadge.setLetterSpacing(0.18f);
+        tvBadge.setTextColor(EliteUiComponents.COL_GOLD);
+        tvBadge.setPadding(dpInt(10), 0, 0, 0);
+        crestRow.addView(tvBadge);
+        card.addView(crestRow);
+
+        // Main Headline
+        TextView tvHeadline = new TextView(this);
+        tvHeadline.setText("KAI Studio — технологии без компромиссов");
+        tvHeadline.setTextSize(19.5f);
+        tvHeadline.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvHeadline.setTextColor(EliteUiComponents.COL_INK);
+        tvHeadline.setLineSpacing(dpInt(3), 1f);
+        tvHeadline.setPadding(0, dpInt(14), 0, dpInt(4));
+        card.addView(tvHeadline);
+
+        TextView tvLead = new TextView(this);
+        tvLead.setText("Инженерные инструменты, созданные для скорости, эстетики и полного контроля над устройством.");
+        tvLead.setTextSize(12.5f);
+        tvLead.setLineSpacing(dpInt(2), 1f);
+        tvLead.setTextColor(EliteUiComponents.COL_SECONDARY);
+        tvLead.setPadding(0, 0, 0, dpInt(14));
+        card.addView(tvLead);
+
+        View topDiv = createRowDivider(0);
+        LinearLayout.LayoutParams tdLp = (LinearLayout.LayoutParams) topDiv.getLayoutParams();
+        tdLp.setMargins(0, 0, 0, dpInt(12));
+        card.addView(topDiv);
+
+        // 4 Core Pillars
+        card.addView(createWelcomePillarRow(
+                EliteUiComponents.ICON_ENGINEERING,
+                "Инженерный подход",
+                "Решаем реальные боли современных смартфонов и прошивок там, где пасуют штатные решения."
+        ));
+        card.addView(createWelcomePillarRow(
+                EliteUiComponents.ICON_PURE_SOFTWARE,
+                "Чистый софт",
+                "Никакой навязчивой рекламы, трекеров и лишнего балласта — только скорость и стабильность."
+        ));
+        card.addView(createWelcomePillarRow(
+                EliteUiComponents.ICON_DESIGN_CRAFT,
+                "Дизайн и эстетика",
+                "Кинематографичный интерфейс и внимание к каждой детали."
+        ));
+        card.addView(createWelcomePillarRow(
+                EliteUiComponents.ICON_OTA_LIVE,
+                "Живая поддержка",
+                "Регулярные OTA-обновления и развитие на основе запросов комьюнити."
+        ));
+
+        // Primary Gold CTA: kaistudio.ru
+        TextView btnSite = new TextView(this);
+        btnSite.setText("Перейти на kaistudio.ru");
+        btnSite.setTextSize(14f);
+        btnSite.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        btnSite.setTextColor(0xFF0A0B0E);
+        btnSite.setGravity(Gravity.CENTER);
+        btnSite.setPadding(dpInt(16), dpInt(13), dpInt(16), dpInt(13));
+        GradientDrawable goldBtnBg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xFFE3C485, 0xFFC8A25A}
+        );
+        goldBtnBg.setCornerRadius(dpInt(14));
+        btnSite.setBackground(goldBtnBg);
+        btnSite.setClickable(true);
+        EliteUiComponents.attachPressPhysics(btnSite, 0.97f);
+        LinearLayout.LayoutParams ctaLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        ctaLp.setMargins(0, dpInt(14), 0, dpInt(8));
+        btnSite.setLayoutParams(ctaLp);
+        btnSite.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                GeminiPowerService.performHaptic(InfoActivity.this);
+                markShown.run();
+                dialog.dismiss();
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://kaistudio.ru")));
+                } catch (Throwable ignored) {
+                }
+            }
+        });
+        card.addView(btnSite);
+
+        // Secondary CTA: Продолжить
+        TextView btnContinue = new TextView(this);
+        btnContinue.setText(manualOpen ? "Закрыть" : "Продолжить");
+        btnContinue.setTextSize(13.5f);
+        btnContinue.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        btnContinue.setTextColor(EliteUiComponents.COL_PLATINUM);
+        btnContinue.setGravity(Gravity.CENTER);
+        btnContinue.setPadding(dpInt(16), dpInt(12), dpInt(16), dpInt(12));
+        btnContinue.setBackground(new EliteUiComponents.MachinedGlassDrawable(
+                dp, 14f, EliteUiComponents.COL_WELL, EliteUiComponents.COL_WELL,
+                0x28FFFFFF, 0x12FFFFFF, 0x08FFFFFF
+        ));
+        btnContinue.setClickable(true);
+        EliteUiComponents.attachPressPhysics(btnContinue, 0.97f);
+        btnContinue.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ));
+        btnContinue.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                GeminiPowerService.performHaptic(InfoActivity.this);
+                markShown.run();
+                dialog.dismiss();
+            }
+        });
+        card.addView(btnContinue);
+
+        outer.addView(card);
+        scrollOuter.addView(outer);
+        dialog.setContentView(scrollOuter);
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setLayout(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+            );
+        }
+        dialog.show();
+    }
+
+    private LinearLayout createWelcomePillarRow(int iconType, String title, String desc) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.TOP);
+        row.setPadding(0, dpInt(6), 0, dpInt(8));
+
+        EliteUiComponents.MonochromeIconWell icon = new EliteUiComponents.MonochromeIconWell(this, iconType, 34, true);
+        LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(dpInt(34), dpInt(34));
+        iLp.setMargins(0, dpInt(2), dpInt(12), 0);
+        icon.setLayoutParams(iLp);
+        row.addView(icon);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView tvT = new TextView(this);
+        tvT.setText(title);
+        tvT.setTextSize(13.5f);
+        tvT.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tvT.setTextColor(EliteUiComponents.COL_INK);
+        col.addView(tvT);
+
+        TextView tvD = new TextView(this);
+        tvD.setText(desc);
+        tvD.setTextSize(11.8f);
+        tvD.setLineSpacing(dpInt(2), 1f);
+        tvD.setTextColor(EliteUiComponents.COL_SECONDARY);
+        tvD.setPadding(0, dpInt(2), 0, 0);
+        col.addView(tvD);
+
+        row.addView(col);
+        return row;
+    }
+
+    private String formatByteSize(long bytes) {
+        if (bytes >= 1024L * 1024L) {
+            return String.format(Locale.US, "%.2f МБ", bytes / (1024.0 * 1024.0));
+        }
+        long kb = Math.max(1L, bytes / 1024L);
+        return kb + " КБ";
     }
 
     private int dpInt(int v) {

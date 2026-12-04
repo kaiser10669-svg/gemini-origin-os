@@ -1,0 +1,93 @@
+# R8 / ProGuard release optimization rules for Gemini by kaiser (v3.5.0)
+-allowaccessmodification
+-repackageclasses 'k'
+-keepattributes Signature,InnerClasses,EnclosingMethod,Exceptions
+
+# Keep all Android application components & entry points
+-keep public class * extends android.app.Activity
+-keep public class * extends android.app.Service
+-keep public class * extends android.content.BroadcastReceiver
+-keep public class * extends android.content.ContentProvider
+-keep public class * extends android.accessibilityservice.AccessibilityService {
+    public *;
+    protected void onServiceConnected();
+    protected void dump(java.io.FileDescriptor, java.io.PrintWriter, java.lang.String[]);
+}
+-keep public class * extends android.service.quicksettings.TileService {
+    public *;
+}
+-keep public class * extends android.service.voice.VoiceInteractionService {
+    public *;
+}
+-keep public class * extends android.service.voice.VoiceInteractionSessionService {
+    public *;
+}
+-keep public class * extends android.service.voice.VoiceInteractionSession {
+    public *;
+}
+
+# Keep custom Views & media/sensor listeners invoked by Android runtime
+-keep public class * extends android.view.View {
+    public <init>(android.content.Context);
+    public <init>(android.content.Context, android.util.AttributeSet);
+    public <init>(android.content.Context, android.util.AttributeSet, int);
+}
+-keep class com.kaiserdev.geminitrigger.CinematicVideoBgView { *; }
+-keep class com.kaiserdev.geminitrigger.BackTapDetector { *; }
+-keep class com.kaiserdev.geminitrigger.BottomPillOverlayController { *; }
+-keep class com.kaiserdev.geminitrigger.BottomPillOverlayController$* { *; }
+-keep class com.kaiserdev.geminitrigger.VoiceAssistInvoker { *; }
+-keep class com.kaiserdev.geminitrigger.GeminiPowerService {
+    public static *;
+}
+-keep class com.kaiserdev.geminitrigger.TriggerActivity {
+    public static *;
+}
+
+# Keep SensorEventListener, TextureView & MediaPlayer callbacks
+-keepclassmembers class * implements android.hardware.SensorEventListener {
+    public void onSensorChanged(android.hardware.SensorEvent);
+    public void onAccuracyChanged(android.hardware.Sensor, int);
+}
+-keepclassmembers class * implements android.view.TextureView$SurfaceTextureListener {
+    public *;
+}
+-keepclassmembers class * implements android.media.MediaPlayer$OnPreparedListener {
+    public *;
+}
+-keepclassmembers class * implements android.media.MediaPlayer$OnErrorListener {
+    public *;
+}
+-keepclassmembers class * implements android.media.MediaPlayer$OnInfoListener {
+    public *;
+}
+-keepclassmembers class * implements android.media.MediaPlayer$OnVideoSizeChangedListener {
+    public *;
+}
+
+# Keep Shizuku Binder AIDL interfaces, providers, and parcelables
+-keep class rikka.shizuku.** { *; }
+-keep class moe.shizuku.** { *; }
+-dontwarn rikka.shizuku.**
+-dontwarn moe.shizuku.**
+
+# Keep LSPosed HiddenApiBypass (uses Unsafe / JNI reflection internally)
+-keep class org.lsposed.hiddenapibypass.** { *; }
+-dontwarn org.lsposed.hiddenapibypass.**
+-dontwarn sun.misc.Unsafe
+-dontwarn dalvik.system.**
+
+# Hidden Android APIs referenced via reflection in VoiceAssistInvoker / ShizukuHelper
+-dontwarn android.os.ServiceManager
+-dontwarn com.android.internal.app.IVoiceInteractionManagerService
+-dontwarn com.android.internal.app.IVoiceInteractionManagerService$Stub
+-dontwarn android.os.SystemProperties
+-dontwarn android.app.ActivityThread
+-dontwarn android.content.pm.IPackageManager
+-dontwarn android.os.IInterface
+-dontwarn android.view.IWindowManager
+
+# Keep R resource identifiers referenced dynamically
+-keepclassmembers class **.R$* {
+    public static <fields>;
+}
