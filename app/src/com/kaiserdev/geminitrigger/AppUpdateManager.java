@@ -106,9 +106,9 @@ public final class AppUpdateManager {
     public static String getCurrentVersionName(Context context) {
         try {
             PackageInfo pi = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
-            return pi.versionName != null ? pi.versionName : "3.5.1";
+            return pi.versionName != null ? pi.versionName : "3.6.0";
         } catch (Throwable ignored) {
-            return "3.5.1";
+            return "3.6.0";
         }
     }
 

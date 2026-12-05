@@ -35,6 +35,8 @@
 -keep class com.kaiserdev.geminitrigger.CinematicVideoBgView { *; }
 -keep class com.kaiserdev.geminitrigger.SetupGuideDialog { *; }
 -keep class com.kaiserdev.geminitrigger.SetupGuideDialog$* { *; }
+-keep class com.kaiserdev.geminitrigger.OriginOsTweaksEngine { *; }
+-keep class com.kaiserdev.geminitrigger.OriginOsTweaksEngine$* { *; }
 -keep class com.kaiserdev.geminitrigger.BackTapDetector { *; }
 -keep class com.kaiserdev.geminitrigger.BottomPillOverlayController { *; }
 -keep class com.kaiserdev.geminitrigger.BottomPillOverlayController$* { *; }

@@ -79,7 +79,27 @@ public class GeminiPowerService extends AccessibilityService {
     public static final String PREF_BOTTOM_PILL_HEIGHT_DP = "pref_bottom_pill_height_dp";
     public static final String PREF_BOTTOM_PILL_HIGHLIGHT = "pref_bottom_pill_highlight";
     public static final String PREF_LIVE_VIDEO_BG = "pref_live_video_bg";
+    public static final String PREF_BG_THEME = "pref_bg_theme";
     public static final String PREF_WELCOME_SHOWN_CODE = "pref_welcome_shown_code";
+
+    // v3.6.0: Configurable multi-action triggers (Back Tap / Bottom Pill)
+    public static final String PREF_BACK_TAP_ACTION = "pref_back_tap_action";
+    public static final String PREF_BOTTOM_PILL_ACTION = "pref_bottom_pill_action";
+    public static final int ACTION_CTS = 0;
+    public static final int ACTION_GEMINI = 1;
+    public static final int ACTION_SCREEN_TRANSLATE = 2;
+    public static final int ACTION_FLASHLIGHT = 3;
+    public static final int ACTION_SCREENSHOT = 4;
+    public static final int ACTION_LOCK_SCREEN = 5;
+
+    public static final String[] TRIGGER_ACTION_LABELS = new String[]{
+            "Circle to Search",
+            "Голосовой Gemini",
+            "Перевод экрана (Lens)",
+            "Фонарик (Вкл / Выкл)",
+            "Скриншот экрана",
+            "Блокировка экрана"
+    };
 
     // Unified CTS cross-trigger debounce & trigger module instances
     private static final long GLOBAL_CTS_DEBOUNCE_MS = 1200L;
@@ -736,6 +756,57 @@ public class GeminiPowerService extends AccessibilityService {
         }
     }
 
+    public static String getTriggerActionLabel(int action) {
+        if (action >= 0 && action < TRIGGER_ACTION_LABELS.length) {
+            return TRIGGER_ACTION_LABELS[action];
+        }
+        return TRIGGER_ACTION_LABELS[0];
+    }
+
+    public static void executeConfiguredTriggerAction(final Context context, int action, final String source) {
+        if (context == null) {
+            return;
+        }
+        switch (action) {
+            case ACTION_GEMINI: {
+                performHaptic(context);
+                TriggerActivity.launchGeminiOverlay(context);
+                break;
+            }
+            case ACTION_SCREEN_TRANSLATE: {
+                performHaptic(context);
+                triggerLensScreenSearch(context);
+                break;
+            }
+            case ACTION_FLASHLIGHT: {
+                performHaptic(context);
+                OriginOsTweaksEngine.toggleFlashlight(context);
+                break;
+            }
+            case ACTION_SCREENSHOT: {
+                GeminiPowerService svc = instance;
+                if (svc != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    performHaptic(context);
+                    svc.performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT);
+                }
+                break;
+            }
+            case ACTION_LOCK_SCREEN: {
+                GeminiPowerService svc = instance;
+                if (svc != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    performHaptic(context);
+                    svc.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
+                }
+                break;
+            }
+            case ACTION_CTS:
+            default: {
+                triggerCircleToSearchUnified(context, source);
+                break;
+            }
+        }
+    }
+
     private void initCtsTriggerModules() {
         if (backTapDetector == null) {
             backTapDetector = new BackTapDetector(this, new BackTapDetector.Listener() {
@@ -743,7 +814,8 @@ public class GeminiPowerService extends AccessibilityService {
                 public void onBackDoubleTap() {
                     if (isPrefEnabled(GeminiPowerService.this, PREF_BACK_TAP_CTS, false)) {
                         backTapTriggerCount++;
-                        triggerCircleToSearchUnified(GeminiPowerService.this, "back_tap");
+                        int act = getPrefInt(GeminiPowerService.this, PREF_BACK_TAP_ACTION, ACTION_CTS);
+                        executeConfiguredTriggerAction(GeminiPowerService.this, act, "back_tap");
                     }
                 }
             });
@@ -754,7 +826,8 @@ public class GeminiPowerService extends AccessibilityService {
                 public void onBottomPillLongPress() {
                     if (isPrefEnabled(GeminiPowerService.this, PREF_BOTTOM_PILL_CTS, false)) {
                         bottomPillTriggerCount++;
-                        triggerCircleToSearchUnified(GeminiPowerService.this, "bottom_pill_overlay");
+                        int act = getPrefInt(GeminiPowerService.this, PREF_BOTTOM_PILL_ACTION, ACTION_CTS);
+                        executeConfiguredTriggerAction(GeminiPowerService.this, act, "bottom_pill_overlay");
                     }
                 }
             });
@@ -1234,7 +1307,7 @@ public class GeminiPowerService extends AccessibilityService {
 
     @Override
     protected void dump(FileDescriptor fd, PrintWriter writer, String[] args) {
-        writer.println("Gemini by kaiser v3.5.1 Official");
+        writer.println("Gemini by kaiser v3.6.0 Official");
         writer.println("assistantTriggerCount=" + assistantTriggerCount);
         writer.println("lastAssistantEvent=" + lastAssistantEvent);
         writer.println("lastCtsEvent=" + lastCtsEvent);

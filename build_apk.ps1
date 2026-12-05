@@ -56,6 +56,7 @@ $apkReleaseV332 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.3.2.apk
 $apkReleaseV340 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.4.0.apk"
 $apkReleaseV350 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.5.0.apk"
 $apkReleaseV351 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.5.1.apk"
+$apkReleaseV360 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.6.0.apk"
 & "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkRelease "$outDir\aligned.apk"
 Copy-Item $apkRelease $apkReleaseV330 -Force
 Copy-Item $apkRelease $apkReleaseV331 -Force
@@ -63,8 +64,9 @@ Copy-Item $apkRelease $apkReleaseV332 -Force
 Copy-Item $apkRelease $apkReleaseV340 -Force
 Copy-Item $apkRelease $apkReleaseV350 -Force
 Copy-Item $apkRelease $apkReleaseV351 -Force
+Copy-Item $apkRelease $apkReleaseV360 -Force
 Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v3.2.apk" -Force
-Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v3.5.1.apk" -Force
+Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v3.6.0.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.2_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.3.0_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.3.1_4PDA.apk" -Force
@@ -72,14 +74,15 @@ Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.3.2_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.4.0_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.5.0_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.5.1_4PDA.apk" -Force
+Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.6.0_4PDA.apk" -Force
 
 # Auto-generate OTA manifest releases/gemini-latest.json with real SHA-256 and exact APK byte size
 $manifestXml = Get-Content "C:\vivo\gemini-origin-os\app\AndroidManifest.xml" -Raw
-$vCode = if ($manifestXml -match 'android:versionCode="(\d+)"') { [int]$matches[1] } else { 20 }
-$vName = if ($manifestXml -match 'android:versionName="([^"]+)"') { $matches[1] } else { "3.5.1-by-kaiser" }
+$vCode = if ($manifestXml -match 'android:versionCode="(\d+)"') { [int]$matches[1] } else { 21 }
+$vName = if ($manifestXml -match 'android:versionName="([^"]+)"') { $matches[1] } else { "3.6.0-by-kaiser" }
 $shortVer = ($vName -split '-')[0]
-$apkBytes = (Get-Item $apkReleaseV351).Length
-$apkSha256 = (Get-FileHash -Path $apkReleaseV351 -Algorithm SHA256).Hash.ToLowerInvariant()
+$apkBytes = (Get-Item $apkReleaseV360).Length
+$apkSha256 = (Get-FileHash -Path $apkReleaseV360 -Algorithm SHA256).Hash.ToLowerInvariant()
 $otaObj = [ordered]@{
     versionCode  = $vCode
     versionName  = $vName
@@ -89,9 +92,9 @@ $otaObj = [ordered]@{
     sha256       = $apkSha256
     releasedAt   = (Get-Date -Format "yyyy-MM-dd")
     changelog    = @(
-        "Встроенный интерактивный «Гайд по настройке OriginOS» прямо в приложении: живая проверка 4 системных шагов, прямые кнопки настроек, шпаргалка по жестам, FAQ и копирование ADB/Shell скрипта в 1 тап",
-        "Новый универсальный ПК-мастер Setup_Gemini_OriginOS.bat (автозагрузка ADB + свежий APK по SHA-256, настройка в 1 клик, диагностика, запуск Shizuku по USB, очистка и откат)",
-        "3 способа вызова Circle to Search (питание, двойной тап по крышке, удержание нижней планки), космический видео-фон и R8-оптимизация"
+        "Новые эксклюзивные 3D-фоны «Гаргантюа IMAX» (живая Чёрная Дыра с объёмными лучами и непрерывным вращением плазмы) и «Аврора Gemini» (живые золотые и сапфировые ленты с алмазными бликами) + 3D-параллакс гироскопа, жидкий хрусталь и световая волна от нажатия",
+        "OriginOS Pro Lab для китайских Vivo/iQOO: ускоритель уведомлений и пушей (снятие усыпления Vivo PEM для Telegram/банков), Частный DNS без рекламы (AdGuard/Comss/1.1.1.1 без VPN), скорость анимаций 0.5x/0.75x и приоритет 120 Гц",
+        "Мульти-действия для Back Tap и удержания нижней планки: Circle to Search, Голосовой Gemini, Перевод экрана, Фонарик, Скриншот или Блокировка экрана"
     )
 }
 $otaJson = $otaObj | ConvertTo-Json -Depth 4
