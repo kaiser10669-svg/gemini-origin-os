@@ -86,6 +86,7 @@ public class GeminiPowerService extends AccessibilityService {
     public static final String PREF_BOTTOM_PILL_HIGHLIGHT = "pref_bottom_pill_highlight";
     public static final String PREF_LIVE_VIDEO_BG = "pref_live_video_bg";
     public static final String PREF_BG_THEME = "pref_bg_theme";
+    public static final String PREF_BG_STYLE_V39 = "pref_bg_style_v39";
     public static final String PREF_GLASS_PRESET = "pref_glass_preset";
     public static final String PREF_GYRO_PARALLAX = "pref_gyro_parallax";
     public static final String PREF_WELCOME_SHOWN_CODE = "pref_welcome_shown_code";

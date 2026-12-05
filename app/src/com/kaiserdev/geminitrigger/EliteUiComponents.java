@@ -20,58 +20,62 @@ import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
 
 /**
- * Industrial luxury UI primitives (Leica / B&O / Nothing / Linear discipline):
- * - Strictly monochromatic obsidian, smoked glass, brushed platinum, and warm champagne gold (#D6B370).
- * - Zero rainbow gradients, zero emojis, zero decorative clutter.
- * - Real top-lit directional specular rim borders on every machined surface.
+ * Studio Ceramic Obsidian UI primitives (OriginOS 5 / Braun / Leica / Linear discipline):
+ * - Calm matte obsidian surfaces, razor-thin 0.75dp hairlines, restrained Gemini Cobalt accent (#5B95FF).
+ * - Zero gold neon, zero glossy card sheen, zero nested bordered boxes, zero decorative clutter.
  */
 public final class EliteUiComponents {
 
     private EliteUiComponents() {
     }
 
-    // Strict Architectural Palette (High-Contrast Smoked Obsidian Glass over Vivid 3D Video Backdrop)
-    public static final int COL_BG = 0xFF040508;
+    // Studio Ceramic Obsidian Palette (Anti-Slop Operate Mode)
+    public static final int COL_BG = 0xFF0A0B0E;
     public static final int GLASS_LIGHT = 0;
     public static final int GLASS_BALANCED = 1;
     public static final int GLASS_CONTRAST = 2;
 
-    public static int COL_SURFACE_TOP = 0xC6080B13;
-    public static int COL_SURFACE_BOT = 0xD405070C;
-    public static int COL_HERO_TOP = 0xB0070A12;
-    public static int COL_HERO_BOT = 0xC604060B;
-    public static final int COL_SOLID_SURFACE_TOP = 0xF50E111A;
-    public static final int COL_SOLID_SURFACE_BOT = 0xF806080E;
-    public static int COL_WELL = 0xCE0F1320;
-    public static final int COL_INK = 0xFFFFFFFF;
-    public static final int COL_PLATINUM = 0xFFF3F6FC;
-    public static final int COL_SECONDARY = 0xFFD8DFEB;
-    public static final int COL_TERTIARY = 0xFFB0B9CC;
-    public static final int COL_DIVIDER = 0x38FFFFFF;
-    public static final int COL_GOLD = 0xFFF3D48E;
-    public static final int COL_LED_GREEN = 0xFF2ECC71;
-    public static final int COL_LED_AMBER = 0xFFF0B442;
-    public static final int COL_LED_RED = 0xFFE85A5A;
+    public static int COL_SURFACE_TOP = 0xF413151C;
+    public static int COL_SURFACE_BOT = 0xF413151C;
+    public static int COL_HERO_TOP = 0xF6161922;
+    public static int COL_HERO_BOT = 0xF613151C;
+    public static final int COL_SOLID_SURFACE_TOP = 0xFF14171F;
+    public static final int COL_SOLID_SURFACE_BOT = 0xFF14171F;
+    public static int COL_WELL = 0xFF1B1F2A;
+    public static final int COL_INK = 0xFFF4F6FA;
+    public static final int COL_PLATINUM = 0xFFE6EAF2;
+    public static final int COL_SECONDARY = 0xFF9AA3B5;
+    public static final int COL_TERTIARY = 0xFF838CA1;
+    public static final int COL_DIVIDER = 0x16FFFFFF;
+    public static final int COL_ACCENT = 0xFF5B95FF;
+    public static final int COL_ACCENT_SOFT = 0x205B95FF;
+    public static final int COL_CTA_BG = 0xFFF4F6FA;
+    public static final int COL_CTA_INK = 0xFF0A0B0E;
+    // Semantic alias preserved for call-site compatibility (no yellow/gold slop!)
+    public static final int COL_GOLD = COL_ACCENT;
+    public static final int COL_LED_GREEN = 0xFF32D583;
+    public static final int COL_LED_AMBER = 0xFFF5A524;
+    public static final int COL_LED_RED = 0xFFF05252;
 
     public static void applyGlassPreset(int preset) {
         if (preset == GLASS_LIGHT) {
-            COL_SURFACE_TOP = 0x9C080B13;
-            COL_SURFACE_BOT = 0xAE05070C;
-            COL_HERO_TOP = 0x7E070A12;
-            COL_HERO_BOT = 0x9604060B;
-            COL_WELL = 0xB00F1320;
+            COL_SURFACE_TOP = 0xD613151C;
+            COL_SURFACE_BOT = 0xDA13151C;
+            COL_HERO_TOP = 0xDC161922;
+            COL_HERO_BOT = 0xDC13151C;
+            COL_WELL = 0xE01B1F2A;
         } else if (preset == GLASS_CONTRAST) {
-            COL_SURFACE_TOP = 0xE2080B13;
-            COL_SURFACE_BOT = 0xEE05070C;
-            COL_HERO_TOP = 0xD4070A12;
-            COL_HERO_BOT = 0xE604060B;
-            COL_WELL = 0xE40F1320;
+            COL_SURFACE_TOP = 0xFF14171F;
+            COL_SURFACE_BOT = 0xFF14171F;
+            COL_HERO_TOP = 0xFF181C26;
+            COL_HERO_BOT = 0xFF14171F;
+            COL_WELL = 0xFF1D222E;
         } else {
-            COL_SURFACE_TOP = 0xC6080B13;
-            COL_SURFACE_BOT = 0xD405070C;
-            COL_HERO_TOP = 0xB0070A12;
-            COL_HERO_BOT = 0xC604060B;
-            COL_WELL = 0xCE0F1320;
+            COL_SURFACE_TOP = 0xF413151C;
+            COL_SURFACE_BOT = 0xF413151C;
+            COL_HERO_TOP = 0xF6161922;
+            COL_HERO_BOT = 0xF613151C;
+            COL_WELL = 0xFF1B1F2A;
         }
     }
 
@@ -148,60 +152,61 @@ public final class EliteUiComponents {
     }
 
     /**
-     * Custom Drawable with liquid smoked-obsidian glass fill, subtle top specular sheen,
-     * and directional diamond-cut rim highlight.
+     * Clean tonal matte surface with a crisp 0.75dp neutral hairline border.
+     * Zero glossy top-sheen bars, zero loud gold gradient rims.
      */
     public static final class MachinedGlassDrawable extends Drawable {
         private final float radiusPx;
         private final float strokePx;
         private final int topFill;
         private final int botFill;
-        private final int topRim;
-        private final int midRim;
-        private final int botRim;
-        private final boolean goldSheen;
+        private final int rimColor;
 
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
 
-        public MachinedGlassDrawable(float dp, float radiusDp, boolean goldAccentRim) {
+        public MachinedGlassDrawable(float dp, float radiusDp, boolean accentRim) {
             this(
                     dp,
                     radiusDp,
                     COL_SURFACE_TOP,
                     COL_SURFACE_BOT,
-                    goldAccentRim ? 0x9CF5D892 : 0x58FFFFFF,
-                    goldAccentRim ? 0x38E5C47E : 0x20FFFFFF,
-                    0x12FFFFFF,
-                    goldAccentRim
+                    accentRim ? 0x3C5B95FF : 0x18FFFFFF,
+                    0x14FFFFFF,
+                    0x14FFFFFF
             );
         }
 
         public MachinedGlassDrawable(float dp, float radiusDp,
                                      int topFill, int botFill,
                                      int topRim, int midRim, int botRim) {
-            this(dp, radiusDp, topFill, botFill, topRim, midRim, botRim, false);
-        }
-
-        private MachinedGlassDrawable(float dp, float radiusDp,
-                                      int topFill, int botFill,
-                                      int topRim, int midRim, int botRim,
-                                      boolean goldSheen) {
             this.radiusPx = radiusDp * dp;
-            this.strokePx = Math.max(1f, 1.1f * dp);
+            this.strokePx = Math.max(1f, 0.75f * dp);
             this.topFill = topFill;
             this.botFill = botFill;
-            this.topRim = topRim;
-            this.midRim = midRim;
-            this.botRim = botRim;
-            this.goldSheen = goldSheen;
+            // Tame any legacy gold/high-alpha rim passed by older call sites into a restrained hairline
+            this.rimColor = sanitizeRim(topRim);
 
             fillPaint.setStyle(Paint.Style.FILL);
-            sheenPaint.setStyle(Paint.Style.FILL);
             strokePaint.setStyle(Paint.Style.STROKE);
             strokePaint.setStrokeWidth(strokePx);
+            strokePaint.setColor(this.rimColor);
+        }
+
+        private static int sanitizeRim(int c) {
+            int rgb = c & 0x00FFFFFF;
+            int a = (c >>> 24) & 0xFF;
+            if (a == 0) return 0x00000000;
+            // Convert legacy champagne-gold rims to subtle cobalt accent hairline
+            int r = (rgb >> 16) & 0xFF;
+            int g = (rgb >> 8) & 0xFF;
+            int b = rgb & 0xFF;
+            if (r > 200 && g > 160 && b < 160) {
+                return 0x3C5B95FF;
+            }
+            int cappedA = Math.min(a, 0x26);
+            return (cappedA << 24) | rgb;
         }
 
         @Override
@@ -209,43 +214,34 @@ public final class EliteUiComponents {
             super.onBoundsChange(bounds);
             float half = strokePx * 0.5f;
             rect.set(bounds.left + half, bounds.top + half, bounds.right - half, bounds.bottom - half);
-            float h = Math.max(1f, rect.height());
-            fillPaint.setShader(new LinearGradient(
-                    0f, rect.top, 0f, rect.bottom,
-                    topFill, botFill, Shader.TileMode.CLAMP
-            ));
-            sheenPaint.setShader(new LinearGradient(
-                    0f, rect.top, 0f, rect.top + h * 0.34f,
-                    goldSheen ? 0x20E8C984 : 0x16FFFFFF,
-                    0x00FFFFFF,
-                    Shader.TileMode.CLAMP
-            ));
-            strokePaint.setShader(new LinearGradient(
-                    0f, rect.top, 0f, rect.top + h,
-                    new int[]{topRim, midRim, botRim},
-                    new float[]{0f, 0.42f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
+            if (topFill == botFill) {
+                fillPaint.setShader(null);
+                fillPaint.setColor(topFill);
+            } else {
+                fillPaint.setShader(new LinearGradient(
+                        0f, rect.top, 0f, rect.bottom,
+                        topFill, botFill, Shader.TileMode.CLAMP
+                ));
+            }
         }
 
         @Override
         public void draw(Canvas canvas) {
             canvas.drawRoundRect(rect, radiusPx, radiusPx, fillPaint);
-            canvas.drawRoundRect(rect, radiusPx, radiusPx, sheenPaint);
-            canvas.drawRoundRect(rect, radiusPx, radiusPx, strokePaint);
+            if ((rimColor >>> 24) > 0) {
+                canvas.drawRoundRect(rect, radiusPx, radiusPx, strokePaint);
+            }
         }
 
         @Override
         public void setAlpha(int alpha) {
             fillPaint.setAlpha(alpha);
-            sheenPaint.setAlpha(alpha);
             strokePaint.setAlpha(alpha);
         }
 
         @Override
         public void setColorFilter(ColorFilter colorFilter) {
             fillPaint.setColorFilter(colorFilter);
-            sheenPaint.setColorFilter(colorFilter);
             strokePaint.setColorFilter(colorFilter);
         }
 
@@ -308,72 +304,43 @@ public final class EliteUiComponents {
     }
 
     /**
-     * Centerpiece Leica / B&O / Nothing-grade machined rotary actuator dial.
-     * Pressing triggers Gemini Voice Overlay with physical compression & crisp haptic click.
+     * Quiet hardware-grade Gemini voice actuator (Braun / Leica / OriginOS discipline).
+     * Matte ceramic circular key, razor-thin precision rings, crisp 4-point Gemini star,
+     * zero spinning decorative rings or loud golden watch ticks.
      */
     public static final class TactileTriggerDialView extends View {
         private final float dp;
-        private final Paint ambientPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint tickPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint majorTickPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint wellPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint wellRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint haloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint outerRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint capPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint capRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint innerHairlinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint orbitalSheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint glyphPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint goldBarPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint innerRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint starPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path starPath = new Path();
 
         private boolean serviceActive = true;
         private boolean pressedState = false;
-        private float introSweep = 1f;
         private float pressScale = 1f;
-        private float orbitalAngle = 0f;
-        private ValueAnimator introAnim;
         private ValueAnimator pressAnim;
-        private ValueAnimator orbitalAnim;
 
         public TactileTriggerDialView(Context context) {
             super(context);
             this.dp = context.getResources().getDisplayMetrics().density;
 
-            tickPaint.setStyle(Paint.Style.STROKE);
-            tickPaint.setStrokeWidth(1.0f * dp);
-            tickPaint.setStrokeCap(Paint.Cap.ROUND);
-            tickPaint.setColor(0x48FFFFFF);
-
-            majorTickPaint.setStyle(Paint.Style.STROKE);
-            majorTickPaint.setStrokeWidth(1.45f * dp);
-            majorTickPaint.setStrokeCap(Paint.Cap.ROUND);
-
-            wellPaint.setStyle(Paint.Style.FILL);
-            wellPaint.setColor(0xC006080E);
-
-            wellRimPaint.setStyle(Paint.Style.STROKE);
-            wellRimPaint.setStrokeWidth(1.1f * dp);
-            wellRimPaint.setColor(0x42FFFFFF);
+            outerRingPaint.setStyle(Paint.Style.STROKE);
+            outerRingPaint.setStrokeWidth(1.0f * dp);
 
             capPaint.setStyle(Paint.Style.FILL);
             capRimPaint.setStyle(Paint.Style.STROKE);
-            capRimPaint.setStrokeWidth(1.45f * dp);
+            capRimPaint.setStrokeWidth(1.0f * dp);
 
-            orbitalSheenPaint.setStyle(Paint.Style.STROKE);
-            orbitalSheenPaint.setStrokeWidth(1.9f * dp);
+            innerRingPaint.setStyle(Paint.Style.STROKE);
+            innerRingPaint.setStrokeWidth(0.75f * dp);
+            innerRingPaint.setColor(0x12FFFFFF);
 
-            innerHairlinePaint.setStyle(Paint.Style.STROKE);
-            innerHairlinePaint.setStrokeWidth(0.95f * dp);
-            innerHairlinePaint.setColor(0x1EFFFFFF);
-
-            glyphPaint.setStyle(Paint.Style.STROKE);
-            glyphPaint.setStrokeWidth(2.4f * dp);
-            glyphPaint.setStrokeCap(Paint.Cap.ROUND);
-            glyphPaint.setColor(COL_INK);
-
-            goldBarPaint.setStyle(Paint.Style.STROKE);
-            goldBarPaint.setStrokeWidth(2.6f * dp);
-            goldBarPaint.setStrokeCap(Paint.Cap.ROUND);
-            goldBarPaint.setColor(COL_GOLD);
+            starPaint.setStyle(Paint.Style.FILL);
+            dotPaint.setStyle(Paint.Style.FILL);
 
             setClickable(true);
         }
@@ -387,54 +354,10 @@ public final class EliteUiComponents {
         }
 
         @Override
-        protected void onAttachedToWindow() {
-            super.onAttachedToWindow();
-            if (introAnim != null) {
-                introAnim.cancel();
-            }
-            introSweep = 0f;
-            introAnim = ValueAnimator.ofFloat(0f, 1f);
-            introAnim.setDuration(900L);
-            introAnim.setInterpolator(new DecelerateInterpolator(1.8f));
-            introAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                @Override
-                public void onAnimationUpdate(ValueAnimator animation) {
-                    introSweep = (Float) animation.getAnimatedValue();
-                    invalidate();
-                }
-            });
-            introAnim.start();
-
-            if (orbitalAnim != null) {
-                orbitalAnim.cancel();
-            }
-            orbitalAnim = ValueAnimator.ofFloat(0f, 360f);
-            orbitalAnim.setDuration(8500L);
-            orbitalAnim.setRepeatCount(ValueAnimator.INFINITE);
-            orbitalAnim.setInterpolator(new android.view.animation.LinearInterpolator());
-            orbitalAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                @Override
-                public void onAnimationUpdate(ValueAnimator animation) {
-                    orbitalAngle = (Float) animation.getAnimatedValue();
-                    invalidate();
-                }
-            });
-            orbitalAnim.start();
-        }
-
-        @Override
         protected void onDetachedFromWindow() {
-            if (introAnim != null) {
-                introAnim.cancel();
-                introAnim = null;
-            }
             if (pressAnim != null) {
                 pressAnim.cancel();
                 pressAnim = null;
-            }
-            if (orbitalAnim != null) {
-                orbitalAnim.cancel();
-                orbitalAnim = null;
             }
             super.onDetachedFromWindow();
         }
@@ -458,9 +381,9 @@ public final class EliteUiComponents {
             if (pressAnim != null) {
                 pressAnim.cancel();
             }
-            pressAnim = ValueAnimator.ofFloat(pressScale, down ? 0.955f : 1.0f);
-            pressAnim.setDuration(down ? 85L : 210L);
-            pressAnim.setInterpolator(down ? new DecelerateInterpolator() : new OvershootInterpolator(1.5f));
+            pressAnim = ValueAnimator.ofFloat(pressScale, down ? 0.945f : 1.0f);
+            pressAnim.setDuration(down ? 90L : 190L);
+            pressAnim.setInterpolator(new DecelerateInterpolator(1.8f));
             pressAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                 @Override
                 public void onAnimationUpdate(ValueAnimator animation) {
@@ -483,40 +406,29 @@ public final class EliteUiComponents {
             }
             float cx = w * 0.5f;
             float cy = h * 0.5f;
-            float ambR = Math.min(w, h) * 0.49f;
-            ambientPaint.setShader(new RadialGradient(
-                    cx, cy, ambR,
+            float minDim = Math.min(w, h);
+            float haloR = minDim * 0.49f;
+
+            haloPaint.setShader(new RadialGradient(
+                    cx, cy, haloR,
                     serviceActive
-                            ? new int[]{0x3EE5C47E, 0x16E5C47E, 0x0007080A}
-                            : new int[]{0x20FFFFFF, 0x08FFFFFF, 0x0007080A},
-                    new float[]{0f, 0.56f, 1f},
+                            ? new int[]{0x285B95FF, 0x0C5B95FF, 0x000A0B0E}
+                            : new int[]{0x14FFFFFF, 0x05FFFFFF, 0x000A0B0E},
+                    new float[]{0f, 0.58f, 1f},
                     Shader.TileMode.CLAMP
             ));
 
-            float capR = 66f * dp;
+            float capR = minDim * 0.36f;
             capPaint.setShader(new LinearGradient(
-                    cx - capR * 0.6f, cy - capR,
-                    cx + capR * 0.6f, cy + capR,
-                    new int[]{0xE41E2230, 0xDA12151F, 0xD4080A10},
-                    new float[]{0f, 0.5f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
-            capRimPaint.setShader(new LinearGradient(
                     cx, cy - capR, cx, cy + capR,
-                    serviceActive
-                            ? new int[]{0x94F2D794, 0x3CFFFFFF, 0x12FFFFFF}
-                            : new int[]{0x48FFFFFF, 0x1CFFFFFF, 0x0AFFFFFF},
-                    new float[]{0f, 0.48f, 1f},
+                    serviceActive ? 0xFF1E2433 : 0xFF171A22,
+                    serviceActive ? 0xFF151924 : 0xFF12141B,
                     Shader.TileMode.CLAMP
             ));
-            orbitalSheenPaint.setShader(new android.graphics.SweepGradient(
-                    cx, cy,
-                    serviceActive
-                            ? new int[]{0x00F6DC9B, 0x00F6DC9B, 0xC8F6DC9B, 0x00F6DC9B, 0x00F6DC9B}
-                            : new int[]{0x00FFFFFF, 0x00FFFFFF, 0x60FFFFFF, 0x00FFFFFF, 0x00FFFFFF},
-                    new float[]{0f, 0.78f, 0.90f, 0.98f, 1f}
-            ));
-            majorTickPaint.setColor(serviceActive ? 0x94E5C47E : 0x48FFFFFF);
+            capRimPaint.setColor(serviceActive ? 0x4A5B95FF : 0x20FFFFFF);
+            outerRingPaint.setColor(serviceActive ? 0x245B95FF : 0x12FFFFFF);
+            starPaint.setColor(serviceActive ? COL_INK : 0xFF757E91);
+            dotPaint.setColor(serviceActive ? COL_ACCENT : 0xFF525A6B);
         }
 
         @Override
@@ -529,63 +441,46 @@ public final class EliteUiComponents {
             }
             float cx = w * 0.5f;
             float cy = h * 0.5f;
+            float minDim = Math.min(w, h);
 
-            // 1. Subtle warm champagne ambient halo (strictly inside bounds)
-            float ambR = Math.min(w, h) * 0.48f;
-            canvas.drawCircle(cx, cy, ambR, ambientPaint);
+            // 1. Calm radial cobalt/neutral ambient depth (no glowing halo ring)
+            canvas.drawCircle(cx, cy, minDim * 0.49f, haloPaint);
 
-            // 2. Outer 72-tick precision watchmaker scale
-            float tickOuter = 94f * dp;
-            int visibleTicks = Math.round(72 * introSweep);
-            for (int i = 0; i < visibleTicks; i++) {
-                double deg = -90.0 + i * 5.0;
-                double rad = Math.toRadians(deg);
-                boolean major = (i % 6 == 0);
-                float tickInner = major ? (85.5f * dp) : (88.5f * dp);
-                float x1 = cx + (float) Math.cos(rad) * tickInner;
-                float y1 = cy + (float) Math.sin(rad) * tickInner;
-                float x2 = cx + (float) Math.cos(rad) * tickOuter;
-                float y2 = cy + (float) Math.sin(rad) * tickOuter;
-                canvas.drawLine(x1, y1, x2, y2, major ? majorTickPaint : tickPaint);
-            }
+            // 2. Precision outer hairline ring
+            canvas.drawCircle(cx, cy, minDim * 0.43f, outerRingPaint);
 
-            // 3. Recessed obsidian bezel well
-            float wellR = 76f * dp;
-            canvas.drawCircle(cx, cy, wellR, wellPaint);
-            canvas.drawCircle(cx, cy, wellR, wellRimPaint);
-
-            // 4. Tactile brushed dark-titanium actuator cap
+            // 3. Tactile ceramic actuator cap
             canvas.save();
             canvas.scale(pressScale, pressScale, cx, cy);
 
-            float capR = 66f * dp;
+            float capR = minDim * 0.36f;
             canvas.drawCircle(cx, cy, capR, capPaint);
             canvas.drawCircle(cx, cy, capR, capRimPaint);
+            canvas.drawCircle(cx, cy, capR - 7f * dp, innerRingPaint);
 
-            // Live orbital champagne-gold specular reflection sweeping around the sapphire bezel
-            canvas.save();
-            canvas.rotate(orbitalAngle, cx, cy);
-            canvas.drawCircle(cx, cy, capR, orbitalSheenPaint);
-            canvas.restore();
+            // 4. Clean sculpted 4-point Gemini star emblem
+            float s = capR * 0.46f;
+            float c = s * 0.16f;
+            starPath.reset();
+            starPath.moveTo(cx, cy - s);
+            starPath.cubicTo(cx + c, cy - c, cx + c, cy - c, cx + s, cy);
+            starPath.cubicTo(cx + c, cy + c, cx + c, cy + c, cx, cy + s);
+            starPath.cubicTo(cx - c, cy + c, cx - c, cy + c, cx - s, cy);
+            starPath.cubicTo(cx - c, cy - c, cx - c, cy - c, cx, cy - s);
+            starPath.close();
+            canvas.drawPath(starPath, starPaint);
 
-            canvas.drawCircle(cx, cy, capR - 8f * dp, innerHairlinePaint);
-
-            // 5. Minimalist 5-bar acoustic voice precision glyph (center bar in warm champagne gold)
-            float spacing = 7.5f * dp;
-            canvas.drawLine(cx - spacing * 2f, cy - 5.5f * dp, cx - spacing * 2f, cy + 5.5f * dp, glyphPaint);
-            canvas.drawLine(cx - spacing, cy - 11.5f * dp, cx - spacing, cy + 11.5f * dp, glyphPaint);
-            canvas.drawLine(cx, cy - 17.5f * dp, cx, cy + 17.5f * dp, serviceActive ? goldBarPaint : glyphPaint);
-            canvas.drawLine(cx + spacing, cy - 11.5f * dp, cx + spacing, cy + 11.5f * dp, glyphPaint);
-            canvas.drawLine(cx + spacing * 2f, cy - 5.5f * dp, cx + spacing * 2f, cy + 5.5f * dp, glyphPaint);
+            // Subtle cobalt micro-indicator dot at 12 o'clock on the precision bezel
+            canvas.drawCircle(cx, cy - capR + 3.5f * dp, 2.0f * dp, dotPaint);
 
             canvas.restore();
         }
     }
 
     /**
-     * Precision hardware pill switch:
-     * OFF = recessed dark slot (#161920) with muted steel thumb.
-     * ON  = warm brushed champagne gold (#D6B370) with deep obsidian thumb.
+     * Precision dark-mode pill switch:
+     * OFF = matte graphite track (#242936) with steel thumb.
+     * ON  = OriginOS / Gemini cobalt (#4C8DFF) with ceramic white thumb.
      */
     public static final class PrecisionSwitchView extends View {
         public interface OnToggleListener {
@@ -611,13 +506,13 @@ public final class EliteUiComponents {
             this.progress = initialChecked ? 1f : 0f;
 
             offPaint.setStyle(Paint.Style.FILL);
-            offPaint.setColor(0xFF171A21);
+            offPaint.setColor(0xFF252A36);
 
             onPaint.setStyle(Paint.Style.FILL);
-            onPaint.setColor(COL_GOLD);
+            onPaint.setColor(0xFF4C8DFF);
 
             rimPaint.setStyle(Paint.Style.STROKE);
-            rimPaint.setStrokeWidth(1.0f * dp);
+            rimPaint.setStrokeWidth(0.75f * dp);
 
             thumbPaint.setStyle(Paint.Style.FILL);
 
@@ -655,8 +550,8 @@ public final class EliteUiComponents {
                 return;
             }
             anim = ValueAnimator.ofFloat(progress, value ? 1f : 0f);
-            anim.setDuration(190L);
-            anim.setInterpolator(new DecelerateInterpolator(1.6f));
+            anim.setDuration(180L);
+            anim.setInterpolator(new DecelerateInterpolator(1.7f));
             anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                 @Override
                 public void onAnimationUpdate(ValueAnimator animation) {
@@ -678,7 +573,7 @@ public final class EliteUiComponents {
             float w = getWidth();
             float h = getHeight();
             float r = h * 0.5f;
-            float inset = 0.8f * dp;
+            float inset = 0.6f * dp;
             rect.set(inset, inset, w - inset, h - inset);
 
             canvas.drawRoundRect(rect, r, r, offPaint);
@@ -687,7 +582,7 @@ public final class EliteUiComponents {
                 canvas.drawRoundRect(rect, r, r, onPaint);
             }
 
-            rimPaint.setColor(progress > 0.5f ? 0x55FFF3D6 : 0x1EFFFFFF);
+            rimPaint.setColor(progress > 0.5f ? 0x30FFFFFF : 0x1AFFFFFF);
             canvas.drawRoundRect(rect, r, r, rimPaint);
 
             float pad = 3.0f * dp;
@@ -697,57 +592,49 @@ public final class EliteUiComponents {
             float cx = startX + (endX - startX) * progress;
             float cy = h * 0.5f;
 
-            // Interpolate thumb from muted platinum (#7C8290) when off to deep obsidian (#0A0B0E) when on gold track
-            thumbPaint.setColor(progress > 0.5f ? 0xFF0A0B0E : 0xFF8B919E);
+            thumbPaint.setColor(progress > 0.5f ? COL_INK : 0xFFB0B8C9);
             canvas.drawCircle(cx, cy, thumbR, thumbPaint);
         }
     }
 
     /**
-     * Monochrome precision vector badge inside a recessed dark squircle well.
+     * Borderless precision vector glyph on a whisper-soft circular tint.
+     * Eliminates the "bordered box inside a bordered card" AI-slop habit.
      */
     public static final class MonochromeIconWell extends View {
         private final float dp;
         private final int sizePx;
         private int iconType;
-        private boolean goldStroke;
         private final Paint wellPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
         private final Path path = new Path();
 
-        public MonochromeIconWell(Context context, int iconType, int sizeDp, boolean goldAccent) {
+        public MonochromeIconWell(Context context, int iconType, int sizeDp, boolean accentTint) {
             super(context);
             this.dp = context.getResources().getDisplayMetrics().density;
             this.sizePx = (int) (sizeDp * dp + 0.5f);
             this.iconType = iconType;
-            this.goldStroke = goldAccent;
 
             wellPaint.setStyle(Paint.Style.FILL);
-            wellPaint.setColor(COL_WELL);
-
-            rimPaint.setStyle(Paint.Style.STROKE);
-            rimPaint.setStrokeWidth(0.95f * dp);
-            rimPaint.setColor(goldAccent ? 0x42D6B370 : 0x22FFFFFF);
+            wellPaint.setColor(accentTint ? 0x1C5B95FF : 0x0EFFFFFF);
 
             strokePaint.setStyle(Paint.Style.STROKE);
-            strokePaint.setStrokeWidth(1.5f * dp);
+            strokePaint.setStrokeWidth(1.55f * dp);
             strokePaint.setStrokeCap(Paint.Cap.ROUND);
             strokePaint.setStrokeJoin(Paint.Join.ROUND);
-            strokePaint.setColor(goldAccent ? COL_GOLD : COL_PLATINUM);
+            strokePaint.setColor(accentTint ? COL_ACCENT : 0xFFD5DCE8);
 
             dotPaint.setStyle(Paint.Style.FILL);
-            dotPaint.setColor(goldAccent ? COL_GOLD : COL_PLATINUM);
+            dotPaint.setColor(accentTint ? COL_ACCENT : 0xFFD5DCE8);
         }
 
-        public void setIconState(int iconType, boolean goldAccent) {
+        public void setIconState(int iconType, boolean accentTint) {
             this.iconType = iconType;
-            this.goldStroke = goldAccent;
-            rimPaint.setColor(goldAccent ? 0x42D6B370 : 0x22FFFFFF);
-            strokePaint.setColor(goldAccent ? COL_GOLD : COL_PLATINUM);
-            dotPaint.setColor(goldAccent ? COL_GOLD : COL_PLATINUM);
+            wellPaint.setColor(accentTint ? 0x1C5B95FF : 0x0EFFFFFF);
+            strokePaint.setColor(accentTint ? COL_ACCENT : 0xFFD5DCE8);
+            dotPaint.setColor(accentTint ? COL_ACCENT : 0xFFD5DCE8);
             invalidate();
         }
 
@@ -761,12 +648,10 @@ public final class EliteUiComponents {
             super.onDraw(canvas);
             float w = getWidth();
             float h = getHeight();
-            float r = w * 0.28f;
-            rect.set(0.6f * dp, 0.6f * dp, w - 0.6f * dp, h - 0.6f * dp);
-            canvas.drawRoundRect(rect, r, r, wellPaint);
-            canvas.drawRoundRect(rect, r, r, rimPaint);
+            float r = Math.min(w, h) * 0.5f;
+            canvas.drawCircle(w * 0.5f, h * 0.5f, r, wellPaint);
 
-            drawVectorGlyph(canvas, iconType, w * 0.5f, h * 0.5f, w * 0.23f, strokePaint, dotPaint, rect, path);
+            drawVectorGlyph(canvas, iconType, w * 0.5f, h * 0.5f, w * 0.24f, strokePaint, dotPaint, rect, path);
         }
     }
 
@@ -1269,7 +1154,8 @@ public final class EliteUiComponents {
     }
 
     /**
-     * Floating Smoked-Glass 4-Segment Navigation Dock with sliding machined indicator pill.
+     * Clean Floating Matte 4-Segment Navigation Dock (OriginOS 5 / Material 3 craft).
+     * Zero gold rims, Manrope labels, smooth sliding matte pill indicator.
      */
     public static final class SegmentedDockView extends View {
         public interface OnTabSelectedListener {
@@ -1302,24 +1188,31 @@ public final class EliteUiComponents {
             this.dp = context.getResources().getDisplayMetrics().density;
 
             shellFill.setStyle(Paint.Style.FILL);
+            shellFill.setColor(0xF613161E);
+
             shellRim.setStyle(Paint.Style.STROKE);
-            shellRim.setStrokeWidth(1.0f * dp);
+            shellRim.setStrokeWidth(0.75f * dp);
+            shellRim.setColor(0x1CFFFFFF);
 
             pillFill.setStyle(Paint.Style.FILL);
-            pillRim.setStyle(Paint.Style.STROKE);
-            pillRim.setStrokeWidth(1.0f * dp);
+            pillFill.setColor(0xFF212634);
 
-            textPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            pillRim.setStyle(Paint.Style.STROKE);
+            pillRim.setStrokeWidth(0.75f * dp);
+            pillRim.setColor(0x1EFFFFFF);
+
+            textPaint.setTypeface(AppTypography.medium(context));
             textPaint.setTextSize(10.5f * context.getResources().getDisplayMetrics().scaledDensity);
             textPaint.setTextAlign(Paint.Align.CENTER);
 
             iconStroke.setStyle(Paint.Style.STROKE);
-            iconStroke.setStrokeWidth(1.45f * dp);
+            iconStroke.setStrokeWidth(1.5f * dp);
             iconStroke.setStrokeCap(Paint.Cap.ROUND);
             iconStroke.setStrokeJoin(Paint.Join.ROUND);
 
             iconFill.setStyle(Paint.Style.FILL);
 
+            setElevation(8f * dp);
             setClickable(true);
         }
 
@@ -1342,8 +1235,8 @@ public final class EliteUiComponents {
                 return;
             }
             slideAnim = ValueAnimator.ofFloat(indicatorPos, (float) index);
-            slideAnim.setDuration(220L);
-            slideAnim.setInterpolator(new DecelerateInterpolator(1.7f));
+            slideAnim.setDuration(200L);
+            slideAnim.setInterpolator(new DecelerateInterpolator(1.8f));
             slideAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                 @Override
                 public void onAnimationUpdate(ValueAnimator animation) {
@@ -1381,21 +1274,6 @@ public final class EliteUiComponents {
         }
 
         @Override
-        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-            super.onSizeChanged(w, h, oldw, oldh);
-            shellFill.setShader(new LinearGradient(
-                    0f, 0f, 0f, h,
-                    0xE4080B13, 0xF005070C, Shader.TileMode.CLAMP
-            ));
-            shellRim.setShader(new LinearGradient(
-                    0f, 0f, 0f, h,
-                    new int[]{0x5CFFFFFF, 0x22FFFFFF, 0x10FFFFFF},
-                    new float[]{0f, 0.5f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
-        }
-
-        @Override
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             float w = getWidth();
@@ -1405,7 +1283,7 @@ public final class EliteUiComponents {
                 return;
             }
             float r = h * 0.5f;
-            shellRect.set(0.6f * dp, 0.6f * dp, w - 0.6f * dp, h - 0.6f * dp);
+            shellRect.set(0.5f * dp, 0.5f * dp, w - 0.5f * dp, h - 0.5f * dp);
             canvas.drawRoundRect(shellRect, r, r, shellFill);
             canvas.drawRoundRect(shellRect, r, r, shellRim);
 
@@ -1415,14 +1293,6 @@ public final class EliteUiComponents {
             pillRect.set(pillLeft, pad, pillLeft + segW, h - pad);
             float pillR = pillRect.height() * 0.5f;
 
-            pillFill.setShader(new LinearGradient(
-                    0f, pillRect.top, 0f, pillRect.bottom,
-                    0xEC242938, 0xDE161A26, Shader.TileMode.CLAMP
-            ));
-            pillRim.setShader(new LinearGradient(
-                    0f, pillRect.top, 0f, pillRect.bottom,
-                    0x94F2D794, 0x1CFFFFFF, Shader.TileMode.CLAMP
-            ));
             canvas.drawRoundRect(pillRect, pillR, pillR, pillFill);
             canvas.drawRoundRect(pillRect, pillR, pillR, pillRim);
 
@@ -1433,8 +1303,8 @@ public final class EliteUiComponents {
                 float segCenter = pad + segW * (i + 0.5f);
                 float dist = Math.min(1f, Math.abs(indicatorPos - i));
                 boolean active = dist < 0.45f;
-                int fg = active ? COL_INK : COL_SECONDARY;
-                int iconCol = active ? COL_GOLD : COL_SECONDARY;
+                int fg = active ? COL_INK : 0xFF8B94A8;
+                int iconCol = active ? COL_ACCENT : 0xFF8B94A8;
 
                 textPaint.setColor(fg);
                 iconStroke.setColor(iconCol);
@@ -1460,7 +1330,7 @@ public final class EliteUiComponents {
     }
 
     /**
-     * Compact 3-segment hardware choice bar (e.g. Sensitivity: Low / Medium / High).
+     * Clean recessed segmented selector with matte elevated active pill & Manrope labels.
      */
     public static final class SegmentedChoiceView extends View {
         public interface OnChoiceSelectedListener {
@@ -1490,20 +1360,20 @@ public final class EliteUiComponents {
             this.indicatorPos = this.selectedIndex;
 
             trackFill.setStyle(Paint.Style.FILL);
-            trackFill.setColor(0xDC080A10);
+            trackFill.setColor(0xFF0D0F15);
 
             trackRim.setStyle(Paint.Style.STROKE);
-            trackRim.setStrokeWidth(1.0f * dp);
-            trackRim.setColor(0x30FFFFFF);
+            trackRim.setStrokeWidth(0.75f * dp);
+            trackRim.setColor(0x16FFFFFF);
 
             activeFill.setStyle(Paint.Style.FILL);
-            activeFill.setColor(0x46E6C47E);
+            activeFill.setColor(0xFF232836);
 
             activeRim.setStyle(Paint.Style.STROKE);
-            activeRim.setStrokeWidth(1.0f * dp);
-            activeRim.setColor(0x9CF3D48E);
+            activeRim.setStrokeWidth(0.75f * dp);
+            activeRim.setColor(0x26FFFFFF);
 
-            textPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            textPaint.setTypeface(AppTypography.semiBold(context));
             textPaint.setTextSize(11.8f * context.getResources().getDisplayMetrics().scaledDensity);
             textPaint.setTextAlign(Paint.Align.CENTER);
             setClickable(true);
@@ -1533,7 +1403,7 @@ public final class EliteUiComponents {
             }
             anim = ValueAnimator.ofFloat(indicatorPos, (float) clamped);
             anim.setDuration(180L);
-            anim.setInterpolator(new DecelerateInterpolator(1.6f));
+            anim.setInterpolator(new DecelerateInterpolator(1.7f));
             anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                 @Override
                 public void onAnimationUpdate(ValueAnimator animation) {
@@ -1547,7 +1417,7 @@ public final class EliteUiComponents {
         @Override
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
             int w = MeasureSpec.getSize(widthMeasureSpec);
-            int h = (int) (36f * dp + 0.5f);
+            int h = (int) (38f * dp + 0.5f);
             setMeasuredDimension(w, h);
         }
 
@@ -1594,14 +1464,14 @@ public final class EliteUiComponents {
             float baselineY = h * 0.5f - (fm.ascent + fm.descent) * 0.5f;
             for (int i = 0; i < labels.length; i++) {
                 boolean active = Math.abs(indicatorPos - i) < 0.45f;
-                textPaint.setColor(active ? COL_GOLD : COL_SECONDARY);
+                textPaint.setColor(active ? COL_INK : COL_SECONDARY);
                 canvas.drawText(labels[i], pad + segW * (i + 0.5f), baselineY, textPaint);
             }
         }
     }
 
     /**
-     * Machined anodized range slider with champagne-gold active track & tactile thumb.
+     * Precision matte range slider with OriginOS cobalt active fill & ceramic white thumb.
      */
     public static final class PrecisionSliderView extends View {
         public interface OnValueChangeListener {
@@ -1631,16 +1501,16 @@ public final class EliteUiComponents {
             this.currentVal = snap(initialVal);
 
             trackPaint.setStyle(Paint.Style.FILL);
-            trackPaint.setColor(0x33FFFFFF);
+            trackPaint.setColor(0xFF252A36);
 
             activePaint.setStyle(Paint.Style.FILL);
-            activePaint.setColor(COL_GOLD);
+            activePaint.setColor(COL_ACCENT);
 
             thumbOuter.setStyle(Paint.Style.FILL);
-            thumbOuter.setColor(COL_GOLD);
+            thumbOuter.setColor(COL_INK);
 
             thumbInner.setStyle(Paint.Style.FILL);
-            thumbInner.setColor(0xFF0A0C10);
+            thumbInner.setColor(COL_ACCENT);
         }
 
         public void setOnValueChangeListener(OnValueChangeListener l) {

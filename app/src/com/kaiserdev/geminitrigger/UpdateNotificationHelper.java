@@ -177,7 +177,7 @@ public final class UpdateNotificationHelper {
                     : new Notification.Builder(appCtx);
 
             b.setSmallIcon(R.drawable.ic_qs_gemini)
-                    .setColor(0xFFF3D48E)
+                    .setColor(0xFF4C8DFF)
                     .setContentTitle(title)
                     .setContentText(shortBody)
                     .setStyle(new Notification.BigTextStyle().bigText(fullBody).setBigContentTitle(title))

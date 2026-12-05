@@ -225,14 +225,14 @@ public final class BottomPillOverlayController {
         PillTouchView(Context context) {
             super(context);
             fillPaint.setStyle(Paint.Style.FILL);
-            fillPaint.setColor(0x4AD6B370);
+            fillPaint.setColor(0x385B95FF);
 
             strokePaint.setStyle(Paint.Style.STROKE);
             strokePaint.setStrokeWidth(1.5f * dp);
-            strokePaint.setColor(0xE0D6B370);
+            strokePaint.setColor(0xD85B95FF);
 
             corePaint.setStyle(Paint.Style.FILL);
-            corePaint.setColor(0xFFD6B370);
+            corePaint.setColor(0xFF5B95FF);
         }
 
         void setHighlightPreview(boolean visible) {
@@ -256,7 +256,7 @@ public final class BottomPillOverlayController {
             float inset = 1.5f * dp;
             float r = Math.min(h * 0.5f, 14f * dp);
             bounds.set(inset, inset, w - inset, h - inset);
-            fillPaint.setColor(holdTriggered ? 0x80D6B370 : (touching ? 0x62D6B370 : 0x3AD6B370));
+            fillPaint.setColor(holdTriggered ? 0x7A5B95FF : (touching ? 0x5A5B95FF : 0x305B95FF));
             canvas.drawRoundRect(bounds, r, r, fillPaint);
             canvas.drawRoundRect(bounds, r, r, strokePaint);
 

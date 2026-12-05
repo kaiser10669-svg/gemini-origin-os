@@ -83,27 +83,24 @@ public final class OriginOsLabDialogs {
         float d = density(a);
         LinearLayout card = new LinearLayout(a);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(a, 18), dp(a, 18), dp(a, 18), dp(a, 16));
+        card.setPadding(dp(a, 20), dp(a, 20), dp(a, 20), dp(a, 18));
         card.setBackground(new EliteUiComponents.MachinedGlassDrawable(
-                d, 22f,
+                d, 24f,
                 EliteUiComponents.COL_SOLID_SURFACE_TOP, EliteUiComponents.COL_SOLID_SURFACE_BOT,
-                0x64F3D48E, 0x24FFFFFF, 0x0EFFFFFF
+                0x1EFFFFFF, 0x18FFFFFF, 0x18FFFFFF
         ));
 
         TextView tvT = new TextView(a);
         tvT.setText(title);
-        tvT.setTextSize(17f);
-        tvT.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        tvT.setTextColor(EliteUiComponents.COL_INK);
+        AppTypography.applyModalTitle(tvT);
         card.addView(tvT);
 
         if (subtitle != null && !subtitle.isEmpty()) {
             TextView tvS = new TextView(a);
             tvS.setText(subtitle);
-            tvS.setTextSize(11.8f);
+            AppTypography.applyBody(tvS);
             tvS.setLineSpacing(dp(a, 2), 1f);
-            tvS.setTextColor(EliteUiComponents.COL_SECONDARY);
-            tvS.setPadding(0, dp(a, 5), 0, dp(a, 12));
+            tvS.setPadding(0, dp(a, 5), 0, dp(a, 14));
             card.addView(tvS);
         }
         return card;
@@ -128,24 +125,23 @@ public final class OriginOsLabDialogs {
         return root;
     }
 
-    private static TextView createPillBtn(Activity a, String label, boolean goldAccent) {
+    private static TextView createPillBtn(Activity a, String label, boolean primaryCta) {
         float d = density(a);
         TextView btn = new TextView(a);
         btn.setText(label);
-        btn.setTextSize(12.2f);
-        btn.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        btn.setTextColor(goldAccent ? 0xFF0A0C12 : EliteUiComponents.COL_PLATINUM);
+        AppTypography.applyButtonLabel(btn, 13f);
+        btn.setTextColor(primaryCta ? EliteUiComponents.COL_CTA_INK : EliteUiComponents.COL_PLATINUM);
         btn.setGravity(Gravity.CENTER);
-        btn.setPadding(dp(a, 16), dp(a, 10), dp(a, 16), dp(a, 10));
-        if (goldAccent) {
+        btn.setPadding(dp(a, 18), dp(a, 11), dp(a, 18), dp(a, 11));
+        if (primaryCta) {
             btn.setBackground(new EliteUiComponents.MachinedGlassDrawable(
-                    d, 999f, 0xFFF3D48E, 0xFFD9B262,
-                    0xAAFFFFFF, 0x44FFFFFF, 0x18FFFFFF
+                    d, 999f, EliteUiComponents.COL_CTA_BG, EliteUiComponents.COL_CTA_BG,
+                    0x00000000, 0x00000000, 0x00000000
             ));
         } else {
             btn.setBackground(new EliteUiComponents.MachinedGlassDrawable(
-                    d, 999f, EliteUiComponents.COL_WELL, 0xD80A0D16,
-                    0x38FFFFFF, 0x18FFFFFF, 0x0AFFFFFF
+                    d, 999f, EliteUiComponents.COL_WELL, EliteUiComponents.COL_WELL,
+                    0x1EFFFFFF, 0x1EFFFFFF, 0x1EFFFFFF
             ));
         }
         btn.setClickable(true);
@@ -153,32 +149,45 @@ public final class OriginOsLabDialogs {
         return btn;
     }
 
+    private static String concisePlugLabel(String label) {
+        if (label == null) return "—";
+        String low = label.toLowerCase(Locale.ROOT);
+        if (low.contains("сетев") || low.contains("от сети") || low.contains("ac")) return "Сеть";
+        if (low.contains("usb")) return "USB";
+        if (low.contains("беспровод") || low.contains("qi") || low.contains("wireless")) return "Qi";
+        if (low.contains("разряж")) return "Разряд";
+        if (low.contains("заряж")) return "Заряжен";
+        return label;
+    }
+
     private static LinearLayout createMetricRow(Activity a, String k, final TextView tvVal) {
         LinearLayout row = new LinearLayout(a);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(a, 12), dp(a, 8), dp(a, 12), dp(a, 8));
+        row.setPadding(dp(a, 14), dp(a, 7), dp(a, 14), dp(a, 7));
 
         TextView tvK = new TextView(a);
         tvK.setText(k);
-        tvK.setTextSize(12f);
-        tvK.setTextColor(EliteUiComponents.COL_SECONDARY);
-        tvK.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        AppTypography.applyBody(tvK);
+        tvK.setPadding(0, 0, dp(a, 10), 0);
+        tvK.setSingleLine(true);
         row.addView(tvK);
 
-        tvVal.setTextSize(12.5f);
-        tvVal.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        AppTypography.applyMonoData(tvVal, 12.2f, true);
         tvVal.setTextColor(EliteUiComponents.COL_INK);
-        tvVal.setFontFeatureSettings("tnum");
+        tvVal.setGravity(Gravity.END);
+        tvVal.setSingleLine(true);
+        tvVal.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        tvVal.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         row.addView(tvVal);
         return row;
     }
 
     private static View createThinDivider(Activity a) {
         View v = new View(a);
-        v.setBackgroundColor(0x22FFFFFF);
+        v.setBackgroundColor(EliteUiComponents.COL_DIVIDER);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1);
-        lp.setMargins(dp(a, 10), 0, dp(a, 10), 0);
+        lp.setMargins(dp(a, 14), 0, dp(a, 14), 0);
         v.setLayoutParams(lp);
         return v;
     }
@@ -187,8 +196,8 @@ public final class OriginOsLabDialogs {
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setBackground(new EliteUiComponents.MachinedGlassDrawable(
-                density(a), 14f, EliteUiComponents.COL_WELL, 0xD40A0D16,
-                0x2CFFFFFF, 0x12FFFFFF, 0x08FFFFFF
+                density(a), 16f, EliteUiComponents.COL_WELL, EliteUiComponents.COL_WELL,
+                0x16FFFFFF, 0x16FFFFFF, 0x16FFFFFF
         ));
         return box;
     }
@@ -199,17 +208,15 @@ public final class OriginOsLabDialogs {
         EditText et = new EditText(a);
         et.setText(initialText);
         et.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        et.setTextSize(13.5f);
-        et.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        et.setFontFeatureSettings("tnum");
+        AppTypography.applyMonoData(et, 14f, true);
         et.setTextColor(EliteUiComponents.COL_INK);
         et.setHintTextColor(EliteUiComponents.COL_TERTIARY);
         et.setGravity(Gravity.CENTER);
         et.setSingleLine(true);
-        et.setPadding(dp(a, 10), dp(a, 8), dp(a, 10), dp(a, 8));
+        et.setPadding(dp(a, 10), dp(a, 9), dp(a, 10), dp(a, 9));
         et.setBackground(new EliteUiComponents.MachinedGlassDrawable(
-                density(a), 10f, 0xE00A0D16, 0xEC06080E,
-                0x44F3D48E, 0x20FFFFFF, 0x0AFFFFFF
+                density(a), 10f, 0xFF0D0F15, 0xFF0D0F15,
+                0x305B95FF, 0x20FFFFFF, 0x20FFFFFF
         ));
         return et;
     }
@@ -235,16 +242,16 @@ public final class OriginOsLabDialogs {
         LinearLayout card = createModalCard(
                 a,
                 "Живой монитор зарядки и железа",
-                "Приоритет входа USB-C (Shizuku/sysfs) · клеммы АКБ · автопауза при сворачивании"
+                "Вход USB-C (Shizuku/sysfs) · клеммы АКБ · автопауза"
         );
 
         // --- CARD 1: USB-C INPUT OR WALL CALIBRATION ESTIMATE (hidden when no USB sysfs and calibration OFF) ---
         final LinearLayout usbCard = new LinearLayout(a);
         usbCard.setOrientation(LinearLayout.VERTICAL);
-        usbCard.setPadding(dp(a, 14), dp(a, 12), dp(a, 14), dp(a, 12));
+        usbCard.setPadding(dp(a, 12), dp(a, 12), dp(a, 12), dp(a, 12));
         usbCard.setBackground(new EliteUiComponents.MachinedGlassDrawable(
-                density(a), 14f, 0xD8111622, 0xE6080B12,
-                0x64F3D48E, 0x22FFFFFF, 0x0CFFFFFF
+                density(a), 16f, 0xFF161D2C, 0xFF161D2C,
+                0x3C5B95FF, 0x3C5B95FF, 0x3C5B95FF
         ));
         usbCard.setVisibility(View.GONE);
 
@@ -253,44 +260,42 @@ public final class OriginOsLabDialogs {
         usbHead.setGravity(Gravity.CENTER_VERTICAL);
 
         final TextView tvUsbSourceTitle = new TextView(a);
-        tvUsbSourceTitle.setText("ОТ ЗАРЯДКИ (USB)");
-        tvUsbSourceTitle.setTextSize(10.5f);
-        tvUsbSourceTitle.setLetterSpacing(0.08f);
-        tvUsbSourceTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        tvUsbSourceTitle.setTextColor(EliteUiComponents.COL_GOLD);
+        tvUsbSourceTitle.setText("От зарядки (USB)");
+        tvUsbSourceTitle.setTextSize(11.0f);
+        tvUsbSourceTitle.setTypeface(AppTypography.semiBold(a));
+        tvUsbSourceTitle.setTextColor(EliteUiComponents.COL_ACCENT);
+        tvUsbSourceTitle.setSingleLine(true);
+        tvUsbSourceTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        tvUsbSourceTitle.setPadding(0, 0, dp(a, 6), 0);
         tvUsbSourceTitle.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         usbHead.addView(tvUsbSourceTitle);
 
         final TextView tvUsbBadge = new TextView(a);
         tvUsbBadge.setTextSize(10.5f);
-        tvUsbBadge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvUsbBadge.setTypeface(AppTypography.medium(a));
         tvUsbBadge.setTextColor(EliteUiComponents.COL_SECONDARY);
+        tvUsbBadge.setSingleLine(true);
         usbHead.addView(tvUsbBadge);
         usbCard.addView(usbHead);
 
         final TextView tvUsbPower = new TextView(a);
         tvUsbPower.setText("0.0 Вт");
-        tvUsbPower.setTextSize(25f);
-        tvUsbPower.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        tvUsbPower.setFontFeatureSettings("tnum");
+        AppTypography.applyMonoData(tvUsbPower, 24f, true);
         tvUsbPower.setTextColor(EliteUiComponents.COL_LED_GREEN);
         tvUsbPower.setGravity(Gravity.CENTER);
-        tvUsbPower.setPadding(0, dp(a, 5), 0, 0);
+        tvUsbPower.setPadding(0, dp(a, 4), 0, 0);
         usbCard.addView(tvUsbPower);
 
         final TextView tvUsbMetrics = new TextView(a);
         tvUsbMetrics.setText("0.00 В  ·  0.00 А");
-        tvUsbMetrics.setTextSize(13f);
-        tvUsbMetrics.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        tvUsbMetrics.setFontFeatureSettings("tnum");
+        AppTypography.applyMonoData(tvUsbMetrics, 12.5f, false);
         tvUsbMetrics.setTextColor(EliteUiComponents.COL_PLATINUM);
         tvUsbMetrics.setGravity(Gravity.CENTER);
         tvUsbMetrics.setPadding(0, dp(a, 2), 0, 0);
         usbCard.addView(tvUsbMetrics);
 
         final TextView tvUsbExtra = new TextView(a);
-        tvUsbExtra.setTextSize(10.8f);
-        tvUsbExtra.setTextColor(EliteUiComponents.COL_TERTIARY);
+        AppTypography.applyCaption(tvUsbExtra);
         tvUsbExtra.setGravity(Gravity.CENTER);
         tvUsbExtra.setPadding(0, dp(a, 4), 0, 0);
         tvUsbExtra.setVisibility(View.GONE);
@@ -299,50 +304,48 @@ public final class OriginOsLabDialogs {
         LinearLayout.LayoutParams usbLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         );
-        usbLp.setMargins(0, 0, 0, dp(a, 10));
+        usbLp.setMargins(0, 0, 0, dp(a, 8));
         usbCard.setLayoutParams(usbLp);
         card.addView(usbCard);
 
         // --- CARD 2: BATTERY TERMINAL (ALWAYS VISIBLE, CLEARLY LABELED) ---
         LinearLayout batCard = createWellBox(a);
-        batCard.setPadding(dp(a, 14), dp(a, 12), dp(a, 14), dp(a, 12));
+        batCard.setPadding(dp(a, 12), dp(a, 11), dp(a, 12), dp(a, 11));
 
         LinearLayout batHead = new LinearLayout(a);
         batHead.setOrientation(LinearLayout.HORIZONTAL);
         batHead.setGravity(Gravity.CENTER_VERTICAL);
 
         final TextView tvBatSourceTitle = new TextView(a);
-        tvBatSourceTitle.setText("НА БАТАРЕЕ (СИСТЕМНЫЙ API)");
-        tvBatSourceTitle.setTextSize(10.5f);
-        tvBatSourceTitle.setLetterSpacing(0.08f);
-        tvBatSourceTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvBatSourceTitle.setText("На батарее (системный API)");
+        tvBatSourceTitle.setTextSize(11.0f);
+        tvBatSourceTitle.setTypeface(AppTypography.semiBold(a));
         tvBatSourceTitle.setTextColor(EliteUiComponents.COL_SECONDARY);
+        tvBatSourceTitle.setSingleLine(true);
+        tvBatSourceTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        tvBatSourceTitle.setPadding(0, 0, dp(a, 6), 0);
         tvBatSourceTitle.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         batHead.addView(tvBatSourceTitle);
 
         final TextView tvBatBadge = new TextView(a);
         tvBatBadge.setText("Загрузка...");
-        tvBatBadge.setTextSize(10.5f);
-        tvBatBadge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        tvBatBadge.setTextColor(EliteUiComponents.COL_GOLD);
+        AppTypography.applyMonoData(tvBatBadge, 10.5f, false);
+        tvBatBadge.setTextColor(EliteUiComponents.COL_ACCENT);
+        tvBatBadge.setSingleLine(true);
         batHead.addView(tvBatBadge);
         batCard.addView(batHead);
 
         final TextView tvBatPower = new TextView(a);
         tvBatPower.setText("— Вт");
-        tvBatPower.setTextSize(22f);
-        tvBatPower.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        tvBatPower.setFontFeatureSettings("tnum");
-        tvBatPower.setTextColor(EliteUiComponents.COL_GOLD);
+        AppTypography.applyMonoData(tvBatPower, 22f, true);
+        tvBatPower.setTextColor(EliteUiComponents.COL_INK);
         tvBatPower.setGravity(Gravity.CENTER);
-        tvBatPower.setPadding(0, dp(a, 5), 0, 0);
+        tvBatPower.setPadding(0, dp(a, 4), 0, 0);
         batCard.addView(tvBatPower);
 
         final TextView tvBatMetrics = new TextView(a);
         tvBatMetrics.setText("Опрос контроллера питания...");
-        tvBatMetrics.setTextSize(12.2f);
-        tvBatMetrics.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        tvBatMetrics.setFontFeatureSettings("tnum");
+        AppTypography.applyMonoData(tvBatMetrics, 12f, false);
         tvBatMetrics.setTextColor(EliteUiComponents.COL_PLATINUM);
         tvBatMetrics.setGravity(Gravity.CENTER);
         tvBatMetrics.setPadding(0, dp(a, 2), 0, 0);
@@ -350,7 +353,7 @@ public final class OriginOsLabDialogs {
 
         final TextView tvAdapterRow = new TextView(a);
         tvAdapterRow.setTextSize(10.8f);
-        tvAdapterRow.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvAdapterRow.setTypeface(AppTypography.semiBold());
         tvAdapterRow.setTextColor(EliteUiComponents.COL_GOLD);
         tvAdapterRow.setGravity(Gravity.CENTER);
         tvAdapterRow.setPadding(0, dp(a, 4), 0, 0);
@@ -399,7 +402,7 @@ public final class OriginOsLabDialogs {
         TextView tvCalTitle = new TextView(a);
         tvCalTitle.setText("Оценка от розетки / Калибровка под тестер");
         tvCalTitle.setTextSize(12.2f);
-        tvCalTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvCalTitle.setTypeface(AppTypography.semiBold());
         tvCalTitle.setTextColor(EliteUiComponents.COL_INK);
         calTitleCol.addView(tvCalTitle);
 
@@ -516,7 +519,7 @@ public final class OriginOsLabDialogs {
         LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         );
-        bLp.setMargins(0, dp(a, 10), 0, 0);
+        bLp.setMargins(0, dp(a, 8), 0, 0);
         box.setLayoutParams(bLp);
 
         final TextView tvTemp = new TextView(a);
@@ -527,26 +530,26 @@ public final class OriginOsLabDialogs {
         final TextView tvDisp = new TextView(a);
         final TextView tvOs = new TextView(a);
 
-        box.addView(createMetricRow(a, "Температура АКБ", tvTemp));
+        box.addView(createMetricRow(a, "Температура", tvTemp));
         box.addView(createThinDivider(a));
-        box.addView(createMetricRow(a, "Циклы / Здоровье", tvCycles));
+        box.addView(createMetricRow(a, "Циклы и АКБ", tvCycles));
         box.addView(createThinDivider(a));
-        box.addView(createMetricRow(a, "Счётчик ёмкости", tvCapacity));
+        box.addView(createMetricRow(a, "Ёмкость АКБ", tvCapacity));
         box.addView(createThinDivider(a));
-        box.addView(createMetricRow(a, "ОЗУ (свободно / всего)", tvRam));
+        box.addView(createMetricRow(a, "ОЗУ", tvRam));
         box.addView(createThinDivider(a));
-        box.addView(createMetricRow(a, "Память (свободно / всего)", tvStorage));
+        box.addView(createMetricRow(a, "Хранилище", tvStorage));
         box.addView(createThinDivider(a));
-        box.addView(createMetricRow(a, "Экран / DPI", tvDisp));
+        box.addView(createMetricRow(a, "Экран", tvDisp));
         box.addView(createThinDivider(a));
-        box.addView(createMetricRow(a, "Устройство / ПО", tvOs));
+        box.addView(createMetricRow(a, "Устройство", tvOs));
         card.addView(box);
 
         // --- BOTTOM BAR ---
         LinearLayout btnBar = new LinearLayout(a);
         btnBar.setOrientation(LinearLayout.HORIZONTAL);
         btnBar.setGravity(Gravity.CENTER_VERTICAL);
-        btnBar.setPadding(0, dp(a, 14), 0, 0);
+        btnBar.setPadding(0, dp(a, 10), 0, 0);
 
         final TextView btnRefresh = createPillBtn(a, "Обновить", false);
         btnBar.addView(btnRefresh);
@@ -576,8 +579,8 @@ public final class OriginOsLabDialogs {
                         // 1. USB-C Input Card vs Calibration Estimate Card vs Hidden
                         if (s.usbTelemetryAvailable) {
                             usbCard.setVisibility(View.VISIBLE);
-                            tvUsbSourceTitle.setText("ОТ ЗАРЯДКИ (USB)");
-                            tvUsbSourceTitle.setTextColor(EliteUiComponents.COL_GOLD);
+                            tvUsbSourceTitle.setText("От зарядки (USB)");
+                            tvUsbSourceTitle.setTextColor(EliteUiComponents.COL_ACCENT);
                             if (s.cablePlugged && s.usbOnline) {
                                 String badge = (s.usbType != null && !s.usbType.isEmpty())
                                         ? (s.usbSourceNode + " · " + s.usbType)
@@ -608,10 +611,10 @@ public final class OriginOsLabDialogs {
                             calToggleContainer.setVisibility(s.cablePlugged && s.usbOnline ? View.GONE : View.VISIBLE);
                         } else if (s.estimateActive) {
                             usbCard.setVisibility(View.VISIBLE);
-                            tvUsbSourceTitle.setText("ОЦЕНКА ОТ РОЗЕТКИ (КАЛИБРОВКА)");
+                            tvUsbSourceTitle.setText("Оценка от розетки (калибровка)");
                             tvUsbSourceTitle.setTextColor(EliteUiComponents.COL_LED_AMBER);
                             tvUsbBadge.setText(s.estimateLabel);
-                            tvUsbBadge.setTextColor(EliteUiComponents.COL_GOLD);
+                            tvUsbBadge.setTextColor(EliteUiComponents.COL_SECONDARY);
                             tvUsbPower.setText(String.format(Locale.US, "~%.1f Вт", s.estPowerW));
                             tvUsbPower.setTextColor(EliteUiComponents.COL_LED_AMBER);
                             tvUsbMetrics.setText(String.format(Locale.US, "~%.2f В  ·  ~%.2f А", s.estVoltageV, s.estCurrentA));
@@ -627,17 +630,17 @@ public final class OriginOsLabDialogs {
 
                         // 2. Battery Terminal Card — strictly labeled by source
                         if (s.usbTelemetryAvailable || s.estimateActive) {
-                            tvBatSourceTitle.setText("В БАТАРЕЮ");
+                            tvBatSourceTitle.setText("В батарею");
                             tvBatSourceTitle.setTextColor(EliteUiComponents.COL_SECONDARY);
                         } else {
-                            tvBatSourceTitle.setText("НА БАТАРЕЕ (СИСТЕМНЫЙ API)");
-                            tvBatSourceTitle.setTextColor(EliteUiComponents.COL_GOLD);
+                            tvBatSourceTitle.setText("На батарее (системный API)");
+                            tvBatSourceTitle.setTextColor(EliteUiComponents.COL_ACCENT);
                         }
-                        tvBatBadge.setText(s.batteryLevel + "%  ·  " + s.pluggedLabel);
+                        tvBatBadge.setText(s.batteryLevel + "% · " + concisePlugLabel(s.pluggedLabel));
 
                         String sign = s.charging ? "+" : "-";
                         tvBatPower.setText(String.format(Locale.US, "%s%.1f Вт", sign, s.batteryPowerW));
-                        tvBatPower.setTextColor(s.charging ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_GOLD);
+                        tvBatPower.setTextColor(s.charging ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_INK);
                         tvBatMetrics.setText(String.format(Locale.US,
                                 "%.2f В  ·  %.2f А  (%d мА)",
                                 s.batteryVoltageV, s.batteryCurrentA, Math.round(s.batteryCurrentA * 1000f)));
@@ -807,7 +810,7 @@ public final class OriginOsLabDialogs {
         final TextView tvDns = new TextView(a);
         tvDns.setText("Активный DNS: " + OriginOsTweaksEngine.getCurrentPrivateDnsLabel(a));
         tvDns.setTextSize(12f);
-        tvDns.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvDns.setTypeface(AppTypography.semiBold());
         tvDns.setTextColor(EliteUiComponents.COL_GOLD);
         tvDns.setPadding(0, 0, 0, dp(a, 8));
         card.addView(tvDns);
@@ -966,7 +969,7 @@ public final class OriginOsLabDialogs {
         TextView tvT = new TextView(a);
         tvT.setText(title);
         tvT.setTextSize(13.2f);
-        tvT.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvT.setTypeface(AppTypography.semiBold());
         tvT.setTextColor(EliteUiComponents.COL_INK);
         col.addView(tvT);
 
@@ -1183,7 +1186,7 @@ public final class OriginOsLabDialogs {
         TextView tvT = new TextView(a);
         tvT.setText(title);
         tvT.setTextSize(12.8f);
-        tvT.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvT.setTypeface(AppTypography.semiBold());
         tvT.setTextColor(EliteUiComponents.COL_INK);
         col.addView(tvT);
 
@@ -1600,7 +1603,7 @@ public final class OriginOsLabDialogs {
         TextView lblBasic = new TextView(a);
         lblBasic.setText("БАЗОВЫЙ РЕЖИМ · БЕЗ SHIZUKU И ROOT");
         lblBasic.setTextSize(10f);
-        lblBasic.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        lblBasic.setTypeface(AppTypography.semiBold());
         lblBasic.setLetterSpacing(0.14f);
         lblBasic.setTextColor(EliteUiComponents.COL_LED_GREEN);
         lblBasic.setPadding(0, 0, 0, dp(a, 6));
@@ -1746,7 +1749,7 @@ public final class OriginOsLabDialogs {
         TextView lblAdv = new TextView(a);
         lblAdv.setText("РАСШИРЕННЫЙ РЕЖИМ · SUPL И NTP");
         lblAdv.setTextSize(10f);
-        lblAdv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        lblAdv.setTypeface(AppTypography.semiBold());
         lblAdv.setLetterSpacing(0.12f);
         lblAdv.setTextColor(EliteUiComponents.COL_GOLD);
         lblAdv.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -1755,7 +1758,7 @@ public final class OriginOsLabDialogs {
         TextView tvPrivBadge = new TextView(a);
         tvPrivBadge.setText(sysCfg.canWriteAdvanced ? "Готово" : "Нужен Shizuku / ADB");
         tvPrivBadge.setTextSize(9.8f);
-        tvPrivBadge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvPrivBadge.setTypeface(AppTypography.semiBold());
         tvPrivBadge.setTextColor(sysCfg.canWriteAdvanced ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_LED_AMBER);
         tvPrivBadge.setPadding(dp(a, 8), dp(a, 3), dp(a, 8), dp(a, 3));
         tvPrivBadge.setBackground(new EliteUiComponents.MachinedGlassDrawable(
@@ -1974,7 +1977,7 @@ public final class OriginOsLabDialogs {
         final TextView tvVerdictTitle = new TextView(a);
         tvVerdictTitle.setText("Запуск диагностики...");
         tvVerdictTitle.setTextSize(13.8f);
-        tvVerdictTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvVerdictTitle.setTypeface(AppTypography.semiBold());
         tvVerdictTitle.setTextColor(EliteUiComponents.COL_GOLD);
 
         final TextView tvVerdictBody = new TextView(a);

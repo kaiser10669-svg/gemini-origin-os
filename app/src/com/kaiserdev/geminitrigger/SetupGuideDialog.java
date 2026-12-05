@@ -170,7 +170,7 @@ public final class SetupGuideDialog {
         card.setBackground(new EliteUiComponents.MachinedGlassDrawable(
                 dp, 24f,
                 EliteUiComponents.COL_SOLID_SURFACE_TOP, EliteUiComponents.COL_SOLID_SURFACE_BOT,
-                0x52D6B370, 0x20FFFFFF, 0x0AFFFFFF
+                0x1EFFFFFF, 0x18FFFFFF, 0x18FFFFFF
         ));
 
         // 1. Header bar
@@ -188,7 +188,7 @@ public final class SetupGuideDialog {
         TextView tvTitle = new TextView(activity);
         tvTitle.setText("Гайд по настройке OriginOS");
         tvTitle.setTextSize(16.5f);
-        tvTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvTitle.setTypeface(AppTypography.semiBold());
         tvTitle.setTextColor(EliteUiComponents.COL_INK);
         hTxt.addView(tvTitle);
 
@@ -334,7 +334,7 @@ public final class SetupGuideDialog {
         // STEP 2: System permissions & assistant
         LinearLayout s2Btns = createBtnRow(activity, dp);
         if (d.shizukuRunning && d.shizukuPerm) {
-            s2Btns.addView(createSmallPill(activity, dp, "Авто-настройка Shizuku", true, new View.OnClickListener() {
+            s2Btns.addView(createSmallPill(activity, dp, "Авто-Shizuku", true, new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     dialog.dismiss();
@@ -342,7 +342,7 @@ public final class SetupGuideDialog {
                 }
             }));
         } else {
-            s2Btns.addView(createSmallPill(activity, dp, "Настроить через Shizuku", !d.hasWriteSecure, new View.OnClickListener() {
+            s2Btns.addView(createSmallPill(activity, dp, "Через Shizuku", !d.hasWriteSecure, new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     dialog.dismiss();
@@ -568,7 +568,7 @@ public final class SetupGuideDialog {
         TextView lblCode = new TextView(activity);
         lblCode.setText("РУЧНЫЕ КОМАНДЫ (ADB / SHELL / SHIZUKU)");
         lblCode.setTextSize(10f);
-        lblCode.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        lblCode.setTypeface(AppTypography.medium());
         lblCode.setLetterSpacing(0.14f);
         lblCode.setTextColor(EliteUiComponents.COL_TERTIARY);
         lblCode.setPadding(dpInt(dp, 2), dpInt(dp, 2), 0, dpInt(dp, 6));
@@ -587,7 +587,7 @@ public final class SetupGuideDialog {
                         + "# (полный блок из 20 команд копируется кнопками ниже)"
         );
         tvCode.setTextSize(10.8f);
-        tvCode.setTypeface(Typeface.MONOSPACE);
+        tvCode.setTypeface(AppTypography.monoMedium());
         tvCode.setTextColor(EliteUiComponents.COL_PLATINUM);
         tvCode.setLineSpacing(dpInt(dp, 2), 1f);
         tvCode.setPadding(dpInt(dp, 12), dpInt(dp, 10), dpInt(dp, 12), dpInt(dp, 10));
@@ -702,7 +702,7 @@ public final class SetupGuideDialog {
         TextView badge = new TextView(activity);
         badge.setText(num);
         badge.setTextSize(11.5f);
-        badge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        badge.setTypeface(AppTypography.semiBold());
         badge.setTextColor(0xFF0A0B0E);
         badge.setGravity(Gravity.CENTER);
         GradientDrawable badgeBg = new GradientDrawable();
@@ -717,7 +717,7 @@ public final class SetupGuideDialog {
         TextView tvT = new TextView(activity);
         tvT.setText(title);
         tvT.setTextSize(13.5f);
-        tvT.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvT.setTypeface(AppTypography.semiBold());
         tvT.setTextColor(EliteUiComponents.COL_INK);
         tvT.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         top.addView(tvT);
@@ -725,7 +725,7 @@ public final class SetupGuideDialog {
         TextView tvSt = new TextView(activity);
         tvSt.setText(statusText);
         tvSt.setTextSize(10.5f);
-        tvSt.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tvSt.setTypeface(AppTypography.medium());
         tvSt.setTextColor(statusColor);
         tvSt.setPadding(dpInt(dp, 6), 0, 0, 0);
         top.addView(tvSt);
@@ -762,7 +762,7 @@ public final class SetupGuideDialog {
         TextView tvT = new TextView(activity);
         tvT.setText(title);
         tvT.setTextSize(13.2f);
-        tvT.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvT.setTypeface(AppTypography.semiBold());
         tvT.setTextColor(EliteUiComponents.COL_GOLD);
         card.addView(tvT);
 
@@ -781,8 +781,8 @@ public final class SetupGuideDialog {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dpInt(dp, 13), dpInt(dp, 11), dpInt(dp, 13), dpInt(dp, 11));
         box.setBackground(new EliteUiComponents.MachinedGlassDrawable(
-                dp, 15f, 0x26D6B370, 0x12D6B370,
-                0x52D6B370, 0x24D6B370, 0x10D6B370
+                dp, 15f, EliteUiComponents.COL_ACCENT_SOFT, EliteUiComponents.COL_ACCENT_SOFT,
+                0x3C5B95FF, 0x3C5B95FF, 0x3C5B95FF
         ));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -793,7 +793,7 @@ public final class SetupGuideDialog {
         TextView tvT = new TextView(activity);
         tvT.setText(title);
         tvT.setTextSize(12.8f);
-        tvT.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvT.setTypeface(AppTypography.semiBold());
         tvT.setTextColor(EliteUiComponents.COL_GOLD);
         box.addView(tvT);
 
@@ -821,25 +821,25 @@ public final class SetupGuideDialog {
     }
 
     private static TextView createSmallPill(final Activity activity, float dp, String label,
-                                            boolean goldAccent, View.OnClickListener onClick) {
+                                            boolean primaryCta, View.OnClickListener onClick) {
         TextView btn = new TextView(activity);
         btn.setText(label);
-        btn.setTextSize(11.5f);
-        btn.setTypeface(Typeface.create("sans-serif-medium", goldAccent ? Typeface.BOLD : Typeface.NORMAL));
+        btn.setTextSize(12f);
+        btn.setTypeface(primaryCta ? AppTypography.semiBold() : AppTypography.medium());
         btn.setGravity(Gravity.CENTER);
-        btn.setPadding(dpInt(dp, 10), dpInt(dp, 8), dpInt(dp, 10), dpInt(dp, 8));
-        btn.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        if (goldAccent) {
-            btn.setTextColor(0xFF0A0B0E);
+        btn.setPadding(dpInt(dp, 12), dpInt(dp, 9), dpInt(dp, 12), dpInt(dp, 9));
+        btn.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+        if (primaryCta) {
+            btn.setTextColor(EliteUiComponents.COL_CTA_INK);
             GradientDrawable gd = new GradientDrawable();
-            gd.setCornerRadius(dpInt(dp, 10));
-            gd.setColor(EliteUiComponents.COL_GOLD);
+            gd.setCornerRadius(dpInt(dp, 12));
+            gd.setColor(EliteUiComponents.COL_CTA_BG);
             btn.setBackground(gd);
         } else {
             btn.setTextColor(EliteUiComponents.COL_PLATINUM);
             btn.setBackground(new EliteUiComponents.MachinedGlassDrawable(
-                    dp, 10f, 0xCC1B1F29, 0xCC141720,
-                    0x2CFFFFFF, 0x12FFFFFF, 0x08FFFFFF
+                    dp, 12f, EliteUiComponents.COL_WELL, EliteUiComponents.COL_WELL,
+                    0x1EFFFFFF, 0x1EFFFFFF, 0x1EFFFFFF
             ));
         }
         btn.setClickable(true);
@@ -848,26 +848,24 @@ public final class SetupGuideDialog {
         return btn;
     }
 
-    private static TextView createActionPill(Activity activity, float dp, String label, boolean goldAccent) {
+    private static TextView createActionPill(Activity activity, float dp, String label, boolean primaryCta) {
         TextView btn = new TextView(activity);
         btn.setText(label);
-        btn.setTextSize(13f);
-        btn.setTypeface(Typeface.create("sans-serif-medium", goldAccent ? Typeface.BOLD : Typeface.NORMAL));
+        btn.setTextSize(13.5f);
+        btn.setTypeface(primaryCta ? AppTypography.semiBold() : AppTypography.medium());
         btn.setGravity(Gravity.CENTER);
-        btn.setPadding(dpInt(dp, 14), dpInt(dp, 11), dpInt(dp, 14), dpInt(dp, 11));
-        if (goldAccent) {
-            btn.setTextColor(0xFF0A0B0E);
-            GradientDrawable gd = new GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{0xFFE3C485, 0xFFC8A25A}
-            );
-            gd.setCornerRadius(dpInt(dp, 13));
+        btn.setPadding(dpInt(dp, 16), dpInt(dp, 12), dpInt(dp, 16), dpInt(dp, 12));
+        if (primaryCta) {
+            btn.setTextColor(EliteUiComponents.COL_CTA_INK);
+            GradientDrawable gd = new GradientDrawable();
+            gd.setCornerRadius(dpInt(dp, 999));
+            gd.setColor(EliteUiComponents.COL_CTA_BG);
             btn.setBackground(gd);
         } else {
             btn.setTextColor(EliteUiComponents.COL_PLATINUM);
             btn.setBackground(new EliteUiComponents.MachinedGlassDrawable(
-                    dp, 13f, EliteUiComponents.COL_WELL, EliteUiComponents.COL_WELL,
-                    0x28FFFFFF, 0x12FFFFFF, 0x08FFFFFF
+                    dp, 999f, EliteUiComponents.COL_WELL, EliteUiComponents.COL_WELL,
+                    0x1EFFFFFF, 0x1EFFFFFF, 0x1EFFFFFF
             ));
         }
         btn.setClickable(true);
