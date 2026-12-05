@@ -8,8 +8,17 @@ public class BootReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        if (context != null) {
-            TriggerActivity.ensureSystemSettingsIfPermitted(context);
+        if (context == null) {
+            return;
+        }
+        String action = intent != null ? intent.getAction() : null;
+        if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
+            UpdateNotificationHelper.cancelUpdateNotification(context);
+        }
+        TriggerActivity.ensureSystemSettingsIfPermitted(context);
+        UpdateNotificationHelper.schedulePeriodicAlarm(context);
+        if (!Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
+            UpdateNotificationHelper.checkAndNotifyInBackground(context, false);
         }
     }
 }

@@ -1167,6 +1167,19 @@ public class GeminiPowerService extends AccessibilityService {
         }
     }
 
+    private final Runnable periodicUpdateCheckRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!masterEnabledCache) {
+                return;
+            }
+            if (isScreenInteractiveNow()) {
+                UpdateNotificationHelper.checkAndNotifyInBackground(GeminiPowerService.this, false);
+            }
+            handler.postDelayed(this, 2L * 60L * 60L * 1000L);
+        }
+    };
+
     private void applyMasterSwitchStateInternal(boolean enabled) {
         if (!enabled) {
             handler.removeCallbacksAndMessages(null);
@@ -1201,6 +1214,9 @@ public class GeminiPowerService extends AccessibilityService {
             setupAudioRecordingMonitor();
             initCtsTriggerModules();
             TriggerActivity.ensureSystemSettingsIfPermitted(this);
+            UpdateNotificationHelper.schedulePeriodicAlarm(this);
+            handler.removeCallbacks(periodicUpdateCheckRunnable);
+            handler.postDelayed(periodicUpdateCheckRunnable, 15000L);
         }
         MasterToggleTileService.requestSync(this);
         Runnable l = statusListener;
@@ -1235,6 +1251,9 @@ public class GeminiPowerService extends AccessibilityService {
                     }
                     if (bottomPillController != null) {
                         bottomPillController.setScreenInteractive(interactive);
+                    }
+                    if (Intent.ACTION_USER_PRESENT.equals(action) && masterEnabledCache) {
+                        UpdateNotificationHelper.checkAndNotifyInBackground(GeminiPowerService.this, false);
                     }
                 }
             }

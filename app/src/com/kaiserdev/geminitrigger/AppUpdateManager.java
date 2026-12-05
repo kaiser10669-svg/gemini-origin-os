@@ -49,7 +49,7 @@ public final class AppUpdateManager {
     private static final String KEY_CACHED_DATE = "cached_date";
     private static final String KEY_CACHED_NOTES = "cached_changelog";
 
-    private static final long AUTO_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L; // 6 hours
+    private static final long AUTO_CHECK_INTERVAL_MS = 90L * 60L * 1000L; // 90 minutes for fast OTA delivery
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
 
@@ -248,6 +248,12 @@ public final class AppUpdateManager {
                     info.releasedAt = releasedAt;
                     info.changelog = notes.toString();
                     info.updateAvailable = remoteCode > currCode;
+
+                    if (info.updateAvailable) {
+                        UpdateNotificationHelper.showUpdateNotification(appCtx, info, false);
+                    } else {
+                        UpdateNotificationHelper.cancelUpdateNotification(appCtx);
+                    }
 
                     postCheck(callback, true, info, null);
                 } catch (Throwable t) {

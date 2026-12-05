@@ -151,8 +151,8 @@ function Wait-ForDevice {
 
 function Resolve-LatestApk {
     $localCandidates = @(
-        (Join-Path $PSScriptRoot '..\releases\Gemini_by_kaiser_v3.8.0.apk'),
-        (Join-Path $PSScriptRoot 'Gemini_by_kaiser_v3.8.0.apk'),
+        (Join-Path $PSScriptRoot '..\releases\Gemini_by_kaiser_v3.8.1.apk'),
+        (Join-Path $PSScriptRoot 'Gemini_by_kaiser_v3.8.1.apk'),
         (Join-Path $PSScriptRoot '..\releases\Gemini_by_kaiser_v3.5.1.apk'),
         (Join-Path $PSScriptRoot 'Gemini_by_kaiser_v3.2.apk')
     )
@@ -210,6 +210,7 @@ function Resolve-LatestApk {
 function Apply-SystemPermissionsAndBridge {
     Write-Step '[1/3] Выдача системных разрешений и снятие ограничений батареи...'
     Invoke-Adb @('shell', 'pm', 'grant', $script:PackageName, 'android.permission.WRITE_SECURE_SETTINGS') -IgnoreError | Out-Null
+    Invoke-Adb @('shell', 'pm', 'grant', $script:PackageName, 'android.permission.POST_NOTIFICATIONS') -IgnoreError | Out-Null
     Invoke-Adb @('shell', 'cmd', 'appops', 'set', $script:PackageName, 'WRITE_SETTINGS', 'allow') -IgnoreError | Out-Null
     Invoke-Adb @('shell', 'cmd', 'appops', 'set', $script:PackageName, 'SYSTEM_ALERT_WINDOW', 'allow') -IgnoreError | Out-Null
     Invoke-Adb @('shell', 'cmd', 'appops', 'set', $script:PackageName, 'ACCESS_RESTRICTED_SETTINGS', 'allow') -IgnoreError | Out-Null

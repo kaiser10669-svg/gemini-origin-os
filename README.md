@@ -11,13 +11,14 @@
 [![Root](https://img.shields.io/badge/Root-NOT%20REQUIRED-brightgreen?style=for-the-badge)](#)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
 
-[📖 Понятный пошаговый гайд (RU)](docs/GUIDE_RU.md) | [🛠️ Скрипт для ПК (1 клик)](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) | [📥 Скачать APK v3.8.0](releases/Gemini_by_kaiser_v3.8.0.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
+[📖 Понятный пошаговый гайд (RU)](docs/GUIDE_RU.md) | [🛠️ Скрипт для ПК (1 клик)](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) | [📥 Скачать APK v3.8.1](releases/Gemini_by_kaiser_v3.8.1.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
 
 ---
 
 </div>
 
-### 🆕 Что нового в v3.8.0 (Master Switch, Camera VTouch Fix, Offline AI Safety, A-GPS & Cloud Diagnostics):
+### 🆕 Что нового в v3.8.1 (Агрессивные OTA-уведомления, Master Switch, Фикс камеры VTouch, Оффлайн-ИИ и A-GPS):
+- 🔔 **Агрессивные push-уведомления об обновлениях (`IMPORTANCE_HIGH`):** всплывающий heads-up баннер со звуком и вибрацией, закреплённое уведомление в шторке с кнопкой **«Обновить сейчас»**, фоновая проверка каждые 90 мин, повторное напоминание каждые 2 часа и автопоказ окна обновления при открытии приложения.
 - ⏻ **Master Switch в 1 клик + плитка в шторке:** мгновенная пауза всех перехватов, оверлеев, сенсоров и видео-фона без отзыва прав — и такое же быстрое восстановление.
 - 📸 **Фикс Vivo VTouch в камере:** режим «Сканирование» (QR / документы) в стоковой камере Vivo полностью защищён и больше не выкидывает в «Фото».
 - 🧠 **Ноль конфликтов с оффлайн-моделями ИИ (PocketPal, MLC, Termux, BlueLM):** убран фоновый спам `TYPE_WINDOW_CONTENT_CHANGED`, снижена нагрузка на CPU/RAM и добавлен настраиваемый список исключений приложений.

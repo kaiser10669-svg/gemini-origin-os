@@ -174,9 +174,11 @@ public class ShizukuHelper {
                 try {
                     postProgress(callback, "Выдача системных разрешений...");
                     exec("pm grant com.kaiserdev.geminitrigger android.permission.WRITE_SECURE_SETTINGS");
+                    exec("pm grant com.kaiserdev.geminitrigger android.permission.POST_NOTIFICATIONS");
                     exec("cmd appops set com.kaiserdev.geminitrigger WRITE_SETTINGS allow");
                     exec("cmd appops set com.kaiserdev.geminitrigger SYSTEM_ALERT_WINDOW allow");
                     exec("cmd appops set com.kaiserdev.geminitrigger ACCESS_RESTRICTED_SETTINGS allow");
+                    exec("cmd appops set com.kaiserdev.geminitrigger POST_NOTIFICATION allow");
 
                     postProgress(callback, "Отключение ограничений энергосбережения...");
                     exec("dumpsys deviceidle whitelist +com.kaiserdev.geminitrigger");

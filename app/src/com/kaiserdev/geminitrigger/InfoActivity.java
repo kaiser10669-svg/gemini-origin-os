@@ -44,7 +44,10 @@ public class InfoActivity extends Activity {
 
     // Header & Stage Views
     private static final String EXTRA_INITIAL_TAB = "extra_initial_tab";
+    public static final String EXTRA_OPEN_UPDATE_DIALOG = "extra_open_update_dialog";
     private static final int REQ_LOCATION_AGPS = 4091;
+    private static final int REQ_POST_NOTIFICATIONS = 4092;
+    private boolean openUpdateDialogOnResult = false;
     private LinearLayout topBar;
     private FrameLayout stageContainer;
     private View tabCockpitView;
@@ -276,7 +279,16 @@ public class InfoActivity extends Activity {
 
         updateStatusIndicators();
         refreshLabMiniDashboard();
-        checkUpdatesAndApplyUi(false);
+        UpdateNotificationHelper.ensureChannel(this);
+        UpdateNotificationHelper.schedulePeriodicAlarm(this);
+        if (Build.VERSION.SDK_INT >= 33 && !UpdateNotificationHelper.hasNotificationPermission(this)) {
+            try {
+                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, REQ_POST_NOTIFICATIONS);
+            } catch (Throwable ignored) {
+            }
+        }
+        openUpdateDialogOnResult = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_UPDATE_DIALOG, false);
+        checkUpdatesAndApplyUi(openUpdateDialogOnResult);
 
         // First-launch KAI Studio welcome OR "What's New in v3.8.0" card (with credit to tester Hongmi)
         if (GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WELCOME_SHOWN_CODE, 0) < 19) {
@@ -2355,6 +2367,21 @@ public class InfoActivity extends Activity {
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null && intent.getBooleanExtra(EXTRA_OPEN_UPDATE_DIALOG, false)) {
+            openUpdateDialogOnResult = true;
+            if (latestUpdateInfo != null && latestUpdateInfo.updateAvailable) {
+                openUpdateDialog(latestUpdateInfo);
+                openUpdateDialogOnResult = false;
+            } else {
+                checkUpdatesAndApplyUi(true);
+            }
+        }
+    }
+
+    @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQ_LOCATION_AGPS) {
@@ -3165,7 +3192,7 @@ public class InfoActivity extends Activity {
         col.addView(tvT);
 
         TextView tvS = new TextView(this);
-        tvS.setText("Анонимная проверка версии на kaistudio.ru");
+        tvS.setText("Агрессивные push-уведомления в шторке и автопоказ при выходе новой версии");
         tvS.setTextSize(11.5f);
         tvS.setTextColor(EliteUiComponents.COL_SECONDARY);
         tvS.setPadding(0, dpInt(2), 0, 0);
@@ -3181,6 +3208,8 @@ public class InfoActivity extends Activity {
                 GeminiPowerService.performHaptic(InfoActivity.this);
                 if (checked) {
                     checkUpdatesAndApplyUi(false);
+                } else {
+                    UpdateNotificationHelper.cancelUpdateNotification(InfoActivity.this);
                 }
             }
         });
@@ -3196,6 +3225,8 @@ public class InfoActivity extends Activity {
                 GeminiPowerService.performHaptic(InfoActivity.this);
                 if (next) {
                     checkUpdatesAndApplyUi(false);
+                } else {
+                    UpdateNotificationHelper.cancelUpdateNotification(InfoActivity.this);
                 }
             }
         });
@@ -3246,10 +3277,18 @@ public class InfoActivity extends Activity {
             if (tvUpdateSub != null) {
                 tvUpdateSub.setText("Текущая " + curVer + " → Новая " + verLabel + " (" + formatByteSize(info.apkSizeBytes) + ") · Установить");
             }
-            if (openDialogIfAvailable) {
+            UpdateNotificationHelper.showUpdateNotification(this, info, false);
+            boolean shouldPop = openDialogIfAvailable
+                    || openUpdateDialogOnResult
+                    || UpdateNotificationHelper.shouldAutoOpenInAppPopup(this, info.remoteVersionCode);
+            openUpdateDialogOnResult = false;
+            if (shouldPop) {
+                UpdateNotificationHelper.markInAppPopupShown(this, info.remoteVersionCode);
                 openUpdateDialog(info);
             }
         } else {
+            openUpdateDialogOnResult = false;
+            UpdateNotificationHelper.cancelUpdateNotification(this);
             if (cockpitUpdateBanner != null) {
                 cockpitUpdateBanner.setVisibility(View.GONE);
             }
