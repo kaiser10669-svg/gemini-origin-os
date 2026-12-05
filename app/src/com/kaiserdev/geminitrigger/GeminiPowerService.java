@@ -5,6 +5,7 @@ import android.accessibilityservice.AccessibilityServiceInfo;
 import android.accessibilityservice.GestureDescription;
 import android.content.BroadcastReceiver;
 import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -309,18 +310,7 @@ public class GeminiPowerService extends AccessibilityService {
     }
 
     private static boolean isCameraPackage(String pkg) {
-        if (pkg == null || pkg.isEmpty()) {
-            return false;
-        }
-        String p = pkg.toLowerCase(Locale.ROOT);
-        return "com.android.camera".equals(p)
-                || "com.vivo.alphacamera".equals(p)
-                || "com.vivo.camera".equals(p)
-                || "com.iqoo.camera".equals(p)
-                || "com.vivo.camerascan".equals(p)
-                || "com.vivo.scanner".equals(p)
-                || "com.android.camera2".equals(p)
-                || p.contains(".camera");
+        return RomProfile.isCameraPackage(pkg);
     }
 
     private static boolean isVtouchScannerOrIgnoredClass(String cls) {
@@ -361,6 +351,13 @@ public class GeminiPowerService extends AccessibilityService {
         String c = cls.toLowerCase(Locale.ROOT);
         return c.contains("setting")
                 || c.contains("preference")
+                || c.contains("wakeup")
+                || c.contains("voiceprint")
+                || c.contains("training")
+                || c.contains("guide")
+                || c.contains("agreement")
+                || c.contains("onboarding")
+                || c.contains("permission")
                 || c.contains("bluelm")
                 || c.contains("offline")
                 || c.contains("localmodel")
@@ -376,14 +373,12 @@ public class GeminiPowerService extends AccessibilityService {
             return true;
         }
         return "com.android.systemui".equals(pkg)
-                || "com.vivo.vtouch".equals(pkg)
-                || "com.vivo.wallet".equals(pkg)
-                || pkg.startsWith("com.vivo.wallet.")
-                || "com.vivo.quickpay".equals(pkg)
-                || isVivoCopilotPackage(pkg)
                 || "com.vivo.upslide".equals(pkg)
                 || "com.vivo.frameworkui".equals(pkg)
-                || "com.kaiserdev.geminitrigger".equals(pkg);
+                || "com.kaiserdev.geminitrigger".equals(pkg)
+                || RomProfile.isScreenTouchPackage(pkg)
+                || RomProfile.isNativeWalletPackage(pkg)
+                || RomProfile.isNativeAssistantPackage(pkg);
     }
 
     public static void performHaptic(Context context) {
@@ -391,14 +386,7 @@ public class GeminiPowerService extends AccessibilityService {
     }
 
     private static boolean isVivoCopilotPackage(String pkg) {
-        if (pkg == null) {
-            return false;
-        }
-        return "com.vivo.ai.copilot".equals(pkg)
-                || "com.vivo.agent".equals(pkg)
-                || "com.vivo.ai.base.copilot".equals(pkg)
-                || "com.vivo.ai.gptagent".equals(pkg)
-                || "com.vivo.ai.copilot.shortcut.component".equals(pkg);
+        return RomProfile.isNativeAssistantPackage(pkg);
     }
 
     private void setupAudioRecordingMonitor() {
@@ -1319,6 +1307,22 @@ public class GeminiPowerService extends AccessibilityService {
         captureScreenshotAndDispatch(context, true);
     }
 
+    /** Copies a quick prompt to clipboard and opens Gemini overlay for instant paste/dictation. */
+    public static void triggerGeminiCustomPrompt(final Context context, final String promptText) {
+        if (context == null) return;
+        try {
+            if (promptText != null && !promptText.trim().isEmpty()) {
+                ClipboardManager cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null) {
+                    cm.setPrimaryClip(ClipData.newPlainText("Gemini Prompt", promptText.trim()));
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        performHaptic(context);
+        TriggerActivity.launchGeminiOverlay(context.getApplicationContext());
+    }
+
     private static void captureScreenshotAndDispatch(final Context context, final boolean toGeminiChat) {
         final GeminiPowerService svc = instance;
         if (svc != null) {
@@ -1532,34 +1536,30 @@ public class GeminiPowerService extends AccessibilityService {
             }
         }
 
-        // Intercept Vivo Wallet / QuickPay (Double Click Power Button) -> Global Circle to Search
+        // Intercept Vivo / OPPO Wallet / QuickPay (Double Click Power Button) -> Global Circle to Search
         if (isPrefEnabled(this, PREF_WALLET_CTS, true)) {
             if (isVivoWalletOverlay(pkg, cls)) {
-                String matcher = pkg.startsWith("com.vivo.quickpay") ? "com.vivo.quickpay" : "com.vivo.wallet";
+                String matcher = pkg.startsWith("com.vivo.wallet.") ? "com.vivo.wallet" : pkg;
                 handleOverlayForCircleToSearch(matcher, pkg, cls);
                 return;
             }
             if (pkg.isEmpty() && (evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                     || evType == AccessibilityEvent.TYPE_WINDOWS_CHANGED)) {
-                if (isMatchingOverlayVisible("com.vivo.wallet")) {
-                    handleOverlayForCircleToSearch("com.vivo.wallet", "com.vivo.wallet", cls);
-                    return;
-                }
-                if (isMatchingOverlayVisible("com.vivo.quickpay")) {
-                    handleOverlayForCircleToSearch("com.vivo.quickpay", "com.vivo.quickpay", cls);
+                String visibleWallet = findVisibleWalletMatcher();
+                if (visibleWallet != null) {
+                    handleOverlayForCircleToSearch(visibleWallet, visibleWallet, cls);
                     return;
                 }
             }
         }
 
-        // Intercept Vivo's Chinese VTouch screen recognition -> Global Circle to Search
-        // CAMERA-SAFE FIX: never touch com.vivo.vtouch when stock Vivo Camera is active or when
-        // opening built-in Camera Scan / QR / Document / OCR / Lens modes inside com.vivo.vtouch!
-        if (isPrefEnabled(this, PREF_VTOUCH_CTS, true) && "com.vivo.vtouch".equals(pkg)) {
+        // Intercept OriginOS VTouch & ColorOS Breeno Touch -> Global Circle to Search
+        // CAMERA-SAFE FIX: never touch screen-touch service when stock camera or QR/OCR scanner is active.
+        if (isPrefEnabled(this, PREF_VTOUCH_CTS, true) && RomProfile.isScreenTouchPackage(pkg)) {
             if (isCameraContextActive() || isVtouchScannerOrIgnoredClass(cls)) {
                 return;
             }
-            handleOverlayForCircleToSearch("com.vivo.vtouch", pkg, cls);
+            handleOverlayForCircleToSearch(pkg, pkg, cls);
             return;
         }
 
@@ -1670,8 +1670,8 @@ public class GeminiPowerService extends AccessibilityService {
                 return;
             }
 
-            // Allow OriginOS exit transition animation to finish before Circle to Search captures the screen.
-            long settleDelayMs = "com.vivo.wallet".equals(matcher) ? 280L : 220L;
+            // Allow OriginOS / ColorOS exit transition animation to finish before Circle to Search captures the screen.
+            long settleDelayMs = RomProfile.isNativeWalletPackage(matcher) ? 280L : 220L;
             if (now - pendingCtsGoneTime < settleDelayMs) {
                 handler.postDelayed(this, 40L);
                 return;
@@ -1681,25 +1681,32 @@ public class GeminiPowerService extends AccessibilityService {
             lastCtsDismissMs = totalElapsed;
             lastCtsBackCount = pendingCtsBackCount;
             lastCtsStatus = pendingCtsSawOverlay ? "cts_launched_after_dismiss" : "cts_launched_direct";
-            String srcTag = "com.vivo.vtouch".equals(matcher) ? "vtouch" : "power_wallet";
+            String srcTag = RomProfile.isScreenTouchPackage(matcher) ? "vtouch" : "power_wallet";
             pendingCtsMatcher = null;
             triggerCircleToSearchUnified(GeminiPowerService.this, srcTag);
         }
     };
 
     private static boolean isVivoWalletOverlay(String pkg, String cls) {
-        if (pkg == null) {
-            return false;
-        }
-        boolean isWalletPkg = "com.vivo.wallet".equals(pkg)
-                || (pkg.startsWith("com.vivo.wallet.") && !pkg.contains("appwidget"))
-                || "com.vivo.quickpay".equals(pkg);
-        if (!isWalletPkg) {
+        if (!RomProfile.isNativeWalletPackage(pkg)) {
             return false;
         }
         return !cls.contains("Setting")
                 && !cls.contains("CardBagSetting")
                 && !cls.contains("Preference");
+    }
+
+    private String findVisibleWalletMatcher() {
+        String[] wallets = new String[]{
+                "com.vivo.wallet", "com.vivo.quickpay",
+                "com.finshell.wallet", "com.coloros.wallet", "com.oplus.wallet", "com.heytap.wallet"
+        };
+        for (int i = 0; i < wallets.length; i++) {
+            if (isMatchingOverlayVisible(wallets[i])) {
+                return wallets[i];
+            }
+        }
+        return null;
     }
 
     private void handleOverlayForCircleToSearch(String matcher, String pkg, String cls) {

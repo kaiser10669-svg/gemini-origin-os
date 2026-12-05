@@ -365,7 +365,9 @@ public class ShizukuHelper {
                         if (errLow.contains("securityexception")
                                 || errLow.contains("user")
                                 || errLow.contains("permission")) {
-                            hint = "\n\nПодсказка для OriginOS / HyperOS: включите в Меню разработчика пункт «Отключение мониторинга разрешений» (Disable permission monitoring) или запустите Setup_Gemini_OriginOS.bat через ПК.";
+                            String romLabel = RomProfile.getOsShortLabel(appCtx);
+                            hint = "\n\nПодсказка для " + romLabel
+                                    + ": включите в Меню разработчика пункт «Отключение мониторинга разрешений» (Disable permission monitoring) или запустите Setup_Gemini_OriginOS.bat через ПК.";
                         }
                         String detail = !errLow.isEmpty() ? grantRes.stderr : ("Код выхода: " + grantRes.exitCode);
                         postComplete(callback, false, "Система отклонила выдачу WRITE_SECURE_SETTINGS:\n" + detail + hint);
@@ -407,13 +409,21 @@ public class ShizukuHelper {
                     }
                     exec(appCtx, "settings put secure accessibility_enabled 1");
 
-                    postProgress(callback, "Привязка кнопки питания OriginOS...");
+                    String osName = RomProfile.getOsShortLabel(appCtx);
+                    postProgress(callback, "Привязка кнопки питания " + osName + "...");
                     exec(appCtx, "settings put secure long_press_power_key 1");
-                    exec(appCtx, "settings put system vivo_jovi_power_wakeup_switch 1");
-                    exec(appCtx, "settings put secure vivo_jovi_power_wakeup_switch 1");
-                    exec(appCtx, "settings put secure copilot_voicewakeup_feedback 0");
-                    exec(appCtx, "settings put secure setting_voice_mode 2");
                     exec(appCtx, "settings put global power_button_long_press 5");
+                    if (RomProfile.isColorOs(appCtx)) {
+                        exec(appCtx, "settings put system key_long_press_power_enable 1");
+                        exec(appCtx, "settings put secure key_long_press_power_enable 1");
+                        exec(appCtx, "settings put system quick_launch_voice_assistant 1");
+                        exec(appCtx, "settings put secure oplus_customize_power_key_long_press 1");
+                    } else {
+                        exec(appCtx, "settings put system vivo_jovi_power_wakeup_switch 1");
+                        exec(appCtx, "settings put secure vivo_jovi_power_wakeup_switch 1");
+                        exec(appCtx, "settings put secure copilot_voicewakeup_feedback 0");
+                        exec(appCtx, "settings put secure setting_voice_mode 2");
+                    }
 
                     // Wait briefly for Android AccessibilityManagerService to start GeminiPowerService
                     Thread.sleep(450L);
@@ -431,7 +441,8 @@ public class ShizukuHelper {
                                 GeminiPowerService.setPrefEnabled(appCtx, PREF_SHIZUKU_AUTOCONFIG_DONE, true);
                                 if (callback != null) {
                                     callback.onComplete(true,
-                                            "Готово! Права WRITE_SECURE_SETTINGS выданы, служба перехвата активирована, Doze и кнопка питания OriginOS настроены.");
+                                            "Готово! Права WRITE_SECURE_SETTINGS выданы, служба перехвата активирована, Doze и кнопка питания "
+                                                    + osName + " настроены.");
                                 }
                             } else {
                                 String missing = !hasSecure
@@ -440,7 +451,7 @@ public class ShizukuHelper {
                                 if (callback != null) {
                                     callback.onComplete(false,
                                             "Частичный сбой проверки прав: " + missing
-                                                    + ".\nЕсли на OriginOS включён мониторинг разрешений — отключите его в Настройках разработчика.");
+                                                    + ".\nЕсли на " + osName + " включён мониторинг разрешений — отключите его в Настройках разработчика.");
                                 }
                             }
                         }

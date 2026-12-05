@@ -117,7 +117,33 @@ public final class OriginOsDebloatEngine {
             "com.vivo.familycare.local",
             "com.vivo.Tips",
             "com.vivo.space",
-            "com.vivo.magazine"
+            "com.vivo.magazine",
+            // ColorOS / OPPO / OnePlus / Realme core, Breeno bridge, camera, battery & safety modules
+            "com.heytap.speechassist",
+            "com.coloros.speechassist",
+            "com.oplus.speechassist",
+            "com.coloros.voiceassist",
+            "com.heytap.speechassist.shortcut",
+            "com.oplus.aiassistant",
+            "com.finshell.wallet",
+            "com.coloros.wallet",
+            "com.oplus.wallet",
+            "com.heytap.wallet",
+            "com.oppo.wallet",
+            "com.coloros.directui",
+            "com.oplus.directui",
+            "com.heytap.directui",
+            "com.oplus.camera",
+            "com.oppo.camera",
+            "com.oneplus.camera",
+            "com.oplus.safecenter",
+            "com.coloros.safecenter",
+            "com.oplus.battery",
+            "com.oplus.athena",
+            "com.oplus.systemui",
+            "com.oplus.launcher",
+            "com.coloros.lockscreen",
+            "com.oplus.gesture"
     )));
 
     public static final List<String> LEVEL1_ISOLATED_BLOAT = Collections.unmodifiableList(Arrays.asList(
@@ -193,6 +219,55 @@ public final class OriginOsDebloatEngine {
             "com.aitutor.hippo"
     ));
 
+    public static final List<String> LEVEL1_COLOROS_BLOAT = Collections.unmodifiableList(Arrays.asList(
+            "com.heytap.themestore",
+            "com.nearme.themestore",
+            "com.coloros.gamespace",
+            "com.oplus.games",
+            "com.coloros.childrenspace",
+            "com.coloros.healthcheck",
+            "com.heytap.health",
+            "com.coloros.smartdrive",
+            "com.oplus.smartdrive",
+            "com.heytap.cloud",
+            "com.coloros.cloud",
+            "com.heytap.quicksearchbox",
+            "com.coloros.oshare",
+            "com.coloros.floatassistant",
+            "com.oplus.metis",
+            "com.coloros.karaoke",
+            "com.heytap.usercenter",
+            "com.coloros.feedback",
+            "com.oplus.crashbox",
+            "com.nearme.statistics.rom",
+            "com.coloros.card",
+            "com.oplus.card"
+    ));
+
+    public static final List<String> BACKGROUND_MUTE_COLOROS = Collections.unmodifiableList(Arrays.asList(
+            "com.heytap.pictorial",
+            "com.coloros.pictorial",
+            "com.coloros.assistantscreen",
+            "com.oplus.cosa"
+    ));
+
+    public static final List<String> LEVEL3_COLOROS_MEDIA = Collections.unmodifiableList(Arrays.asList(
+            "com.heytap.yoli",
+            "com.heytap.music",
+            "com.heytap.reader",
+            "com.oppo.book",
+            "com.nearme.gamecenter",
+            "com.heytap.gamecenter"
+    ));
+
+    private static final List<String> CHINESE_IME_CANDIDATES = Collections.unmodifiableList(Arrays.asList(
+            "com.baidu.input_vivo",
+            "com.vivo.ai.ime.nex",
+            "com.baidu.input_oppo",
+            "com.sohu.inputmethod.sogou.oem",
+            "com.iflytek.inputmethod.oppo"
+    ));
+
     private static final Map<String, String> ALT_BROWSERS = new LinkedHashMap<>();
     private static final Map<String, String> ALT_STORES = new LinkedHashMap<>();
     static {
@@ -225,6 +300,10 @@ public final class OriginOsDebloatEngine {
         public final List<String> allDisabledKnown = new ArrayList<>();
         public int storedUndoCount;
         public boolean hasHistory;
+        public boolean colorOsDetected;
+        public String oemShortTitle = "OriginOS";
+        public String activeBrowserPkg = "com.vivo.browser";
+        public String activeStorePkg = "com.bbk.appstore";
 
         public int getLevel1TotalCount() {
             return level1Active.size() + bgMuteActive.size();
@@ -352,6 +431,46 @@ public final class OriginOsDebloatEngine {
         PACKAGE_LABELS.put("com.baidu.homework", "Zuoyebang");
         PACKAGE_LABELS.put("com.kuaiduizuoye.scan", "Kuaidui Scan");
         PACKAGE_LABELS.put("com.aitutor.hippo", "Hippo AI Tutor");
+
+        PACKAGE_LABELS.put("com.heytap.themestore", "Магазин тем OPPO / ColorOS");
+        PACKAGE_LABELS.put("com.nearme.themestore", "Магазин тем NearMe");
+        PACKAGE_LABELS.put("com.coloros.gamespace", "Game Space (CN)");
+        PACKAGE_LABELS.put("com.oplus.games", "Oplus Игры (CN)");
+        PACKAGE_LABELS.put("com.coloros.childrenspace", "Детский режим ColorOS");
+        PACKAGE_LABELS.put("com.coloros.healthcheck", "Диагностика здоровья (CN)");
+        PACKAGE_LABELS.put("com.heytap.health", "HeyTap Здоровье");
+        PACKAGE_LABELS.put("com.coloros.smartdrive", "Умный водитель OPPO");
+        PACKAGE_LABELS.put("com.oplus.smartdrive", "Oplus Авто-режим");
+        PACKAGE_LABELS.put("com.heytap.cloud", "Облако HeyTap (CN)");
+        PACKAGE_LABELS.put("com.coloros.cloud", "Облако ColorOS (CN)");
+        PACKAGE_LABELS.put("com.heytap.quicksearchbox", "Глобальный поиск OPPO (CN)");
+        PACKAGE_LABELS.put("com.coloros.oshare", "OPPO Share / Обмен");
+        PACKAGE_LABELS.put("com.coloros.floatassistant", "Плавающий шар ColorOS");
+        PACKAGE_LABELS.put("com.oplus.metis", "Служба рекомендаций Metis");
+        PACKAGE_LABELS.put("com.coloros.karaoke", "Караоке ColorOS");
+        PACKAGE_LABELS.put("com.heytap.usercenter", "Центр аккаунта HeyTap");
+        PACKAGE_LABELS.put("com.coloros.feedback", "Отзывы и телеметрия OPPO");
+        PACKAGE_LABELS.put("com.oplus.crashbox", "Логгер сбоев Oplus");
+        PACKAGE_LABELS.put("com.nearme.statistics.rom", "Аналитика NearMe ROM");
+        PACKAGE_LABELS.put("com.coloros.card", "Системные карточки OPPO");
+        PACKAGE_LABELS.put("com.oplus.card", "Виджет-карточки Oplus");
+        PACKAGE_LABELS.put("com.heytap.pictorial", "Журнал экрана блокировки OPPO");
+        PACKAGE_LABELS.put("com.coloros.pictorial", "Журнал блокировки ColorOS");
+        PACKAGE_LABELS.put("com.coloros.assistantscreen", "Умная лента -1 (Breeno Feed)");
+        PACKAGE_LABELS.put("com.oplus.cosa", "Фоновый менеджер Oplus Cosa");
+        PACKAGE_LABELS.put("com.heytap.browser", "Браузер HeyTap / OPPO (CN)");
+        PACKAGE_LABELS.put("com.coloros.browser", "Браузер ColorOS (CN)");
+        PACKAGE_LABELS.put("com.baidu.input_oppo", "Клавиатура Baidu OPPO");
+        PACKAGE_LABELS.put("com.sohu.inputmethod.sogou.oem", "Клавиатура Sogou (CN)");
+        PACKAGE_LABELS.put("com.iflytek.inputmethod.oppo", "Клавиатура iFlytek OPPO");
+        PACKAGE_LABELS.put("com.heytap.market", "Магазин OPPO App Market (CN)");
+        PACKAGE_LABELS.put("com.oppo.market", "Магазин OPPO Store (CN)");
+        PACKAGE_LABELS.put("com.heytap.yoli", "OPPO Видео (Yoli CN)");
+        PACKAGE_LABELS.put("com.heytap.music", "OPPO Музыка (CN)");
+        PACKAGE_LABELS.put("com.heytap.reader", "OPPO Читалка (CN)");
+        PACKAGE_LABELS.put("com.oppo.book", "OPPO Книги (CN)");
+        PACKAGE_LABELS.put("com.nearme.gamecenter", "Игровой центр NearMe");
+        PACKAGE_LABELS.put("com.heytap.gamecenter", "HeyTap Игры");
     }
 
     public static String getPackageLabel(PackageManager pm, String pkg) {
@@ -379,15 +498,27 @@ public final class OriginOsDebloatEngine {
         SharedPreferences sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         Set<String> mutedHist = sp.getStringSet(KEY_MUTED_HISTORY, Collections.<String>emptySet());
         Set<String> seen = new HashSet<>();
+        boolean isColorOs = RomProfile.isColorOs(context);
 
-        for (String pkg : LEVEL1_ISOLATED_BLOAT) {
+        List<String> lvl1 = isColorOs ? LEVEL1_COLOROS_BLOAT : LEVEL1_ISOLATED_BLOAT;
+        List<String> bgList = isColorOs ? BACKGROUND_MUTE_COLOROS : BACKGROUND_MUTE_PACKAGES;
+        List<String> lvl2 = isColorOs
+                ? Arrays.asList("com.heytap.browser", "com.coloros.browser", "com.baidu.input_oppo", "com.sohu.inputmethod.sogou.oem", "com.iflytek.inputmethod.oppo", "com.heytap.market", "com.oppo.market")
+                : Arrays.asList("com.vivo.browser", "com.baidu.input_vivo", "com.vivo.ai.ime.nex", "com.bbk.appstore");
+
+        for (String pkg : lvl1) {
             addDetailedItem(pm, pkg, 1, false, mutedHist, seen, items);
         }
-        for (String pkg : BACKGROUND_MUTE_PACKAGES) {
+        for (String pkg : bgList) {
             addDetailedItem(pm, pkg, 1, true, mutedHist, seen, items);
         }
-        for (String pkg : Arrays.asList("com.vivo.browser", "com.baidu.input_vivo", "com.vivo.ai.ime.nex", "com.bbk.appstore")) {
+        for (String pkg : lvl2) {
             addDetailedItem(pm, pkg, 2, false, mutedHist, seen, items);
+        }
+        if (isColorOs) {
+            for (String pkg : LEVEL3_COLOROS_MEDIA) {
+                addDetailedItem(pm, pkg, 3, false, mutedHist, seen, items);
+            }
         }
         for (String pkg : LEVEL3_CHINESE_MEDIA) {
             addDetailedItem(pm, pkg, 3, false, mutedHist, seen, items);
@@ -419,6 +550,8 @@ public final class OriginOsDebloatEngine {
     public static AuditReport scanSystem(Context context) {
         AuditReport report = new AuditReport();
         PackageManager pm = context.getPackageManager();
+        report.colorOsDetected = RomProfile.isColorOs(context);
+        report.oemShortTitle = RomProfile.getOsShortLabel(context);
 
         // Check alternative browsers
         for (Map.Entry<String, String> e : ALT_BROWSERS.entrySet()) {
@@ -447,7 +580,7 @@ public final class OriginOsDebloatEngine {
                 if (imes != null) {
                     for (InputMethodInfo info : imes) {
                         String pkg = info.getPackageName();
-                        if (!"com.baidu.input_vivo".equals(pkg) && !"com.vivo.ai.ime.nex".equals(pkg)) {
+                        if (!CHINESE_IME_CANDIDATES.contains(pkg)) {
                             report.altImeId = info.getId();
                             CharSequence lbl = info.loadLabel(pm);
                             report.altImeLabel = lbl != null ? lbl.toString() : pkg;
@@ -459,39 +592,56 @@ public final class OriginOsDebloatEngine {
         } catch (Throwable ignored) {
         }
 
-        // Scan Level 1
-        for (String pkg : LEVEL1_ISOLATED_BLOAT) {
+        // Scan Level 1 & 1B for active ROM
+        for (String pkg : (report.colorOsDetected ? LEVEL1_COLOROS_BLOAT : LEVEL1_ISOLATED_BLOAT)) {
             inspectCandidate(pm, pkg, report.level1Active, report);
         }
-
-        // Scan 1B Background Mute
-        for (String pkg : BACKGROUND_MUTE_PACKAGES) {
+        for (String pkg : (report.colorOsDetected ? BACKGROUND_MUTE_COLOROS : BACKGROUND_MUTE_PACKAGES)) {
             PackageInfo pi = getPkgInfo(pm, pkg);
             if (pi != null && pi.applicationInfo != null && pi.applicationInfo.enabled) {
                 report.bgMuteActive.add(pkg);
             }
         }
 
-        // Scan Level 2 Replaceable
-        if (isSafePackageEnabled(pm, "com.vivo.browser", report)) {
-            report.browserActive = true;
-        } else if (isPackageDisabledKnown(pm, "com.vivo.browser")) {
-            report.alreadyDisabledCount++;
-            report.allDisabledKnown.add("com.vivo.browser");
+        // Scan Level 2 Replaceable (Browser, Chinese IMEs, Store)
+        String[] browserCandidates = report.colorOsDetected
+                ? new String[]{"com.heytap.browser", "com.coloros.browser"}
+                : new String[]{"com.vivo.browser"};
+        for (String bPkg : browserCandidates) {
+            if (isSafePackageEnabled(pm, bPkg, report)) {
+                report.browserActive = true;
+                report.activeBrowserPkg = bPkg;
+                break;
+            } else if (isPackageDisabledKnown(pm, bPkg)) {
+                report.alreadyDisabledCount++;
+                report.allDisabledKnown.add(bPkg);
+            }
         }
 
-        for (String imePkg : Arrays.asList("com.baidu.input_vivo", "com.vivo.ai.ime.nex")) {
+        for (String imePkg : CHINESE_IME_CANDIDATES) {
             inspectCandidate(pm, imePkg, report.chineseImesActive, report);
         }
 
-        if (isSafePackageEnabled(pm, "com.bbk.appstore", report)) {
-            report.appStoreActive = true;
-        } else if (isPackageDisabledKnown(pm, "com.bbk.appstore")) {
-            report.alreadyDisabledCount++;
-            report.allDisabledKnown.add("com.bbk.appstore");
+        String[] storeCandidates = report.colorOsDetected
+                ? new String[]{"com.heytap.market", "com.oppo.market"}
+                : new String[]{"com.bbk.appstore"};
+        for (String sPkg : storeCandidates) {
+            if (isSafePackageEnabled(pm, sPkg, report)) {
+                report.appStoreActive = true;
+                report.activeStorePkg = sPkg;
+                break;
+            } else if (isPackageDisabledKnown(pm, sPkg)) {
+                report.alreadyDisabledCount++;
+                report.allDisabledKnown.add(sPkg);
+            }
         }
 
         // Scan Level 3 Media/Promo
+        if (report.colorOsDetected) {
+            for (String pkg : LEVEL3_COLOROS_MEDIA) {
+                inspectCandidate(pm, pkg, report.level3Active, report);
+            }
+        }
         for (String pkg : LEVEL3_CHINESE_MEDIA) {
             inspectCandidate(pm, pkg, report.level3Active, report);
         }
@@ -593,7 +743,7 @@ public final class OriginOsDebloatEngine {
                     }
                     if (cleanLevel2) {
                         if (report.browserActive && report.altBrowserLabel != null) {
-                            toDisable.add("com.vivo.browser");
+                            toDisable.add(report.activeBrowserPkg);
                         }
                         if (!report.chineseImesActive.isEmpty() && report.altImeId != null) {
                             postProgress(callback, "Переключение клавиатуры на " + report.altImeLabel + "...");
@@ -606,7 +756,7 @@ public final class OriginOsDebloatEngine {
                             }
                         }
                         if (report.appStoreActive && report.altStoreLabel != null) {
-                            toDisable.add("com.bbk.appstore");
+                            toDisable.add(report.activeStorePkg);
                         }
                     }
                     if (cleanLevel3) {
@@ -752,7 +902,7 @@ public final class OriginOsDebloatEngine {
                     postComplete(callback, false, "Сначала запустите Shizuku и выдайте разрешение приложению.");
                     return;
                 }
-                boolean isBgMuteOnly = BACKGROUND_MUTE_PACKAGES.contains(pkg);
+                boolean isBgMuteOnly = BACKGROUND_MUTE_PACKAGES.contains(pkg) || BACKGROUND_MUTE_COLOROS.contains(pkg);
                 if (!isBgMuteOnly && PROTECTED_PACKAGES.contains(pkg)) {
                     postComplete(callback, false, "Пакет защищён от изменения: " + pkg);
                     return;
@@ -779,7 +929,7 @@ public final class OriginOsDebloatEngine {
                     }
 
                     // Safety guards for Level 2 replaceable core UX apps
-                    if ("com.baidu.input_vivo".equals(pkg) || "com.vivo.ai.ime.nex".equals(pkg)) {
+                    if (CHINESE_IME_CANDIDATES.contains(pkg)) {
                         AuditReport audit = scanSystem(context);
                         if (audit.altImeId == null) {
                             postComplete(callback, false, "Сначала включите запасную клавиатуру (например, Gboard), чтобы не остаться без ввода текста.");
@@ -787,13 +937,13 @@ public final class OriginOsDebloatEngine {
                         }
                         String safeIme = audit.altImeId.replace("'", "");
                         ShizukuHelper.exec("ime enable '" + safeIme + "'; ime set '" + safeIme + "'");
-                    } else if ("com.vivo.browser".equals(pkg)) {
+                    } else if ("com.vivo.browser".equals(pkg) || "com.heytap.browser".equals(pkg) || "com.coloros.browser".equals(pkg)) {
                         AuditReport audit = scanSystem(context);
                         if (audit.altBrowserLabel == null) {
                             postComplete(callback, false, "Сначала установите запасной браузер (Chrome, Firefox и т.д.).");
                             return;
                         }
-                    } else if ("com.bbk.appstore".equals(pkg)) {
+                    } else if ("com.bbk.appstore".equals(pkg) || "com.heytap.market".equals(pkg) || "com.oppo.market".equals(pkg)) {
                         AuditReport audit = scanSystem(context);
                         if (audit.altStoreLabel == null) {
                             postComplete(callback, false, "Сначала установите Google Play или RuStore.");

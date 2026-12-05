@@ -42,7 +42,8 @@ public final class SettingsBackupHelper {
 
         sb.append("=== Gemini by kaiser · Диагностика ===\n");
         sb.append("Версия APK: ").append(ver).append(" (code=").append(code).append(")\n");
-        sb.append("Устройство: ").append(hw.deviceModel).append(" · SoC: ").append(hw.socName).append("\n");
+        sb.append("Оболочка / Модель: ").append(RomProfile.getOsShortLabel(context)).append(" · ")
+                .append(hw.deviceModel).append(" · SoC: ").append(hw.socName).append("\n");
         sb.append("Прошивка: ").append(hw.osDisplayId).append(" (Android ").append(Build.VERSION.RELEASE)
                 .append(" / API ").append(Build.VERSION.SDK_INT).append(")\n");
         sb.append("Экран / ОЗУ: ").append(hw.refreshRateHz).append(" Гц · ").append(hw.densityDpi)

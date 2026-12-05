@@ -150,6 +150,8 @@ public final class EliteUiComponents {
     public static final int ICON_SCREEN_ASK = 46;
     public static final int ICON_EXPORT = 47;
     public static final int ICON_CHART_CURVE = 48;
+    public static final int ICON_PROMPT_SPARK = 49;
+    public static final int ICON_READINESS_SHIELD = 50;
 
     /**
      * Tactile spring press physics (scale down to minScale on press -> overshoot spring rebound on release).
@@ -556,8 +558,8 @@ public final class EliteUiComponents {
 
             if (useGrainAndSheen) {
                 sheenPaint.setShader(new LinearGradient(
-                        0f, rect.top, 0f, rect.top + h * 0.42f,
-                        isAccentGlass ? 0x16DCEBFF : 0x12FFFFFF,
+                        0f, rect.top, 0f, rect.top + h * 0.45f,
+                        isAccentGlass ? 0x20E4F1FF : 0x16FFFFFF,
                         0x00FFFFFF,
                         Shader.TileMode.CLAMP
                 ));
@@ -593,9 +595,9 @@ public final class EliteUiComponents {
                 float angleRad = (float) Math.atan2(tiltY - 0.35f, tiltX + 0.15f);
                 float dx = (float) Math.cos(angleRad) * w * 0.55f;
                 float dy = (float) Math.sin(angleRad) * h * 0.55f;
-                int specPeak = isAccentGlass ? 0x7ADCEBFF : 0x56E8F0FF;
-                int specMid = isAccentGlass ? 0x2C5B95FF : 0x1AFFFFFF;
-                int specShadow = 0x0AFFFFFF;
+                int specPeak = isAccentGlass ? 0x98E0F2FF : 0x68EEF4FF;
+                int specMid = isAccentGlass ? 0x3667E8F9 : 0x20FFFFFF;
+                int specShadow = 0x0CFFFFFF;
                 strokePaint.setShader(new LinearGradient(
                         cx + dx, cy + dy,
                         cx - dx, cy - dy,
@@ -2690,6 +2692,38 @@ public final class EliteUiComponents {
                 path.lineTo(cx + s * 0.84f, cy - s * 0.58f);
                 canvas.drawPath(path, strokePaint);
                 canvas.drawCircle(cx + s * 0.84f, cy - s * 0.58f, s * 0.16f, fillPaint);
+                break;
+            }
+            case ICON_PROMPT_SPARK: {
+                path.reset();
+                path.moveTo(cx, cy - s * 0.88f);
+                path.lineTo(cx + s * 0.22f, cy - s * 0.22f);
+                path.lineTo(cx + s * 0.88f, cy);
+                path.lineTo(cx + s * 0.22f, cy + s * 0.22f);
+                path.lineTo(cx, cy + s * 0.88f);
+                path.lineTo(cx - s * 0.22f, cy + s * 0.22f);
+                path.lineTo(cx - s * 0.88f, cy);
+                path.lineTo(cx - s * 0.22f, cy - s * 0.22f);
+                path.close();
+                canvas.drawPath(path, strokePaint);
+                canvas.drawCircle(cx, cy, s * 0.14f, fillPaint);
+                break;
+            }
+            case ICON_READINESS_SHIELD: {
+                path.reset();
+                path.moveTo(cx, cy - s * 0.92f);
+                path.lineTo(cx + s * 0.78f, cy - s * 0.56f);
+                path.lineTo(cx + s * 0.78f, cy + s * 0.06f);
+                path.quadTo(cx + s * 0.68f, cy + s * 0.72f, cx, cy + s * 0.96f);
+                path.quadTo(cx - s * 0.68f, cy + s * 0.72f, cx - s * 0.78f, cy + s * 0.06f);
+                path.lineTo(cx - s * 0.78f, cy - s * 0.56f);
+                path.close();
+                canvas.drawPath(path, strokePaint);
+                path.reset();
+                path.moveTo(cx - s * 0.30f, cy + s * 0.04f);
+                path.lineTo(cx - s * 0.06f, cy + s * 0.28f);
+                path.lineTo(cx + s * 0.34f, cy - s * 0.24f);
+                canvas.drawPath(path, strokePaint);
                 break;
             }
             default: {

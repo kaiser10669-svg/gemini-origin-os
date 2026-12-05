@@ -56,8 +56,10 @@ public final class ChargingMonitorEngine {
 
     private static final String[] PREFERRED_NODES = new String[]{
             "usb", "cms", "vfcs-fchg", "vfcs-cp-0", "vfcs-cp-1", "vfcs-pi-i2c",
+            "oplus_chg", "vooc", "svooc", "vooc_chg", "chg_pump",
             "charge_pump", "cp_master", "vivo_direct_charger",
-            "direct_charger", "main", "dc", "charger", "ac", "wireless", "wls", "bq_bms", "bms"
+            "direct_charger", "main", "dc", "charger", "pps", "buck",
+            "ac", "wireless", "wls", "bq_bms", "bms"
     };
 
     // Per-node sticky unit flags to prevent 100%-trickle mis-scaling (e.g. 15000 uA misread as 15 A)
@@ -145,6 +147,8 @@ public final class ChargingMonitorEngine {
         public String deviceModel;
         public String socName;
         public String osDisplayId;
+        public int cpuPeakFreqMhz;
+        public float socTempC;
         public boolean shizukuReady;
         public String diagnosticNote;
     }
@@ -785,6 +789,7 @@ public final class ChargingMonitorEngine {
         }
 
         private ChargingSnapshot finalizeSnapshot(ChargingSnapshot s) {
+            readLiveCpuAndThermals(s);
             float effectiveChargeW = s.usbTelemetryAvailable
                     ? s.usbPowerW
                     : (s.estimateActive ? s.estPowerW : Math.max(0f, s.batteryPowerW));
@@ -881,11 +886,61 @@ public final class ChargingMonitorEngine {
             if (name == null || name.isEmpty()) return false;
             String n = name.toLowerCase(Locale.US);
             if ("battery".equals(n) || "display".equals(n) || "tshell".equals(n) || "bat_encryptor".equals(n)) return false;
-            return n.contains("usb") || n.contains("cms") || n.contains("vfcs") || n.contains("main") || n.contains("dc")
+            return n.contains("usb") || n.contains("cms") || n.contains("vfcs") || n.contains("oplus")
+                    || n.contains("vooc") || n.contains("svooc") || n.contains("pps") || n.contains("buck")
+                    || n.contains("main") || n.contains("dc")
                     || n.contains("chg") || n.contains("charger") || n.contains("bms")
                     || n.contains("pump") || n.contains("cp") || n.contains("direct")
                     || n.contains("ac") || n.contains("wls") || n.contains("wireless")
                     || n.contains("pd") || n.contains("ufcs") || n.contains("adapter");
+        }
+
+        private static void readLiveCpuAndThermals(ChargingSnapshot s) {
+            int maxKhz = 0;
+            for (int cpu = 0; cpu < 12; cpu++) {
+                String raw = readSmallFile(new File("/sys/devices/system/cpu/cpu" + cpu + "/cpufreq/scaling_cur_freq"));
+                if (raw == null) {
+                    if (cpu >= 8) break;
+                    continue;
+                }
+                try {
+                    int khz = Integer.parseInt(raw.trim());
+                    if (khz > maxKhz && khz < 10000000) {
+                        maxKhz = khz;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            if (maxKhz > 0) {
+                s.cpuPeakFreqMhz = maxKhz / 1000;
+            }
+
+            float bestSocTemp = 0f;
+            try {
+                File thermalDir = new File("/sys/class/thermal");
+                File[] zones = thermalDir.listFiles();
+                if (zones != null) {
+                    for (File z : zones) {
+                        if (z == null || !z.getName().startsWith("thermal_zone")) continue;
+                        String type = readSmallFile(new File(z, "type"));
+                        if (type == null) continue;
+                        String low = type.toLowerCase(Locale.US);
+                        boolean isSoc = low.contains("cpu") || low.contains("soc")
+                                || low.contains("ap") || low.contains("tsens")
+                                || low.contains("mtktscpu") || low.contains("cluster");
+                        if (!isSoc) continue;
+                        String tempStr = readSmallFile(new File(z, "temp"));
+                        if (tempStr == null) continue;
+                        float rawT = Float.parseFloat(tempStr.trim());
+                        float c = (Math.abs(rawT) > 200f) ? (rawT / 1000f) : rawT;
+                        if (c >= 15f && c <= 115f && c > bestSocTemp) {
+                            bestSocTemp = c;
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            s.socTempC = bestSocTemp;
         }
 
         private static void addOrderedNodes(Set<String> available, List<String> out) {
@@ -1144,6 +1199,8 @@ public final class ChargingMonitorEngine {
             if ("USB_PD".equalsIgnoreCase(t)) return "USB Power Delivery";
             if ("USB_DCP".equalsIgnoreCase(t)) return "Зарядка DCP";
             if ("USB_HVDCP".equalsIgnoreCase(t) || "USB_HVDCP_3".equalsIgnoreCase(t)) return "QuickCharge / HV";
+            if (t.toUpperCase(Locale.US).contains("SVOOC") || t.toUpperCase(Locale.US).contains("SUPERVOOC")) return "SuperVOOC";
+            if (t.toUpperCase(Locale.US).contains("VOOC")) return "VOOC Flash";
             if ("USB_CDP".equalsIgnoreCase(t)) return "USB CDP";
             if ("USB".equalsIgnoreCase(t)) return "USB 5В";
             return t;

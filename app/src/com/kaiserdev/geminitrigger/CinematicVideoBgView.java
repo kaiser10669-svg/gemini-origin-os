@@ -40,6 +40,7 @@ public final class CinematicVideoBgView extends FrameLayout
     public static final int THEME_SILK = 0;
     public static final int THEME_ASTROLABE = 1;
     public static final int THEME_STUDIO_MATTE = 2;
+    public static final int THEME_NEBULA = 3;
 
     private static final float PARALLAX_OVERSCAN = 1.09f;
 
@@ -138,14 +139,21 @@ public final class CinematicVideoBgView extends FrameLayout
     }
 
     public void setBackgroundTheme(int theme) {
-        int clamped = (theme == THEME_SILK || theme == THEME_ASTROLABE) ? theme : THEME_STUDIO_MATTE;
+        int clamped = (theme == THEME_SILK || theme == THEME_ASTROLABE || theme == THEME_NEBULA)
+                ? theme
+                : THEME_STUDIO_MATTE;
         this.activeTheme = clamped;
-        if (clamped == THEME_STUDIO_MATTE) {
+        if (clamped == THEME_STUDIO_MATTE || clamped == THEME_NEBULA) {
             releasePlayer();
-            unregisterParallaxSensor();
             staticBackdrop.setVisibility(View.GONE);
             textureView.setVisibility(View.GONE);
-            atmosphereOverlay.setAnimating(false);
+            if (clamped == THEME_NEBULA && liveEnabled && hostResumed) {
+                registerParallaxSensor();
+                atmosphereOverlay.setAnimating(true);
+            } else {
+                unregisterParallaxSensor();
+                atmosphereOverlay.setAnimating(false);
+            }
             atmosphereOverlay.invalidate();
             return;
         }
@@ -205,11 +213,18 @@ public final class CinematicVideoBgView extends FrameLayout
                 textureView.setVisibility(View.GONE);
             }
         } else if (hostResumed) {
-            staticBackdrop.setVisibility(View.VISIBLE);
-            textureView.setVisibility(View.VISIBLE);
-            registerParallaxSensor();
-            atmosphereOverlay.setAnimating(true);
-            ensurePlayingIfReady();
+            if (activeTheme == THEME_NEBULA) {
+                staticBackdrop.setVisibility(View.GONE);
+                textureView.setVisibility(View.GONE);
+                registerParallaxSensor();
+                atmosphereOverlay.setAnimating(true);
+            } else {
+                staticBackdrop.setVisibility(View.VISIBLE);
+                textureView.setVisibility(View.VISIBLE);
+                registerParallaxSensor();
+                atmosphereOverlay.setAnimating(true);
+                ensurePlayingIfReady();
+            }
         }
         atmosphereOverlay.invalidate();
     }
@@ -217,11 +232,18 @@ public final class CinematicVideoBgView extends FrameLayout
     public void onHostResume() {
         hostResumed = true;
         if (liveEnabled && activeTheme != THEME_STUDIO_MATTE) {
-            staticBackdrop.setVisibility(View.VISIBLE);
-            textureView.setVisibility(View.VISIBLE);
-            registerParallaxSensor();
-            atmosphereOverlay.setAnimating(true);
-            ensurePlayingIfReady();
+            if (activeTheme == THEME_NEBULA) {
+                staticBackdrop.setVisibility(View.GONE);
+                textureView.setVisibility(View.GONE);
+                registerParallaxSensor();
+                atmosphereOverlay.setAnimating(true);
+            } else {
+                staticBackdrop.setVisibility(View.VISIBLE);
+                textureView.setVisibility(View.VISIBLE);
+                registerParallaxSensor();
+                atmosphereOverlay.setAnimating(true);
+                ensurePlayingIfReady();
+            }
         } else {
             atmosphereOverlay.setAnimating(false);
         }
@@ -328,11 +350,16 @@ public final class CinematicVideoBgView extends FrameLayout
         smoothTiltX += (targetTiltX - smoothTiltX) * 0.085f;
         smoothTiltY += (targetTiltY - smoothTiltY) * 0.085f;
 
+        if (activeTheme == THEME_NEBULA) {
+            atmosphereOverlay.invalidate();
+            return;
+        }
         float maxShiftX = 18f * dp;
         float maxShiftY = 16f * dp;
         staticBackdrop.setTranslationX(smoothTiltX * maxShiftX);
         staticBackdrop.setTranslationY(smoothTiltY * maxShiftY);
         applyCenterCropTransform(textureView.getWidth(), textureView.getHeight());
+        atmosphereOverlay.invalidate();
     }
 
     @Override
@@ -361,7 +388,7 @@ public final class CinematicVideoBgView extends FrameLayout
     }
 
     private void ensurePlayingIfReady() {
-        if (!liveEnabled || !hostResumed || activeTheme == THEME_STUDIO_MATTE) {
+        if (!liveEnabled || !hostResumed || activeTheme == THEME_STUDIO_MATTE || activeTheme == THEME_NEBULA) {
             return;
         }
         SurfaceTexture st = availableSurfaceTexture;
@@ -559,8 +586,18 @@ public final class CinematicVideoBgView extends FrameLayout
         private final Paint radialVignettePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint matteStudioPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint auraPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint nebulaDeepPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint nebulaEmeraldPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint starPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint grainPaint = new Paint();
         private final Paint shockwavePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        private static final int STAR_COUNT = 34;
+        private final float[] starX = new float[STAR_COUNT];
+        private final float[] starY = new float[STAR_COUNT];
+        private final float[] starSize = new float[STAR_COUNT];
+        private final float[] starPhase = new float[STAR_COUNT];
+        private float driftPhase = 0f;
 
         private ValueAnimator ticker;
         private ValueAnimator shockAnim;
@@ -571,8 +608,18 @@ public final class CinematicVideoBgView extends FrameLayout
         OpticalAtmosphereOverlayView(Context context) {
             super(context);
             shockwavePaint.setStyle(Paint.Style.STROKE);
+            starPaint.setStyle(Paint.Style.FILL);
             grainPaint.setShader(getSharedOpticalGrainShader());
             grainPaint.setFilterBitmap(false);
+            int s = 0x39E2B1;
+            for (int i = 0; i < STAR_COUNT; i++) {
+                s = s * 1664525 + 1013904223;
+                starX[i] = ((s >>> 16) & 0x3FF) / 1024f;
+                s = s * 1664525 + 1013904223;
+                starY[i] = ((s >>> 16) & 0x3FF) / 1024f;
+                starSize[i] = (0.75f + (i % 4) * 0.42f) * dp;
+                starPhase[i] = (i * 0.37f) % 6.283f;
+            }
         }
 
         void setAnimating(boolean run) {
@@ -585,6 +632,7 @@ public final class CinematicVideoBgView extends FrameLayout
                     ticker.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                         @Override
                         public void onAnimationUpdate(ValueAnimator animation) {
+                            driftPhase = (driftPhase + 0.025f) % 6.28318f;
                             stepParallax();
                         }
                     });
@@ -661,6 +709,18 @@ public final class CinematicVideoBgView extends FrameLayout
                     new float[]{0f, 0.46f, 1f},
                     Shader.TileMode.CLAMP
             ));
+            nebulaDeepPaint.setShader(new RadialGradient(
+                    w * 0.24f, h * 0.26f, Math.max(w, h) * 0.58f,
+                    new int[]{0x483B82F6, 0x1A67E8F9, 0x00080A0F},
+                    new float[]{0f, 0.50f, 1f},
+                    Shader.TileMode.CLAMP
+            ));
+            nebulaEmeraldPaint.setShader(new RadialGradient(
+                    w * 0.78f, h * 0.62f, Math.max(w, h) * 0.54f,
+                    new int[]{0x3832D583, 0x165B95FF, 0x00080A0F},
+                    new float[]{0f, 0.52f, 1f},
+                    Shader.TileMode.CLAMP
+            ));
         }
 
         @Override
@@ -675,9 +735,29 @@ public final class CinematicVideoBgView extends FrameLayout
             if (activeTheme == THEME_STUDIO_MATTE) {
                 canvas.drawRect(0f, 0f, w, h, matteStudioPaint);
                 canvas.drawRect(0f, 0f, w, h, auraPaint);
+            } else if (activeTheme == THEME_NEBULA) {
+                canvas.drawRect(0f, 0f, w, h, matteStudioPaint);
+                canvas.drawRect(0f, 0f, w, h, nebulaDeepPaint);
+                canvas.drawRect(0f, 0f, w, h, nebulaEmeraldPaint);
             } else {
                 canvas.drawRect(0f, 0f, w, h, radialVignettePaint);
                 canvas.drawRect(0f, 0f, w, h, verticalScrimPaint);
+            }
+
+            // Twinkling multi-depth parallax starlight dust across all non-matte scenes
+            if (activeTheme != THEME_STUDIO_MATTE && liveEnabled) {
+                float pX = smoothTiltX * (14f * dp);
+                float pY = smoothTiltY * (14f * dp);
+                int maxAlpha = (activeTheme == THEME_NEBULA) ? 135 : 85;
+                for (int i = 0; i < STAR_COUNT; i++) {
+                    float depth = 0.45f + (i % 3) * 0.35f;
+                    float sx = starX[i] * w + pX * depth;
+                    float sy = starY[i] * h + pY * depth;
+                    float tw = 0.45f + 0.55f * (float) Math.sin(driftPhase + starPhase[i]);
+                    int a = Math.max(12, Math.round(maxAlpha * tw));
+                    starPaint.setColor((a << 24) | ((i % 4 == 0) ? 0x67E8F9 : 0xDCEBFF));
+                    canvas.drawCircle(sx, sy, starSize[i] * (0.8f + 0.25f * tw), starPaint);
+                }
             }
 
             // Procedural 64x64 optical micro-grain prevents OLED gradient banding

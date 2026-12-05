@@ -497,6 +497,7 @@ public final class OriginOsLabDialogs {
         box.setLayoutParams(bLp);
 
         final TextView tvTemp = new TextView(a);
+        final TextView tvCpuSoc = new TextView(a);
         final TextView tvCycles = new TextView(a);
         final TextView tvCapacity = new TextView(a);
         final TextView tvRam = new TextView(a);
@@ -504,7 +505,9 @@ public final class OriginOsLabDialogs {
         final TextView tvDisp = new TextView(a);
         final TextView tvOs = new TextView(a);
 
-        box.addView(createMetricRow(a, "Температура", tvTemp));
+        box.addView(createMetricRow(a, "Температура АКБ", tvTemp));
+        box.addView(createThinDivider(a));
+        box.addView(createMetricRow(a, "CPU и термо SoC", tvCpuSoc));
         box.addView(createThinDivider(a));
         box.addView(createMetricRow(a, "Циклы и АКБ", tvCycles));
         box.addView(createThinDivider(a));
@@ -664,6 +667,13 @@ public final class OriginOsLabDialogs {
                         if (s.batteryTempC >= 41.5f) tvTemp.setTextColor(EliteUiComponents.COL_LED_RED);
                         else if (s.batteryTempC >= 37.0f) tvTemp.setTextColor(EliteUiComponents.COL_LED_AMBER);
                         else tvTemp.setTextColor(EliteUiComponents.COL_LED_GREEN);
+
+                        String freqStr = s.cpuPeakFreqMhz > 0 ? (s.cpuPeakFreqMhz + " МГц") : "н/д";
+                        String socTempStr = s.socTempC > 0f ? String.format(Locale.US, "%.1f °C", s.socTempC) : "ядро скрыло";
+                        tvCpuSoc.setText(freqStr + "  ·  " + socTempStr);
+                        if (s.socTempC >= 65f) tvCpuSoc.setTextColor(EliteUiComponents.COL_LED_RED);
+                        else if (s.socTempC >= 48f) tvCpuSoc.setTextColor(EliteUiComponents.COL_LED_AMBER);
+                        else tvCpuSoc.setTextColor(EliteUiComponents.COL_CYAN_ICE);
 
                         String cycStr = s.cycleCount >= 0 ? (s.cycleCount + " циклов") : "н/д";
                         tvCycles.setText(cycStr + "  ·  " + s.healthLabel);
@@ -913,10 +923,12 @@ public final class OriginOsLabDialogs {
 
     public static void showHiddenMenusDialog(final Activity a) {
         final Dialog dialog = createBaseDialog(a);
+        String oem = RomProfile.getOsShortLabel(a);
+        boolean isColorOs = RomProfile.isColorOs(a);
         LinearLayout card = createModalCard(
                 a,
-                "Скрытые инженерные меню Vivo",
-                "Прямой доступ к секретным экранам OriginOS и Android (с авто-поддержкой Shizuku)"
+                "Скрытые меню (" + oem + ")",
+                "Прямой доступ к инженерным экранам " + oem + " и Android (с авто-поддержкой Shizuku)"
         );
 
         LinearLayout box = createWellBox(a);
@@ -924,11 +936,12 @@ public final class OriginOsLabDialogs {
                 "Принудительно LTE Only, NR Only, VoLTE и статистика модема",
                 OriginOsTweaksEngine.MENU_RADIO_5G, dialog);
         box.addView(createThinDivider(a));
-        addMenuItem(a, box, "Инженерное меню Vivo (CIT)",
+        addMenuItem(a, box,
+                isColorOs ? "Инженерное меню OPPO (*#899#)" : "Инженерное меню Vivo (CIT)",
                 "Заводские тесты дисплея, камер, датчиков и звука",
                 OriginOsTweaksEngine.MENU_VIVO_ENGINEER, dialog);
         box.addView(createThinDivider(a));
-        addMenuItem(a, box, "Менеджер фонового питания Vivo",
+        addMenuItem(a, box, "Менеджер фонового питания " + oem,
                 "Автозапуск, фоновый режим и ограничения энергосбережения",
                 OriginOsTweaksEngine.MENU_VIVO_BG_POWER, dialog);
         box.addView(createThinDivider(a));
@@ -1006,15 +1019,16 @@ public final class OriginOsLabDialogs {
 
     public static void showDisplayTunerDialog(final Activity a) {
         final Dialog dialog = createBaseDialog(a);
+        String oem = RomProfile.getOsShortLabel(a);
         LinearLayout card = createModalCard(
                 a,
-                "Тюнер экрана, 120 Гц и DPI",
-                "Скорость анимаций OriginOS, герцовка, таймаут экрана и плотность интерфейса"
+                "Тюнер экрана, 120 Гц и приватность",
+                "Скорость анимаций " + oem + ", герцовка, таймаут экрана, DPI и системная анти-реклама"
         );
 
         // 1) Animation speed
         TextView lblAnim = new TextView(a);
-        lblAnim.setText("СКОРОСТЬ АНИМАЦИЙ ORIGINOS");
+        lblAnim.setText("СКОРОСТЬ АНИМАЦИЙ " + oem.toUpperCase(Locale.US));
         lblAnim.setTextSize(10f);
         lblAnim.setLetterSpacing(0.14f);
         lblAnim.setTextColor(EliteUiComponents.COL_GOLD);
@@ -1066,6 +1080,22 @@ public final class OriginOsLabDialogs {
                     public void onToggle(boolean checked) {
                         GeminiPowerService.performHaptic(a);
                         if (!OriginOsTweaksEngine.setStayAwake(a, checked)) {
+                            Toast.makeText(a, "Нужно право WRITE_SECURE_SETTINGS или Shizuku", Toast.LENGTH_LONG).show();
+                        }
+                    }
+                }
+        ));
+        swBox.addView(createThinDivider(a));
+        swBox.addView(createSwitchItem(
+                a,
+                "Анти-реклама и приватность прошивки",
+                "Отключает системную персонализацию рекламы " + oem + " (100% обратимо)",
+                OriginOsTweaksEngine.isSystemPrivacyHardened(a),
+                new EliteUiComponents.PrecisionSwitchView.OnToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GeminiPowerService.performHaptic(a);
+                        if (!OriginOsTweaksEngine.applySystemPrivacyHardening(a, checked)) {
                             Toast.makeText(a, "Нужно право WRITE_SECURE_SETTINGS или Shizuku", Toast.LENGTH_LONG).show();
                         }
                     }
@@ -2230,6 +2260,24 @@ public final class OriginOsLabDialogs {
         allApps.put("com.vivo.aiengine", "Vivo AI Engine (BlueLM)");
         allApps.put("com.vivo.bluelm", "Vivo BlueLM Оффлайн");
 
+        LinearLayout presetRow = new LinearLayout(a);
+        presetRow.setOrientation(LinearLayout.HORIZONTAL);
+        presetRow.setPadding(0, 0, 0, dp(a, 8));
+        final String[] aiPkgs = new String[]{"com.pocketpalai", "ai.mlc.mlcchat", "com.termux", "com.layla", "com.chatterui", "com.danemadsen.maid", "com.ollamachat"};
+        final String[] gamePkgs = new String[]{"com.miHoYo.GenshinImpact", "com.kurogame.wutheringwaves.global", "com.tencent.ig", "com.pubg.krmobile", "com.activision.callofduty.shooter", "com.mobile.legends", "com.antutu.ABenchMark"};
+        TextView chipAi = createPillBtn(a, "+ Локальные ИИ", false);
+        chipAi.setTextSize(11f);
+        chipAi.setPadding(dp(a, 10), dp(a, 6), dp(a, 10), dp(a, 6));
+        TextView chipGames = createPillBtn(a, "+ Игры / Бенчи", false);
+        chipGames.setTextSize(11f);
+        chipGames.setPadding(dp(a, 10), dp(a, 6), dp(a, 10), dp(a, 6));
+        LinearLayout.LayoutParams cgLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cgLp.setMargins(dp(a, 6), 0, 0, 0);
+        chipGames.setLayoutParams(cgLp);
+        presetRow.addView(chipAi);
+        presetRow.addView(chipGames);
+        card.addView(presetRow);
+
         try {
             PackageManager pm = a.getPackageManager();
             Intent mainIntent = new Intent(Intent.ACTION_MAIN);
@@ -2356,6 +2404,35 @@ public final class OriginOsLabDialogs {
         });
 
         renderListRef[0].run();
+
+        chipAi.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                GeminiPowerService.performHaptic(a);
+                int added = 0;
+                for (int i = 0; i < aiPkgs.length; i++) {
+                    if (allApps.containsKey(aiPkgs[i]) && selected.add(aiPkgs[i])) added++;
+                }
+                GeminiPowerService.setExcludedPackages(a, selected);
+                renderListRef[0].run();
+                if (onUpdated != null) onUpdated.run();
+                Toast.makeText(a, added > 0 ? ("Добавлено ИИ-приложений: " + added) : "Установленные ИИ уже в списке", Toast.LENGTH_SHORT).show();
+            }
+        });
+        chipGames.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                GeminiPowerService.performHaptic(a);
+                int added = 0;
+                for (int i = 0; i < gamePkgs.length; i++) {
+                    if (allApps.containsKey(gamePkgs[i]) && selected.add(gamePkgs[i])) added++;
+                }
+                GeminiPowerService.setExcludedPackages(a, selected);
+                renderListRef[0].run();
+                if (onUpdated != null) onUpdated.run();
+                Toast.makeText(a, added > 0 ? ("Добавлено игр/бенчей: " + added) : "Установленные игры уже в списке", Toast.LENGTH_SHORT).show();
+            }
+        });
 
         LinearLayout btnBar = new LinearLayout(a);
         btnBar.setOrientation(LinearLayout.HORIZONTAL);
@@ -2638,6 +2715,156 @@ public final class OriginOsLabDialogs {
         btnBar.setPadding(0, dp(a, 14), 0, 0);
 
         TextView btnClose = createPillBtn(a, "Готово", true);
+        btnClose.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dialog.dismiss();
+            }
+        });
+        btnBar.addView(btnClose);
+        card.addView(btnBar);
+
+        finalizeDialog(dialog, wrapOuter(a, card));
+    }
+
+    /** Instant Gemini Quick Prompt launcher with curated Russian templates + custom prompt box. */
+    public static void showQuickPromptDialog(final Activity a) {
+        final Dialog dialog = createBaseDialog(a);
+        LinearLayout card = createModalCard(
+                a,
+                "Быстрый промпт Gemini",
+                "Текст автоматически копируется в буфер обмена и сразу запускает голосовой/текстовый оверлей Gemini"
+        );
+
+        final EditText etPrompt = new EditText(a);
+        etPrompt.setHint("Введите вопрос или выберите шаблон ниже...");
+        etPrompt.setHintTextColor(0xFF7D8699);
+        etPrompt.setTextSize(13f);
+        etPrompt.setTextColor(EliteUiComponents.COL_INK);
+        etPrompt.setMinLines(2);
+        etPrompt.setMaxLines(4);
+        etPrompt.setPadding(dp(a, 12), dp(a, 10), dp(a, 12), dp(a, 10));
+        etPrompt.setBackground(new EliteUiComponents.MachinedGlassDrawable(
+                density(a), 14f, EliteUiComponents.COL_WELL, 0xD40A0D16,
+                0x368AB4F8, 0x18FFFFFF, 0x06FFFFFF
+        ));
+        card.addView(etPrompt);
+
+        LinearLayout chipsBox = createWellBox(a);
+        LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        cbLp.setMargins(0, dp(a, 10), 0, 0);
+        chipsBox.setLayoutParams(cbLp);
+
+        final String[] presets = new String[]{
+                "Переведи это на естественный русский язык:",
+                "Сделай краткую выжимку главного в 3 пунктах:",
+                "Напиши вежливый и чёткий ответ на это сообщение:",
+                "Объясни простыми словами без сложных терминов:"
+        };
+        for (int i = 0; i < presets.length; i++) {
+            if (i > 0) chipsBox.addView(createThinDivider(a));
+            final String pText = presets[i];
+            TextView item = new TextView(a);
+            item.setText(pText);
+            item.setTextSize(12f);
+            item.setTextColor(EliteUiComponents.COL_PLATINUM);
+            item.setPadding(dp(a, 12), dp(a, 10), dp(a, 12), dp(a, 10));
+            item.setClickable(true);
+            item.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    GeminiPowerService.performHaptic(a);
+                    etPrompt.setText(pText + " ");
+                    etPrompt.setSelection(etPrompt.getText().length());
+                }
+            });
+            chipsBox.addView(item);
+        }
+        card.addView(chipsBox);
+
+        LinearLayout btnBar = new LinearLayout(a);
+        btnBar.setOrientation(LinearLayout.HORIZONTAL);
+        btnBar.setGravity(Gravity.END);
+        btnBar.setPadding(0, dp(a, 14), 0, 0);
+
+        TextView btnCancel = createPillBtn(a, "Отмена", false);
+        btnCancel.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dialog.dismiss();
+            }
+        });
+        btnBar.addView(btnCancel);
+
+        TextView btnSend = createPillBtn(a, "Открыть в Gemini", true);
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        sLp.setMargins(dp(a, 8), 0, 0, 0);
+        btnSend.setLayoutParams(sLp);
+        btnSend.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                String txt = etPrompt.getText() != null ? etPrompt.getText().toString().trim() : "";
+                dialog.dismiss();
+                GeminiPowerService.triggerGeminiCustomPrompt(a, txt);
+            }
+        });
+        btnBar.addView(btnSend);
+        card.addView(btnBar);
+
+        finalizeDialog(dialog, wrapOuter(a, card));
+    }
+
+    /** Interactive 0-100% System Readiness Audit dialog across OriginOS / ColorOS permissions. */
+    public static void showReadinessSheetDialog(final Activity a, final Runnable onOpenGuide, final Runnable onOpenSystem) {
+        final Dialog dialog = createBaseDialog(a);
+        OriginOsTweaksEngine.ReadinessAudit audit = OriginOsTweaksEngine.evaluateReadiness(a);
+
+        LinearLayout card = createModalCard(
+                a,
+                "Готовность " + audit.romLabel + ": " + audit.scorePercent + "%",
+                "Пройдено проверок: " + audit.passedCount + " из " + audit.items.size()
+                        + ". Все критические разрешения и перехваты проверены в реальном времени."
+        );
+
+        LinearLayout listWell = createWellBox(a);
+        for (int i = 0; i < audit.items.size(); i++) {
+            if (i > 0) listWell.addView(createThinDivider(a));
+            OriginOsTweaksEngine.ReadinessItem item = audit.items.get(i);
+            TextView tvState = new TextView(a);
+            tvState.setText(item.passed ? "ОК" : item.detail);
+            tvState.setTextColor(item.passed ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_LED_AMBER);
+            listWell.addView(createMetricRow(a, item.title, tvState));
+        }
+        card.addView(listWell);
+
+        LinearLayout btnBar = new LinearLayout(a);
+        btnBar.setOrientation(LinearLayout.HORIZONTAL);
+        btnBar.setGravity(Gravity.END);
+        btnBar.setPadding(0, dp(a, 14), 0, 0);
+
+        if (audit.scorePercent < 100) {
+            TextView btnFix = createPillBtn(a, "Открыть мастер", false);
+            btnFix.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    GeminiPowerService.performHaptic(a);
+                    dialog.dismiss();
+                    if (onOpenGuide != null) onOpenGuide.run();
+                }
+            });
+            btnBar.addView(btnFix);
+        }
+
+        TextView btnClose = createPillBtn(a, "Готово", true);
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        cLp.setMargins(dp(a, 8), 0, 0, 0);
+        btnClose.setLayoutParams(cLp);
         btnClose.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {

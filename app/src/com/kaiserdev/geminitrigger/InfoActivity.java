@@ -129,7 +129,13 @@ public class InfoActivity extends Activity {
     private TextView tvCockpitGuideSub;
     private TextView tvSystemGuideSub;
 
-    // Auto-Update UI Controls
+    // Auto-Update UI Controls & Readiness / Top Obsidian Banner
+    private LinearLayout obsidianBanner;
+    private View obsidianBannerDot;
+    private TextView obsidianBannerText;
+    private Runnable obsidianHideRunnable;
+    private TextView tvHeroReadinessPill;
+    private View heroReadinessDot;
     private View cockpitUpdateBanner;
     private TextView tvCockpitUpdateText;
     private TextView tvUpdateTitle;
@@ -344,14 +350,48 @@ public class InfoActivity extends Activity {
                 public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
                     int topInset = insets.getInsets(WindowInsets.Type.statusBars()).top;
                     int botInset = insets.getInsets(WindowInsets.Type.navigationBars()).bottom;
-                    topBar.setPadding(dpInt(18), topInset + dpInt(12), dpInt(18), dpInt(12));
+                    topBar.setPadding(dpInt(18), topInset + dpInt(12), dpInt(18), dpInt(10));
                     dockLp.setMargins(dpInt(14), 0, dpInt(14), botInset + dpInt(14));
                     bottomDock.setLayoutParams(dockLp);
                     bScrimLp.height = botInset + dpInt(108);
+                    if (obsidianBanner != null && obsidianBanner.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+                        FrameLayout.LayoutParams obLp = (FrameLayout.LayoutParams) obsidianBanner.getLayoutParams();
+                        obLp.topMargin = topInset + dpInt(62);
+                        obsidianBanner.setLayoutParams(obLp);
+                    }
                     return insets;
                 }
             });
         }
+
+        // Top Floating Obsidian Feedback Capsule (replaces bulky bottom Android Toasts over dock)
+        obsidianBanner = new LinearLayout(this);
+        obsidianBanner.setOrientation(LinearLayout.HORIZONTAL);
+        obsidianBanner.setGravity(Gravity.CENTER_VERTICAL);
+        obsidianBanner.setPadding(dpInt(14), dpInt(10), dpInt(14), dpInt(10));
+        EliteUiComponents.MachinedGlassDrawable.attachSpatial(obsidianBanner, dp, 999f, true);
+        obsidianBanner.setElevation(dpInt(10));
+        obsidianBanner.setVisibility(View.GONE);
+
+        obsidianBannerDot = createLedDot(EliteUiComponents.COL_LED_GREEN);
+        LinearLayout.LayoutParams obdLp = new LinearLayout.LayoutParams(dpInt(7), dpInt(7));
+        obdLp.setMargins(0, 0, dpInt(9), 0);
+        obsidianBannerDot.setLayoutParams(obdLp);
+        obsidianBanner.addView(obsidianBannerDot);
+
+        obsidianBannerText = new TextView(this);
+        obsidianBannerText.setTextSize(12.2f);
+        obsidianBannerText.setTypeface(AppTypography.medium(this));
+        obsidianBannerText.setTextColor(EliteUiComponents.COL_INK);
+        obsidianBanner.addView(obsidianBannerText);
+
+        FrameLayout.LayoutParams obFrameLp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL
+        );
+        obFrameLp.setMargins(dpInt(18), dpInt(88), dpInt(18), 0);
+        shell.addView(obsidianBanner, obFrameLp);
 
         setContentView(shell);
 
@@ -390,7 +430,7 @@ public class InfoActivity extends Activity {
                     }
                 }
             }, 260L);
-        } else if (GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WHATS_NEW_SHOWN_CODE, 0) < 31) {
+        } else if (GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WHATS_NEW_SHOWN_CODE, 0) < 32) {
             shell.postDelayed(new Runnable() {
                 @Override
                 public void run() {
@@ -465,13 +505,26 @@ public class InfoActivity extends Activity {
         tvBrand.setSingleLine(true);
         brandCol.addView(tvBrand);
 
+        boolean isColorOs = RomProfile.isColorOs(this);
         TextView tvSeries = new TextView(this);
-        tvSeries.setText("OriginOS");
-        tvSeries.setTextSize(12.5f);
-        tvSeries.setTypeface(AppTypography.medium(this));
-        tvSeries.setTextColor(EliteUiComponents.COL_TERTIARY);
-        tvSeries.setPadding(dpInt(8), dpInt(3), 0, 0);
+        tvSeries.setText(RomProfile.getOsShortLabel(this));
+        tvSeries.setTextSize(10.8f);
+        tvSeries.setTypeface(AppTypography.semiBold(this));
+        tvSeries.setTextColor(isColorOs ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_CYAN_ICE);
+        tvSeries.setPadding(dpInt(8), dpInt(3), dpInt(8), dpInt(3));
         tvSeries.setSingleLine(true);
+        tvSeries.setBackground(new EliteUiComponents.MachinedGlassDrawable(
+                dp, 999f,
+                isColorOs ? 0x2432D583 : 0x245B95FF,
+                isColorOs ? 0x1632D583 : 0x143B82F6,
+                isColorOs ? 0x4832D583 : 0x4867E8F9,
+                0x14FFFFFF, 0x06FFFFFF
+        ));
+        LinearLayout.LayoutParams serLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        serLp.setMargins(dpInt(8), dpInt(1), 0, 0);
+        tvSeries.setLayoutParams(serLp);
         brandCol.addView(tvSeries);
 
         bar.addView(brandCol);
@@ -574,13 +627,55 @@ public class InfoActivity extends Activity {
             videoBgView.setLiveVideoEnabled(masterOn && next != CinematicVideoBgView.THEME_STUDIO_MATTE);
         }
         updateVideoToggleIcon();
-        Toast.makeText(
-                this,
+        showObsidianBanner(
                 next == CinematicVideoBgView.THEME_STUDIO_MATTE
                         ? "Режим экономии: матовый графит"
                         : "Живой оптический фон включён",
-                Toast.LENGTH_SHORT
-        ).show();
+                next != CinematicVideoBgView.THEME_STUDIO_MATTE
+        );
+    }
+
+    private void showObsidianBanner(String text, boolean positive) {
+        if (obsidianBanner == null || obsidianBannerText == null) {
+            Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (obsidianHideRunnable != null) {
+            obsidianBanner.removeCallbacks(obsidianHideRunnable);
+        }
+        setLedColor(obsidianBannerDot, positive ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_LED_AMBER);
+        obsidianBannerText.setText(text);
+        obsidianBanner.setVisibility(View.VISIBLE);
+        obsidianBanner.setAlpha(0f);
+        obsidianBanner.setTranslationY(-dpInt(14));
+        obsidianBanner.animate().cancel();
+        obsidianBanner.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(210L)
+                .setInterpolator(new DecelerateInterpolator(1.7f))
+                .start();
+        obsidianHideRunnable = new Runnable() {
+            @Override
+            public void run() {
+                if (obsidianBanner != null && !isFinishing() && !isDestroyed()) {
+                    obsidianBanner.animate()
+                            .alpha(0f)
+                            .translationY(-dpInt(10))
+                            .setDuration(180L)
+                            .withEndAction(new Runnable() {
+                                @Override
+                                public void run() {
+                                    if (obsidianBanner != null) {
+                                        obsidianBanner.setVisibility(View.GONE);
+                                    }
+                                }
+                            })
+                            .start();
+                }
+            }
+        };
+        obsidianBanner.postDelayed(obsidianHideRunnable, 2400L);
     }
 
     private void updateVideoToggleIcon() {
@@ -719,8 +814,59 @@ public class InfoActivity extends Activity {
         heroLp.setMargins(0, 0, 0, dpInt(6));
         heroCard.setLayoutParams(heroLp);
 
+        LinearLayout readyPill = new LinearLayout(this);
+        readyPill.setOrientation(LinearLayout.HORIZONTAL);
+        readyPill.setGravity(Gravity.CENTER_VERTICAL);
+        readyPill.setPadding(dpInt(11), dpInt(5), dpInt(11), dpInt(5));
+        readyPill.setBackground(new EliteUiComponents.MachinedGlassDrawable(
+                dp, 999f, 0x22FFFFFF, 0x14FFFFFF, 0x2EFFFFFF, 0x12FFFFFF, 0x06FFFFFF
+        ));
+        readyPill.setClickable(true);
+        EliteUiComponents.attachPressPhysics(readyPill, 0.96f);
+        readyPill.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                HapticEngine.playClick(InfoActivity.this, v);
+                OriginOsLabDialogs.showReadinessSheetDialog(
+                        InfoActivity.this,
+                        new Runnable() {
+                            @Override
+                            public void run() {
+                                openSetupGuide(SetupGuideDialog.TAB_STEPS);
+                            }
+                        },
+                        new Runnable() {
+                            @Override
+                            public void run() {
+                                if (bottomDock != null) bottomDock.selectTab(3, true);
+                                switchStageTab(3);
+                            }
+                        }
+                );
+            }
+        });
+        heroReadinessDot = createLedDot(EliteUiComponents.COL_LED_GREEN);
+        LinearLayout.LayoutParams hrdLp = new LinearLayout.LayoutParams(dpInt(6), dpInt(6));
+        hrdLp.setMargins(0, 0, dpInt(7), 0);
+        heroReadinessDot.setLayoutParams(hrdLp);
+        readyPill.addView(heroReadinessDot);
+
+        tvHeroReadinessPill = new TextView(this);
+        tvHeroReadinessPill.setText("Проверка готовности...");
+        tvHeroReadinessPill.setTextSize(10.8f);
+        tvHeroReadinessPill.setTypeface(AppTypography.semiBold(this));
+        tvHeroReadinessPill.setTextColor(EliteUiComponents.COL_PLATINUM);
+        readyPill.addView(tvHeroReadinessPill);
+
+        LinearLayout.LayoutParams rpWrapLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        rpWrapLp.setMargins(0, 0, 0, dpInt(8));
+        readyPill.setLayoutParams(rpWrapLp);
+        heroCard.addView(readyPill);
+
         triggerDial = new EliteUiComponents.TactileTriggerDialView(this);
-        LinearLayout.LayoutParams dialLp = new LinearLayout.LayoutParams(dpInt(126), dpInt(126));
+        LinearLayout.LayoutParams dialLp = new LinearLayout.LayoutParams(dpInt(122), dpInt(122));
         dialLp.setMargins(0, 0, 0, dpInt(6));
         triggerDial.setLayoutParams(dialLp);
         triggerDial.setOnClickListener(new View.OnClickListener() {
@@ -833,10 +979,23 @@ public class InfoActivity extends Activity {
                     public void onClick(View v) {
                         HapticEngine.playClick(InfoActivity.this, v);
                         if (GeminiPowerService.instance == null) {
-                            Toast.makeText(InfoActivity.this, "Сначала включите службу в разделе «Система»", Toast.LENGTH_LONG).show();
+                            showObsidianBanner("Сначала включите службу в разделе «Система»", false);
                             return;
                         }
                         GeminiPowerService.triggerGeminiScreenAsk(InfoActivity.this);
+                    }
+                }
+        );
+        View tileQuickPrompt = createCompactTileCard(
+                EliteUiComponents.ICON_PROMPT_SPARK,
+                "Быстрый промпт",
+                "Шаблоны и ввод в Gemini",
+                true,
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        HapticEngine.playClick(InfoActivity.this, v);
+                        OriginOsLabDialogs.showQuickPromptDialog(InfoActivity.this);
                     }
                 }
         );
@@ -850,7 +1009,7 @@ public class InfoActivity extends Activity {
                     public void onClick(View v) {
                         HapticEngine.playClick(InfoActivity.this, v);
                         if (GeminiPowerService.instance == null) {
-                            Toast.makeText(InfoActivity.this, "Сначала включите службу в разделе «Система»", Toast.LENGTH_LONG).show();
+                            showObsidianBanner("Сначала включите службу в разделе «Система»", false);
                             return;
                         }
                         GeminiPowerService.triggerLensScreenSearch(InfoActivity.this);
@@ -873,6 +1032,7 @@ public class InfoActivity extends Activity {
                 if (tag instanceof TextView) {
                     ((TextView) tag).setText(ok ? "Вспышка переключена" : "Камера занята");
                 }
+                showObsidianBanner(ok ? "Фонарик переключён" : "Камера занята другим приложением", ok);
             }
         });
         View tilePower = createCompactTileCard(
@@ -885,24 +1045,8 @@ public class InfoActivity extends Activity {
                     public void onClick(View v) {
                         HapticEngine.playClick(InfoActivity.this, v);
                         if (!GeminiPowerService.showSystemPowerDialog()) {
-                            Toast.makeText(InfoActivity.this, "Сначала включите службу в разделе «Система»", Toast.LENGTH_LONG).show();
+                            showObsidianBanner("Сначала включите службу в разделе «Система»", false);
                         }
-                    }
-                }
-        );
-        View tileClip = createCompactTileCard(
-                EliteUiComponents.ICON_CLIPBOARD_SHIELD,
-                "Сбросить буфер",
-                "Удалить скопированное",
-                false,
-                new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        HapticEngine.playClick(InfoActivity.this, v);
-                        boolean ok = OriginOsTweaksEngine.clearClipboard(InfoActivity.this);
-                        Toast.makeText(InfoActivity.this,
-                                ok ? "Буфер обмена очищен" : "Не удалось очистить буфер",
-                                Toast.LENGTH_SHORT).show();
                     }
                 }
         );
@@ -922,33 +1066,30 @@ public class InfoActivity extends Activity {
                 if (tag instanceof TextView) {
                     ((TextView) tag).setText(msg);
                 }
-                Toast.makeText(InfoActivity.this, msg, Toast.LENGTH_SHORT).show();
+                showObsidianBanner(msg, true);
             }
         });
         page.addView(createCompactGrid2Col(
-                tileAskScreen, tileLens,
-                tileTorch, tilePower,
-                tileClip, tileRinger
+                tileAskScreen, tileQuickPrompt,
+                tileLens, tileTorch,
+                tilePower, tileRinger
         ));
 
-        // Guide + Jovi Wake-up compact sheet
+        // Guide + OEM Voice Assistant (Jovi / Breeno) compact sheet
         page.addView(createSectionCaption("Обучение и системный голос"));
 
         LinearLayout actionsSheet = createMachinedSheet();
         actionsSheet.addView(createSheetNavRow(
                 EliteUiComponents.ICON_VOICE_WAVE,
-                "Голосовое пробуждение Jovi",
-                "Настройка системной фразы Vivo",
+                "Голос " + RomProfile.getVoiceAssistantName(this),
+                "Настройка пробуждения и клавиши " + RomProfile.getOsShortLabel(this),
                 true,
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
-                        try {
-                            Intent i = new Intent();
-                            i.setComponent(new ComponentName("com.vivo.voicewakeup", "com.vivo.voicewakeup.activities.WakeupSettingsActivity"));
-                            startActivity(i);
-                        } catch (Throwable t) {
-                            Toast.makeText(InfoActivity.this, "Модуль голосового пробуждения не найден", Toast.LENGTH_SHORT).show();
+                        HapticEngine.playClick(InfoActivity.this, v);
+                        if (!RomProfile.openVoiceWakeupSettings(InfoActivity.this)) {
+                            showObsidianBanner("Откройте настройки ассистента вручную", false);
                         }
                     }
                 }
@@ -1017,7 +1158,7 @@ public class InfoActivity extends Activity {
         ctsSheet.addView(createSwitchRow(
                 EliteUiComponents.ICON_DOUBLE_PRESS,
                 "1. Двойной клик питания",
-                "Перехват Vivo Wallet / QuickPay → Circle to Search",
+                "Перехват " + RomProfile.getWalletName(this) + " → Circle to Search",
                 GeminiPowerService.PREF_WALLET_CTS,
                 true,
                 true
@@ -1061,27 +1202,21 @@ public class InfoActivity extends Activity {
         ));
         sheetSwitches.addView(createSwitchRow(
                 EliteUiComponents.ICON_VIEWFINDER,
-                "Перехват Vivo VTouch",
-                "Глобальный поиск вместо китайского (режим «Сканирование» в камере защищён)",
+                "Перехват " + RomProfile.getTouchAssistantName(this),
+                "Глобальный поиск вместо китайского (камера и QR защищены)",
                 GeminiPowerService.PREF_VTOUCH_CTS,
                 true,
                 true
         ));
         sheetSwitches.addView(createSheetNavRow(
                 EliteUiComponents.ICON_DOUBLE_PRESS,
-                "Настройка двойного нажатия Vivo",
-                "Системный параметр кнопки питания",
+                "Кнопка питания " + RomProfile.getOsShortLabel(this),
+                "Системный параметр клавиши питания и жестов",
                 false,
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
-                        try {
-                            Intent i = new Intent();
-                            i.setComponent(new ComponentName("com.vivo.wallet", "com.vivo.pay.swing.activity.ShortCutSettingActivity"));
-                            startActivity(i);
-                        } catch (Throwable t) {
-                            startActivity(new Intent(Settings.ACTION_SETTINGS));
-                        }
+                        RomProfile.openPowerKeySettings(InfoActivity.this);
                     }
                 }
         ));
@@ -1849,7 +1984,8 @@ public class InfoActivity extends Activity {
         int curBg = GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_BG_STYLE_V391, CinematicVideoBgView.THEME_ASTROLABE);
         int curGlass = GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_GLASS_PRESET, EliteUiComponents.GLASS_BALANCED);
         String themeLbl = (curBg == CinematicVideoBgView.THEME_SILK) ? "Гаргантюа"
-                : (curBg == CinematicVideoBgView.THEME_STUDIO_MATTE ? "Матовый" : "Аврора");
+                : (curBg == CinematicVideoBgView.THEME_NEBULA ? "Небула"
+                : (curBg == CinematicVideoBgView.THEME_STUDIO_MATTE ? "Матовый" : "Аврора"));
         String glassLbl = (curGlass == EliteUiComponents.GLASS_LIGHT) ? "Лёгкое"
                 : (curGlass == EliteUiComponents.GLASS_CONTRAST ? "Контраст" : "Баланс");
         page.addView(createCollapsibleSheet(
@@ -1922,7 +2058,7 @@ public class InfoActivity extends Activity {
         tvSystemGuideSub = new TextView(this);
         View tileGuide = createCompactTileCard(
                 EliteUiComponents.ICON_BOOK_GUIDE,
-                "Мастер OriginOS",
+                "Мастер " + RomProfile.getOsShortLabel(this),
                 "Проверка прав и 3 способа CTS",
                 true,
                 new View.OnClickListener() {
@@ -2039,11 +2175,7 @@ public class InfoActivity extends Activity {
                     @Override
                     public void onClick(View v) {
                         try {
-                            Toast.makeText(
-                                    InfoActivity.this,
-                                    "Нажмите ⋮ в правом верхнем углу → «Разрешить ограниченные настройки»",
-                                    Toast.LENGTH_LONG
-                            ).show();
+                            showObsidianBanner("Нажмите ⋮ сверху → «Разрешить ограниченные настройки»", true);
                             Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
                             i.setData(Uri.parse("package:" + getPackageName()));
                             startActivity(i);
@@ -2057,31 +2189,30 @@ public class InfoActivity extends Activity {
                 permA11y, permUnblock
         ));
 
-        page.addView(createSectionCaption("Привязка клавиш Vivo"));
+        String osShort = RomProfile.getOsShortLabel(this);
+        String voiceAssist = RomProfile.getVoiceAssistantName(this);
+        page.addView(createSectionCaption("Привязка клавиш " + osShort));
 
         LinearLayout specContent = new LinearLayout(this);
         specContent.setOrientation(LinearLayout.VERTICAL);
-        specContent.addView(createSpecKeyValRow("Удержание питания 0,5 с", "Jovi", true));
+        specContent.addView(createSpecKeyValRow("Удержание питания 0,5 с", voiceAssist, true));
         specContent.addView(createSpecKeyValRow("Двойной тап по крышке", "Gemini by kaiser", true));
         specContent.addView(createSheetNavRow(
                 EliteUiComponents.ICON_GEAR,
                 "Открыть настройки системы",
-                "Раздел «Ярлыки и специальные возможности»",
+                "Кнопки, жесты и спец. возможности",
                 false,
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
-                        try {
-                            startActivity(new Intent(Settings.ACTION_SETTINGS));
-                        } catch (Throwable ignored) {
-                        }
+                        RomProfile.openPowerKeySettings(InfoActivity.this);
                     }
                 }
         ));
         page.addView(createCollapsibleSheet(
                 EliteUiComponents.ICON_GEAR,
-                "Клавиши OriginOS и настройки",
-                "Jovi (0,5 с) · Тап крышки",
+                "Клавиши " + osShort + " и настройки",
+                voiceAssist + " (0,5 с) · Тап крышки",
                 false,
                 specContent
         ));
@@ -2926,6 +3057,16 @@ public class InfoActivity extends Activity {
             tvMetricSessions.setText(String.format(Locale.US, "%02d", triggers));
         }
 
+        // Update Hero Readiness Pill (0-100%)
+        if (tvHeroReadinessPill != null && heroReadinessDot != null) {
+            OriginOsTweaksEngine.ReadinessAudit readiness = OriginOsTweaksEngine.evaluateReadiness(this);
+            setLedColor(heroReadinessDot,
+                    readiness.scorePercent >= 80 ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_LED_AMBER);
+            tvHeroReadinessPill.setText(readiness.scorePercent == 100
+                    ? ("Готовность " + readiness.romLabel + ": 100%  ›")
+                    : ("Готовность " + readiness.romLabel + ": " + readiness.scorePercent + "% · Настроить ›"));
+        }
+
         // Live Setup Guide progress telemetry
         SetupGuideDialog.DiagnosticSummary guideDiag = SetupGuideDialog.inspect(this);
         int readySteps = guideDiag.getReadyCount();
@@ -3192,7 +3333,9 @@ public class InfoActivity extends Activity {
                             ? R.drawable.ic_qs_circle
                             : (MasterToggleTileService.class.equals(tileServiceClass)
                                     ? R.drawable.ic_qs_power
-                                    : R.drawable.ic_qs_gemini);
+                                    : (DnsToggleTileService.class.equals(tileServiceClass)
+                                            ? R.drawable.ic_qs_dns
+                                            : R.drawable.ic_qs_gemini));
                     sbm.requestAddTileService(
                             comp,
                             tileLabel,
@@ -3202,7 +3345,7 @@ public class InfoActivity extends Activity {
                                 @Override
                                 public void accept(Integer result) {
                                     if (result != null && result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED) {
-                                        Toast.makeText(InfoActivity.this, "Плитка добавлена в шторку", Toast.LENGTH_SHORT).show();
+                                        showObsidianBanner("Плитка добавлена в шторку", true);
                                     }
                                 }
                             }
@@ -3212,25 +3355,15 @@ public class InfoActivity extends Activity {
             } catch (Throwable ignored) {
             }
         }
-        Toast.makeText(this, "Откройте шторку → Редактировать → перетащите плитку «" + tileLabel + "»", Toast.LENGTH_LONG).show();
+        showObsidianBanner("Откройте шторку → Изменить → «" + tileLabel + "»", true);
     }
 
     private void openOriginPermissions(String packageName) {
-        try {
-            Intent intent = new Intent("permission.intent.action.softPermissionDetail");
-            intent.setPackage("com.vivo.permissionmanager");
-            intent.putExtra("packagename", packageName);
-            intent.putExtra("packageName", packageName);
-            startActivity(intent);
-            String message = getPackageName().equals(packageName)
-                    ? "Включите Показ на экране блокировки, Окна из фона и Автозапуск"
-                    : "Включите «Показ на экране блокировки»";
-            Toast.makeText(this, message, Toast.LENGTH_LONG).show();
-        } catch (Throwable ignored) {
-            Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-            intent.setData(Uri.parse("package:" + packageName));
-            startActivity(intent);
-        }
+        RomProfile.openBackgroundPermissions(this, packageName);
+        String message = getPackageName().equals(packageName)
+                ? "Включите Автозапуск, Окна из фона и Локскрин"
+                : "Разрешите фоновый режим и локскрин для Google";
+        showObsidianBanner(message, true);
     }
 
     private LinearLayout createDebloatNavRow() {
@@ -3255,7 +3388,7 @@ public class InfoActivity extends Activity {
         col.setLayoutParams(colLp);
 
         TextView tvT = new TextView(this);
-        tvT.setText("Очистка китайского балласта");
+        tvT.setText("Очистка балласта " + RomProfile.getOsShortLabel(this));
         tvT.setTextSize(14f);
         tvT.setTypeface(AppTypography.medium());
         tvT.setTextColor(EliteUiComponents.COL_INK);
@@ -3314,14 +3447,14 @@ public class InfoActivity extends Activity {
         hdrTxt.setLayoutParams(hdrLp);
 
         TextView tvTitle = new TextView(this);
-        tvTitle.setText("Очистка OriginOS");
+        tvTitle.setText("Очистка " + RomProfile.getOsShortLabel(this));
         tvTitle.setTextSize(17f);
         tvTitle.setTypeface(AppTypography.medium());
         tvTitle.setTextColor(EliteUiComponents.COL_INK);
         hdrTxt.addView(tvTitle);
 
         TextView tvSub = new TextView(this);
-        tvSub.setText("Anti-Brick профиль без Root  ·  Защита 75 служб");
+        tvSub.setText("Anti-Brick профиль без Root  ·  Защита ядра " + RomProfile.getOsShortLabel(this));
         tvSub.setTextSize(11.5f);
         tvSub.setTextColor(EliteUiComponents.COL_SECONDARY);
         hdrTxt.addView(tvSub);
@@ -4160,7 +4293,7 @@ public class InfoActivity extends Activity {
             dialog.getWindow().setDimAmount(0.74f);
         }
 
-        final int verCodeToSave = (int) Math.max(31L, AppUpdateManager.getCurrentVersionCode(this));
+        final int verCodeToSave = (int) Math.max(32L, AppUpdateManager.getCurrentVersionCode(this));
         final Runnable markShown = new Runnable() {
             @Override
             public void run() {
@@ -4358,7 +4491,7 @@ public class InfoActivity extends Activity {
             dialog.getWindow().setDimAmount(0.76f);
         }
 
-        final int codeToSave = (int) Math.max(31L, AppUpdateManager.getCurrentVersionCode(this));
+        final int codeToSave = (int) Math.max(32L, AppUpdateManager.getCurrentVersionCode(this));
         final Runnable markShown = new Runnable() {
             @Override
             public void run() {
@@ -4396,29 +4529,24 @@ public class InfoActivity extends Activity {
         card.addView(tvTitle);
 
         card.addView(createWelcomePillarRow(
-                EliteUiComponents.ICON_SCREEN_ASK,
-                "Спросить Gemini про экран + компактный Пульт",
-                "Новый 1-клик триггер скриншота прямо в чат Gemini, 2×3 сетка быстрых утилит (фонарик, буфер, звук) и секционный UI."
+                EliteUiComponents.ICON_READINESS_SHIELD,
+                "Поддержка OPPO / OnePlus / Realme (ColorOS China)",
+                "Полноценный перехват Breeno (XiaoBu), FinShell Wallet, Breeno Touch, SuperVOOC в мониторе зарядки, чистка ColorOS с откатом и живая адаптация интерфейса под вашу прошивку."
+        ));
+        card.addView(createWelcomePillarRow(
+                EliteUiComponents.ICON_DESIGN_CRAFT,
+                "Spatial Titanium 2.0 + Сцена «Небула» + Тосты",
+                "Улучшенный Fresnel-хрусталь граней, 4-я живая тема «Небула» со звёздным параллаксом, плавные верхние уведомления и интерактивный индекс готовности 0–100% на Пульте."
+        ));
+        card.addView(createWelcomePillarRow(
+                EliteUiComponents.ICON_PROMPT_SPARK,
+                "Быстрый промпт ИИ + «Спросить про экран»",
+                "Готовые русские шаблоны запросов на Пульте 2×3, 1-клик скриншот прямо в Gemini, анти-реклама прошивки и живые датчики CPU/SoC в мониторе зарядки."
         ));
         card.addView(createWelcomePillarRow(
                 EliteUiComponents.ICON_DNS_SHIELD,
                 "Плитка MagicDNS, свой DoT и Радар 853",
-                "Переключатель Private DNS в шторке (Авто ↔ MagicDNS), ручной ввод любого DoT-сервера и пинг порта 853 в Радаре."
-        ));
-        card.addView(createWelcomePillarRow(
-                EliteUiComponents.ICON_CHART_CURVE,
-                "Кривая зарядки и живой датчик крышки",
-                "График Ватт и температуры сессии с фиксацией пика, живая шкала постукивания крышки и автоскрытие планки под клавиатуру."
-        ));
-        card.addView(createWelcomePillarRow(
-                EliteUiComponents.ICON_CLEAN_SHIELD,
-                "Выборочная очистка и бэкап для 4PDA",
-                "Поштучное вкл/откл китайских пакетов OriginOS, отчёт без личных данных в 1 клик и JSON-экспорт профиля."
-        ));
-        card.addView(createWelcomePillarRow(
-                EliteUiComponents.ICON_DESIGN_CRAFT,
-                "Обновления v3.9.2 внутри",
-                "MagicDNS (dns.magicdns.ru), Shizuku без зацикливания, Spatial Titanium, AGSL и HapticEngine."
+                "Переключатель DNS в шторке (Авто ↔ MagicDNS), ручной DoT, замер 853 порта, Live-калибратор Back Tap, автоскрытие планки при клавиатуре и отчёт 4PDA / JSON-бэкап."
         ));
 
         TextView tvThanks = new TextView(this);
@@ -4654,17 +4782,19 @@ public class InfoActivity extends Activity {
         int savedTheme = GeminiPowerService.getPrefInt(
                 this, GeminiPowerService.PREF_BG_STYLE_V391, CinematicVideoBgView.THEME_ASTROLABE);
         int pickerIdx = (savedTheme == CinematicVideoBgView.THEME_SILK) ? 1
-                : (savedTheme == CinematicVideoBgView.THEME_STUDIO_MATTE ? 2 : 0);
+                : (savedTheme == CinematicVideoBgView.THEME_NEBULA ? 2
+                : (savedTheme == CinematicVideoBgView.THEME_STUDIO_MATTE ? 3 : 0));
         EliteUiComponents.SegmentedChoiceView picker = new EliteUiComponents.SegmentedChoiceView(
                 this,
-                new String[]{"Аврора", "Гаргантюа", "Матовый"},
+                new String[]{"Аврора", "Гаргантюа", "Небула", "Матовый"},
                 pickerIdx
         );
         picker.setOnChoiceSelectedListener(new EliteUiComponents.SegmentedChoiceView.OnChoiceSelectedListener() {
             @Override
             public void onChoiceSelected(int index) {
                 int mapped = (index == 1) ? CinematicVideoBgView.THEME_SILK
-                        : (index == 2 ? CinematicVideoBgView.THEME_STUDIO_MATTE : CinematicVideoBgView.THEME_ASTROLABE);
+                        : (index == 2 ? CinematicVideoBgView.THEME_NEBULA
+                        : (index == 3 ? CinematicVideoBgView.THEME_STUDIO_MATTE : CinematicVideoBgView.THEME_ASTROLABE));
                 GeminiPowerService.setPrefInt(InfoActivity.this, GeminiPowerService.PREF_BG_STYLE_V391, mapped);
                 HapticEngine.playClick(InfoActivity.this);
                 if (videoBgView != null) {

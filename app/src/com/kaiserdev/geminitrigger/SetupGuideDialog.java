@@ -468,13 +468,15 @@ public final class SetupGuideDialog {
             }
         }));
         boolean step3Ok = d.hasWriteSecure && d.googleIsAssistant;
+        String romTitle = RomProfile.getOsShortLabel(activity);
+        String assistName = RomProfile.getVoiceAssistantName(activity);
         col.addView(createStepCard(
                 activity, dp,
                 "3",
                 "Права WRITE_SECURE_SETTINGS и ассистент Google",
                 step3Ok ? "Выдано" : (d.hasWriteSecure ? "Право есть · проверьте Google" : "Выполняется в шаге №1"),
                 step3Ok ? EliteUiComponents.COL_LED_GREEN : (d.hasWriteSecure ? EliteUiComponents.COL_ACCENT : EliteUiComponents.COL_LED_AMBER),
-                "OriginOS блокирует замену китайского Jovi на Google. Автонастройка в пункте №1 выдаёт WRITE_SECURE_SETTINGS и назначает Google ассистентом автоматически (или запустите ПК-скрипт на вкладке «Скрипт»).",
+                romTitle + " блокирует замену китайского " + assistName + " на Google. Автонастройка в пункте №1 выдаёт WRITE_SECURE_SETTINGS и назначает Google ассистентом автоматически (или запустите ПК-скрипт на вкладке «Скрипт»).",
                 s3Btns
         ));
 
@@ -536,22 +538,22 @@ public final class SetupGuideDialog {
         col.addView(createStepCard(
                 activity, dp,
                 "5",
-                "Экран блокировки и автозапуск OriginOS",
+                "Экран блокировки и автозапуск " + romTitle,
                 "Важно для фона",
                 EliteUiComponents.COL_ACCENT,
                 "Откройте права для обоих приложений и включите 3 пункта:\n"
                         + "✓ Автозапуск (Autostart)\n"
                         + "✓ Всплывающие окна из фона (Background pop-ups)\n"
                         + "✓ Отображение на экране блокировки (Lock screen)\n"
-                        + "Для стабильной работы поставьте режим батареи «Высокое фоновое энергопотребление».",
+                        + "Для стабильной работы поставьте режим батареи «Высокое фоновое энергопотребление» / «Разрешить фоновую активность».",
                 s5Btns
         ));
 
         // ============================================================
-        // STEP #6: HARDWARE BUTTON MAPPING IN ORIGINOS
+        // STEP #6: HARDWARE BUTTON MAPPING IN ORIGINOS / COLOROS
         // ============================================================
         LinearLayout s6Btns = createBtnRow(activity, dp);
-        s6Btns.addView(createSmallPill(activity, dp, "Настройки Vivo", false, new View.OnClickListener() {
+        s6Btns.addView(createSmallPill(activity, dp, "Настройки " + romTitle, false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 HapticEngine.playClick(activity);
@@ -562,30 +564,23 @@ public final class SetupGuideDialog {
             }
         }));
         s6Btns.addView(createBtnSpacer(activity, dp));
-        s6Btns.addView(createSmallPill(activity, dp, "Двойной клик питания", false, new View.OnClickListener() {
+        s6Btns.addView(createSmallPill(activity, dp, "Кнопка питания", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 HapticEngine.playClick(activity);
-                try {
-                    Intent i = new Intent();
-                    i.setComponent(new ComponentName("com.vivo.wallet", "com.vivo.pay.swing.activity.ShortCutSettingActivity"));
-                    activity.startActivity(i);
-                } catch (Throwable t) {
-                    try {
-                        activity.startActivity(new Intent(Settings.ACTION_SETTINGS));
-                    } catch (Throwable ignored) {
-                    }
-                }
+                RomProfile.openPowerKeySettings(activity);
             }
         }));
+        String step6Body = RomProfile.isColorOs(activity)
+                ? "На OPPO / OnePlus / Realme (ColorOS) включите вызов «Breeno / Голосовой помощник» на удержание кнопки питания 0,5 с — приложение перехватит Breeno за 0 мс и сразу поднимет голосовой Google Gemini.\nДля Circle to Search по двойному клику питания выберите запуск Камеры или FinShell Wallet."
+                : "В «Настройки → Ярлыки и спецвозможности → Нажатие и удержание кнопки питания» ОБЯЗАТЕЛЬНО оставьте «Пробуждение Jovi / BlueLM»! Приложение мгновенно перехватывает Jovi за 0 мс и запускает Google Gemini.\nА для Circle to Search по двойному клику питания — включите быстрый запуск Vivo Wallet.";
         col.addView(createStepCard(
                 activity, dp,
                 "6",
-                "Привязка кнопки питания в OriginOS",
+                "Привязка кнопки питания в " + romTitle,
                 "Финальный штрих",
                 EliteUiComponents.COL_ACCENT,
-                "В «Настройки → Ярлыки и спецвозможности → Нажатие и удержание кнопки питания» ОБЯЗАТЕЛЬНО оставьте «Пробуждение Jovi / BlueLM»! Приложение мгновенно перехватывает Jovi за 0 мс и запускает Google Gemini.\n"
-                        + "А для Circle to Search по двойному клику питания — включите быстрый запуск Vivo Wallet.",
+                step6Body,
                 s6Btns
         ));
 
@@ -810,9 +805,9 @@ public final class SetupGuideDialog {
         col.addView(createGuideNoteCard(
                 activity, dp,
                 "Дополнительные быстрые способы",
-                "• Голосовая фраза «Hi, Jovi» → перехватывается и запускает Google Gemini.\n"
+                "• Голосовой вызов Jovi (OriginOS) / Breeno (OPPO ColorOS) → запускает Google Gemini.\n"
                         + "• 4 плитки в шторке («Gemini Оверлей», «Circle to Search», «Пауза / Вкл» и «MagicDNS / Авто»).\n"
-                        + "• На «Пульте»: быстрая кнопка «Спросить про экран» (скриншот прямо в Gemini), фонарик, буфер обмена и звук.\n"
+                        + "• На «Пульте»: «Спросить про экран» (скрин в Gemini), «Быстрый промпт», фонарик и звук.\n"
                         + "• Выделите любой текст → «Спросить у Gemini» или нажмите «Поделиться» → «Отправить в Gemini»."
         ));
 

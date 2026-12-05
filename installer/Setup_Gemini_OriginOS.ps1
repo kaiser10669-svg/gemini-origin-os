@@ -151,8 +151,9 @@ function Wait-ForDevice {
 
 function Resolve-LatestApk {
     $localCandidates = @(
+        (Join-Path $PSScriptRoot '..\releases\Gemini_by_kaiser_v5.0.0.apk'),
+        (Join-Path $PSScriptRoot 'Gemini_by_kaiser_v5.0.0.apk'),
         (Join-Path $PSScriptRoot '..\releases\Gemini_by_kaiser_v4.0.0.apk'),
-        (Join-Path $PSScriptRoot 'Gemini_by_kaiser_v4.0.0.apk'),
         (Join-Path $PSScriptRoot '..\releases\Gemini_by_kaiser_v3.9.2.apk'),
         (Join-Path $PSScriptRoot 'Gemini_by_kaiser_v3.9.2.apk'),
         (Join-Path $PSScriptRoot '..\releases\Gemini_by_kaiser_v3.9.1.apk'),
@@ -223,7 +224,7 @@ function Apply-SystemPermissionsAndBridge {
     Invoke-Adb @('shell', 'dumpsys', 'deviceidle', 'whitelist', '+com.google.android.googlequicksearchbox') -IgnoreError | Out-Null
     Invoke-Adb @('shell', 'dumpsys', 'deviceidle', 'whitelist', '+com.google.android.apps.bard') -IgnoreError | Out-Null
 
-    Write-Step '[2/3] Назначение Google системным ассистентом и привязка кнопки питания OriginOS...'
+    Write-Step '[2/3] Назначение Google системным ассистентом и привязка кнопки питания (OriginOS / ColorOS)...'
     $gsaVis = 'com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService'
     $gsaRec = 'com.google.android.googlequicksearchbox/com.google.android.voicesearch.serviceapi.GoogleRecognitionService'
     Invoke-Adb @('shell', 'settings', 'put', 'secure', 'assistant', $gsaVis) -IgnoreError | Out-Null
@@ -238,6 +239,11 @@ function Apply-SystemPermissionsAndBridge {
     Invoke-Adb @('shell', 'settings', 'put', 'system', 'voicewakeup_switch', '1') -IgnoreError | Out-Null
     Invoke-Adb @('shell', 'settings', 'put', 'secure', 'copilot_voicewakeup_feedback', '0') -IgnoreError | Out-Null
     Invoke-Adb @('shell', 'settings', 'put', 'secure', 'setting_voice_mode', '2') -IgnoreError | Out-Null
+    # OPPO / OnePlus / Realme ColorOS China flags (Breeno power-hold trigger)
+    Invoke-Adb @('shell', 'settings', 'put', 'system', 'key_long_press_power_enable', '1') -IgnoreError | Out-Null
+    Invoke-Adb @('shell', 'settings', 'put', 'secure', 'key_long_press_power_enable', '1') -IgnoreError | Out-Null
+    Invoke-Adb @('shell', 'settings', 'put', 'system', 'quick_launch_voice_assistant', '1') -IgnoreError | Out-Null
+    Invoke-Adb @('shell', 'settings', 'put', 'secure', 'oplus_customize_power_key_long_press', '1') -IgnoreError | Out-Null
 
     Write-Step '[3/3] Включение службы Спец. возможностей без затирания других служб...'
     $curr = (Invoke-Adb @('shell', 'settings', 'get', 'secure', 'enabled_accessibility_services') -IgnoreError).Output
@@ -304,7 +310,7 @@ function Run-Diagnostics {
     $permDump = (Invoke-Adb @('shell', 'dumpsys', 'package', $script:PackageName) -IgnoreError).Output
 
     $hasWriteSecure = $permDump -match 'android\.permission\.WRITE_SECURE_SETTINGS: granted=true'
-    $svcAlive = $dump -match 'Gemini by kaiser v3\.'
+    $svcAlive = ($dump -match 'GeminiPowerService') -or ($dump -match 'Gemini by kaiser')
 
     function Show-Check([string]$label, [bool]$ok, [string]$detail) {
         if ($ok) {

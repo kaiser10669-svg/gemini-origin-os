@@ -111,14 +111,15 @@ public final class AiCloudDiagnosticsEngine {
                 r.timezoneId = tz.getID() + " (UTC" + (offHrs >= 0 ? "+" : "") + offHrs + ")";
                 r.localeTag = Locale.getDefault().toLanguageTag();
 
-                // Verify none of the core Google / Vivo AI packages are disabled
+                // Verify none of the core Google / OEM AI packages are disabled
                 List<String> disabledAi = findDisabledAiPackages(appCtx);
                 if (!disabledAi.isEmpty()) {
                     r.localAppConflict = true;
                     r.localAuditNote = "Обнаружены отключённые пакеты ИИ: " + android.text.TextUtils.join(", ", disabledAi);
                 } else {
                     r.localAppConflict = false;
-                    r.localAuditNote = "Все системные пакеты Google/Vivo AI активны; прокси/сертификаты не изменены.";
+                    r.localAuditNote = "Все системные пакеты Google / " + RomProfile.getVoiceAssistantName(appCtx)
+                            + " активны; прокси/сертификаты не изменены.";
                 }
 
                 // 2. Probe key Cloud AI & baseline endpoints
@@ -327,12 +328,19 @@ public final class AiCloudDiagnosticsEngine {
 
     private static List<String> findDisabledAiPackages(Context ctx) {
         List<String> disabled = new ArrayList<String>();
-        String[] pkgs = new String[]{
-                "com.google.android.googlequicksearchbox",
-                "com.google.android.gms",
-                "com.vivo.aiengine",
-                "com.vivo.ai.copilot"
-        };
+        String[] pkgs = RomProfile.isColorOs(ctx)
+                ? new String[]{
+                        "com.google.android.googlequicksearchbox",
+                        "com.google.android.gms",
+                        "com.heytap.speechassist",
+                        "com.coloros.speechassist"
+                }
+                : new String[]{
+                        "com.google.android.googlequicksearchbox",
+                        "com.google.android.gms",
+                        "com.vivo.aiengine",
+                        "com.vivo.ai.copilot"
+                };
         PackageManager pm = ctx.getPackageManager();
         for (int i = 0; i < pkgs.length; i++) {
             try {

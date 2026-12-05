@@ -17,6 +17,7 @@ import android.os.Build;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.StatFs;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
@@ -223,6 +224,7 @@ public final class OriginOsTweaksEngine {
                             "dumpsys deviceidle whitelist +" + p
                                     + " ; cmd appops set " + p + " RUN_IN_BACKGROUND allow"
                                     + " ; cmd appops set " + p + " RUN_ANY_IN_BACKGROUND allow"
+                                    + " ; cmd appops set " + p + " START_FOREGROUND allow"
                                     + " ; am set-standby-bucket " + p + " active"
                     );
                     if (r1.exitCode == 0 || r1.stdout != null) {
@@ -614,9 +616,7 @@ public final class OriginOsTweaksEngine {
         }
 
         snap.deviceModel = (Build.MANUFACTURER + " " + Build.MODEL).trim();
-        String vivoOs = getSystemProperty("ro.vivo.os.build.display.id");
-        if (vivoOs.isEmpty()) vivoOs = getSystemProperty("ro.vivo.product.version");
-        snap.osDisplayId = vivoOs.isEmpty() ? ("Android " + Build.VERSION.RELEASE) : vivoOs;
+        snap.osDisplayId = RomProfile.getOsDisplayVersion(context);
         String soc = (Build.VERSION.SDK_INT >= 31 && Build.SOC_MODEL != null && !Build.SOC_MODEL.isEmpty())
                 ? Build.SOC_MODEL
                 : Build.HARDWARE;
@@ -700,11 +700,19 @@ public final class OriginOsTweaksEngine {
             return;
         }
         if (menuId == MENU_VIVO_BG_POWER) {
-            String[][] candidates = new String[][]{
-                    {"com.vivo.abe", "com.vivo.abe.ui.PowerManagerActivity"},
-                    {"com.iqoo.powersaving", "com.iqoo.powersaving.PowerSavingMainActivity"},
-                    {"com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"}
-            };
+            String[][] candidates = RomProfile.isColorOs(context)
+                    ? new String[][]{
+                            {"com.oplus.battery", "com.oplus.powermanager.fuelgaue.PowerUsageModelActivity"},
+                            {"com.oplus.battery", "com.oplus.battery.powermanager.PowerControlActivity"},
+                            {"com.oplus.safecenter", "com.oplus.safecenter.startupapp.StartupAppListActivity"},
+                            {"com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity"},
+                            {"com.coloros.oppoguardelf", "com.coloros.powermanager.fuelgaue.PowerUsageModelActivity"}
+                    }
+                    : new String[][]{
+                            {"com.vivo.abe", "com.vivo.abe.ui.PowerManagerActivity"},
+                            {"com.iqoo.powersaving", "com.iqoo.powersaving.PowerSavingMainActivity"},
+                            {"com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"}
+                    };
             if (tryLaunchComponentChain(context, candidates)) return;
             if (tryStartAction(context, Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) return;
             tryStartAction(context, Settings.ACTION_SETTINGS);
@@ -717,7 +725,7 @@ public final class OriginOsTweaksEngine {
                     {"com.android.settings", "com.android.settings.TestingSettings"}
             };
             if (tryLaunchComponentChain(context, candidates)) return;
-            // Shizuku power fallback: launches hidden RadioInfo even when OriginOS blocks direct Intent!
+            // Shizuku power fallback: launches hidden RadioInfo even when Chinese ROM blocks direct Intent!
             if (ShizukuHelper.isBinderAlive() && ShizukuHelper.hasPermission()) {
                 EXECUTOR.execute(new Runnable() {
                     @Override
@@ -741,24 +749,33 @@ public final class OriginOsTweaksEngine {
             return;
         }
         if (menuId == MENU_VIVO_ENGINEER) {
-            final String[][] candidates = new String[][]{
-                    {"com.iqoo.engineermode", "com.iqoo.engineermode.EngineerMode"},
-                    {"com.vivo.engineermode", "com.vivo.engineermode.EngineerMode"},
-                    {"com.factory.mmigroup", "com.factory.mmigroup.MMIGroupActivity"}
-            };
+            final boolean isColorOs = RomProfile.isColorOs(context);
+            final String[][] candidates = isColorOs
+                    ? new String[][]{
+                            {"com.oplus.engineermode", "com.oplus.engineermode.EngineerModeMain"},
+                            {"com.oppo.engineermode", "com.oppo.engineermode.EngineerModeMain"},
+                            {"com.oplus.factorymode", "com.oplus.factorymode.EngineerMode"}
+                    }
+                    : new String[][]{
+                            {"com.iqoo.engineermode", "com.iqoo.engineermode.EngineerMode"},
+                            {"com.vivo.engineermode", "com.vivo.engineermode.EngineerMode"},
+                            {"com.factory.mmigroup", "com.factory.mmigroup.MMIGroupActivity"}
+                    };
             if (tryLaunchComponentChain(context, candidates)) return;
+            final String dialCode = isColorOs ? "*#899#" : "*#558#";
             if (ShizukuHelper.isBinderAlive() && ShizukuHelper.hasPermission()) {
                 EXECUTOR.execute(new Runnable() {
                     @Override
                     public void run() {
-                        ShizukuHelper.ExecResult r = ShizukuHelper.exec(
-                                "am start -n com.iqoo.engineermode/.EngineerMode || am start -n com.vivo.engineermode/.EngineerMode"
-                        );
+                        String shellCmd = isColorOs
+                                ? "am start -n com.oplus.engineermode/.EngineerModeMain || am start -n com.oppo.engineermode/.EngineerModeMain"
+                                : "am start -n com.iqoo.engineermode/.EngineerMode || am start -n com.vivo.engineermode/.EngineerMode";
+                        ShizukuHelper.ExecResult r = ShizukuHelper.exec(shellCmd);
                         if (r.exitCode != 0) {
                             MAIN.post(new Runnable() {
                                 @Override
                                 public void run() {
-                                    Toast.makeText(context, "Инженерное меню CIT: наберите *#558# в звонилке Vivo", Toast.LENGTH_LONG).show();
+                                    Toast.makeText(context, "Инженерное меню: наберите " + dialCode + " в звонилке", Toast.LENGTH_LONG).show();
                                 }
                             });
                         }
@@ -766,7 +783,7 @@ public final class OriginOsTweaksEngine {
                 });
                 return;
             }
-            Toast.makeText(context, "Для прямого входа в CIT нужен Shizuku (или наберите *#558# в звонилке)", Toast.LENGTH_LONG).show();
+            Toast.makeText(context, "Для прямого входа нужен Shizuku (или наберите " + dialCode + " в звонилке)", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -956,5 +973,123 @@ public final class OriginOsTweaksEngine {
             }
         } catch (Throwable ignored) {
         }
+    }
+
+    // ==================== 9. SYSTEM PRIVACY HARDENING & READINESS AUDIT ====================
+
+    public static boolean isSystemPrivacyHardened(Context context) {
+        try {
+            int gAd = Settings.Global.getInt(context.getContentResolver(), "personalized_ad_enabled", 1);
+            int sAd = Settings.Secure.getInt(context.getContentResolver(), "ad_switch", 1);
+            int oAd = Settings.System.getInt(context.getContentResolver(), "oplus_customize_ad_switch", 1);
+            return gAd == 0 || sAd == 0 || oAd == 0;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /** Toggles reversible system telemetry & ad personalization reduction (WRITE_SECURE_SETTINGS / Shizuku). */
+    public static boolean applySystemPrivacyHardening(Context context, final boolean harden) {
+        final String v = harden ? "0" : "1";
+        boolean wroteLocal = false;
+        try {
+            if (context.checkCallingOrSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
+                    == PackageManager.PERMISSION_GRANTED) {
+                Settings.Global.putString(context.getContentResolver(), "personalized_ad_enabled", v);
+                Settings.Secure.putString(context.getContentResolver(), "personalized_ad_enabled", v);
+                Settings.Secure.putString(context.getContentResolver(), "ad_switch", v);
+                Settings.Secure.putString(context.getContentResolver(), "vivo_ad_switch", v);
+                Settings.Secure.putString(context.getContentResolver(), "oplus_customize_ad_switch", v);
+                wroteLocal = true;
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (Settings.System.canWrite(context)) {
+                Settings.System.putString(context.getContentResolver(), "ad_switch", v);
+                Settings.System.putString(context.getContentResolver(), "vivo_ad_switch", v);
+                Settings.System.putString(context.getContentResolver(), "oplus_customize_ad_switch", v);
+                wroteLocal = true;
+            }
+        } catch (Throwable ignored) {
+        }
+        if (wroteLocal) return true;
+        if (ShizukuHelper.isBinderAlive() && ShizukuHelper.hasPermission()) {
+            EXECUTOR.execute(new Runnable() {
+                @Override
+                public void run() {
+                    ShizukuHelper.exec(
+                            "settings put global personalized_ad_enabled " + v
+                                    + "; settings put secure personalized_ad_enabled " + v
+                                    + "; settings put secure ad_switch " + v
+                                    + "; settings put system ad_switch " + v
+                                    + "; settings put secure vivo_ad_switch " + v
+                                    + "; settings put secure oplus_customize_ad_switch " + v
+                                    + "; settings put system oplus_customize_ad_switch " + v
+                    );
+                }
+            });
+            return true;
+        }
+        return false;
+    }
+
+    public static final class ReadinessItem {
+        public final String title;
+        public final String detail;
+        public final boolean passed;
+        public final int fixActionId;
+
+        public ReadinessItem(String title, String detail, boolean passed, int fixActionId) {
+            this.title = title;
+            this.detail = detail;
+            this.passed = passed;
+            this.fixActionId = fixActionId;
+        }
+    }
+
+    public static final class ReadinessAudit {
+        public final List<ReadinessItem> items = new ArrayList<ReadinessItem>();
+        public int scorePercent;
+        public int passedCount;
+        public String romLabel;
+    }
+
+    public static ReadinessAudit evaluateReadiness(Context context) {
+        ReadinessAudit audit = new ReadinessAudit();
+        audit.romLabel = RomProfile.getOsShortLabel(context);
+
+        boolean a11y = GeminiPowerService.instance != null;
+        boolean writeSecure = context.checkCallingOrSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
+                == PackageManager.PERMISSION_GRANTED;
+        boolean overlayPerm = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context);
+        boolean dozeIgnored = false;
+        try {
+            PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+            dozeIgnored = pm != null && pm.isIgnoringBatteryOptimizations(context.getPackageName());
+        } catch (Throwable ignored) {
+        }
+        boolean assistantOk = false;
+        try {
+            String curAsst = Settings.Secure.getString(context.getContentResolver(), "assistant");
+            assistantOk = curAsst != null && (curAsst.contains("googlequicksearchbox") || curAsst.contains(context.getPackageName()));
+        } catch (Throwable ignored) {
+        }
+        boolean shizukuOk = ShizukuHelper.isBinderAlive() && ShizukuHelper.hasPermission();
+
+        audit.items.add(new ReadinessItem("Служба спец. возможностей", a11y ? "Активна" : "Требует включения", a11y, 1));
+        audit.items.add(new ReadinessItem("Системные права WRITE_SECURE", writeSecure ? "Выданы" : "Настройте через Shizuku / ПК", writeSecure, 2));
+        audit.items.add(new ReadinessItem("Ассистент Google по умолчанию", assistantOk ? "Назначен Google/Gemini" : "По умолчанию китайский ИИ", assistantOk, 3));
+        audit.items.add(new ReadinessItem("Защита батареи (Doze Whitelist)", dozeIgnored ? "В белом списке" : "Система может усыплять", dozeIgnored, 4));
+        audit.items.add(new ReadinessItem("Права поверх окон (Overlay)", overlayPerm ? "Разрешено" : "Нужно для планки/окон", overlayPerm, 5));
+        audit.items.add(new ReadinessItem("Привилегии Shizuku UserService", shizukuOk ? "Подключён" : "Опционально для Лаб/очистки", shizukuOk, 2));
+
+        int passed = 0;
+        for (ReadinessItem it : audit.items) {
+            if (it.passed) passed++;
+        }
+        audit.passedCount = passed;
+        audit.scorePercent = Math.round((passed * 100f) / audit.items.size());
+        return audit;
     }
 }
