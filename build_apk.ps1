@@ -59,6 +59,7 @@ $apkReleaseV351 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.5.1.apk
 $apkReleaseV360 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.6.0.apk"
 $apkReleaseV361 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.6.1.apk"
 $apkReleaseV362 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.6.2.apk"
+$apkReleaseV370 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.7.0.apk"
 & "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkRelease "$outDir\aligned.apk"
 Copy-Item $apkRelease $apkReleaseV330 -Force
 Copy-Item $apkRelease $apkReleaseV331 -Force
@@ -69,8 +70,9 @@ Copy-Item $apkRelease $apkReleaseV351 -Force
 Copy-Item $apkRelease $apkReleaseV360 -Force
 Copy-Item $apkRelease $apkReleaseV361 -Force
 Copy-Item $apkRelease $apkReleaseV362 -Force
+Copy-Item $apkRelease $apkReleaseV370 -Force
 Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v3.2.apk" -Force
-Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v3.6.2.apk" -Force
+Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v3.7.0.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.2_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.3.0_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.3.1_4PDA.apk" -Force
@@ -81,14 +83,15 @@ Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.5.1_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.6.0_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.6.1_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.6.2_4PDA.apk" -Force
+Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.7.0_4PDA.apk" -Force
 
 # Auto-generate OTA manifest releases/gemini-latest.json with real SHA-256 and exact APK byte size
 $manifestXml = Get-Content "C:\vivo\gemini-origin-os\app\AndroidManifest.xml" -Raw
-$vCode = if ($manifestXml -match 'android:versionCode="(\d+)"') { [int]$matches[1] } else { 23 }
-$vName = if ($manifestXml -match 'android:versionName="([^"]+)"') { $matches[1] } else { "3.6.2-by-kaiser" }
+$vCode = if ($manifestXml -match 'android:versionCode="(\d+)"') { [int]$matches[1] } else { 24 }
+$vName = if ($manifestXml -match 'android:versionName="([^"]+)"') { $matches[1] } else { "3.7.0-by-kaiser" }
 $shortVer = ($vName -split '-')[0]
-$apkBytes = (Get-Item $apkReleaseV362).Length
-$apkSha256 = (Get-FileHash -Path $apkReleaseV362 -Algorithm SHA256).Hash.ToLowerInvariant()
+$apkBytes = (Get-Item $apkReleaseV370).Length
+$apkSha256 = (Get-FileHash -Path $apkReleaseV370 -Algorithm SHA256).Hash.ToLowerInvariant()
 $otaObj = [ordered]@{
     versionCode  = $vCode
     versionName  = $vName
@@ -98,9 +101,9 @@ $otaObj = [ordered]@{
     sha256       = $apkSha256
     releasedAt   = (Get-Date -Format "yyyy-MM-dd")
     changelog    = @(
-        "Идеальная читаемость текста поверх живых 3D-фонов: карточки и кокпит переведены на дымчатое обсидиановое стекло с повышенным контрастом типографики, заголовки секций оформлены в контрастных капсулах, а живые «Гаргантюа IMAX» и «Аврора Gemini» остались такими же яркими и сочными",
-        "Новая флагманская 3-слойная Adaptive-иконка (обсидиан, золото и сапфир) с монохромной темой Android и чёткими векторными иконками плиток шторки",
-        "OriginOS Pro Lab (Push Booster для Telegram/банков, Частный DNS без VPN, анимации 0.5x/0.75x и 120 Гц) + 6 мульти-действий для жестов"
+        "Новый компактный раздел «Лаб» (OriginOS Pro Lab) в нижней панели — все твики и утилиты собраны аккуратно по категориям и диалогам, а вкладка «Система» стала лёгкой и чистой",
+        "10+ новых флагманских функций для Vivo/iQOO: Живой ваттметр батареи (Вт, мА, °C, циклы, ОЗУ), Скрытые меню 4G/5G (RadioInfo) и Vivo CIT, Радар сети/DNS-пинга, Тюнер DPI + Таймаут + «Не гасить на зарядке», AMOLED-тестер (5% серый тинт/выгорание), Турбо-очистка кэша (Trim Caches) и ART bg-dexopt-job, Студия вибромотора X-Axis",
+        "Настройка плотности дымчатого стекла (Лёгкое / Баланс / Контраст), тумблер 3D-параллакса и 9 действий для Back Tap / нижней планки (добавлены Звук/Вибро, Камера и Очистка буфера обмена)"
     )
 }
 $otaJson = $otaObj | ConvertTo-Json -Depth 4

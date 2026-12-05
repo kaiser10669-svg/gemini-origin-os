@@ -57,6 +57,7 @@ public final class CinematicVideoBgView extends FrameLayout
 
     private int activeTheme = THEME_SILK;
     private boolean liveEnabled = true;
+    private boolean gyroParallaxEnabled = true;
     private boolean hostResumed = false;
     private boolean playerPrepared = false;
     private boolean sensorRegistered = false;
@@ -153,6 +154,16 @@ public final class CinematicVideoBgView extends FrameLayout
         atmosphereOverlay.launchShockwave(normX, normY);
     }
 
+    public void setGyroParallaxEnabled(boolean enabled) {
+        this.gyroParallaxEnabled = enabled;
+        if (!enabled) {
+            unregisterParallaxSensor();
+            resetParallaxTransform();
+        } else if (liveEnabled && hostResumed) {
+            registerParallaxSensor();
+        }
+    }
+
     public void setLiveVideoEnabled(boolean enabled) {
         this.liveEnabled = enabled;
         if (!enabled) {
@@ -211,7 +222,7 @@ public final class CinematicVideoBgView extends FrameLayout
     }
 
     private void registerParallaxSensor() {
-        if (sensorRegistered || sensorManager == null || rotationSensor == null) {
+        if (!gyroParallaxEnabled || sensorRegistered || sensorManager == null || rotationSensor == null) {
             return;
         }
         hasRefOrientation = false;

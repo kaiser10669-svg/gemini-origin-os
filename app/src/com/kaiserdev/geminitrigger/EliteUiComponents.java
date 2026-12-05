@@ -32,11 +32,17 @@ public final class EliteUiComponents {
 
     // Strict Architectural Palette (High-Contrast Smoked Obsidian Glass over Vivid 3D Video Backdrop)
     public static final int COL_BG = 0xFF040508;
-    public static final int COL_SURFACE_TOP = 0xC6080B13;
-    public static final int COL_SURFACE_BOT = 0xD405070C;
+    public static final int GLASS_LIGHT = 0;
+    public static final int GLASS_BALANCED = 1;
+    public static final int GLASS_CONTRAST = 2;
+
+    public static int COL_SURFACE_TOP = 0xC6080B13;
+    public static int COL_SURFACE_BOT = 0xD405070C;
+    public static int COL_HERO_TOP = 0xB0070A12;
+    public static int COL_HERO_BOT = 0xC604060B;
     public static final int COL_SOLID_SURFACE_TOP = 0xF50E111A;
     public static final int COL_SOLID_SURFACE_BOT = 0xF806080E;
-    public static final int COL_WELL = 0xCE0F1320;
+    public static int COL_WELL = 0xCE0F1320;
     public static final int COL_INK = 0xFFFFFFFF;
     public static final int COL_PLATINUM = 0xFFF3F6FC;
     public static final int COL_SECONDARY = 0xFFD8DFEB;
@@ -46,6 +52,28 @@ public final class EliteUiComponents {
     public static final int COL_LED_GREEN = 0xFF2ECC71;
     public static final int COL_LED_AMBER = 0xFFF0B442;
     public static final int COL_LED_RED = 0xFFE85A5A;
+
+    public static void applyGlassPreset(int preset) {
+        if (preset == GLASS_LIGHT) {
+            COL_SURFACE_TOP = 0x9C080B13;
+            COL_SURFACE_BOT = 0xAE05070C;
+            COL_HERO_TOP = 0x7E070A12;
+            COL_HERO_BOT = 0x9604060B;
+            COL_WELL = 0xB00F1320;
+        } else if (preset == GLASS_CONTRAST) {
+            COL_SURFACE_TOP = 0xE2080B13;
+            COL_SURFACE_BOT = 0xEE05070C;
+            COL_HERO_TOP = 0xD4070A12;
+            COL_HERO_BOT = 0xE604060B;
+            COL_WELL = 0xE40F1320;
+        } else {
+            COL_SURFACE_TOP = 0xC6080B13;
+            COL_SURFACE_BOT = 0xD405070C;
+            COL_HERO_TOP = 0xB0070A12;
+            COL_HERO_BOT = 0xC604060B;
+            COL_WELL = 0xCE0F1320;
+        }
+    }
 
     // Precision Monochrome Vector Icons
     public static final int ICON_TAB_COCKPIT = 1;
@@ -82,6 +110,14 @@ public final class EliteUiComponents {
     public static final int ICON_BELL_BOOST = 32;
     public static final int ICON_DNS_SHIELD = 33;
     public static final int ICON_SPEED_120 = 34;
+    public static final int ICON_LAB_FLASK = 35;
+    public static final int ICON_RADIO_5G = 36;
+    public static final int ICON_BATTERY_BOLT = 37;
+    public static final int ICON_DISPLAY_AMOLED = 38;
+    public static final int ICON_BROOM_TURBO = 39;
+    public static final int ICON_CLIPBOARD_SHIELD = 40;
+    public static final int ICON_PALETTE_GLASS = 41;
+    public static final int ICON_PING_RADAR = 42;
 
     public static void attachPressPhysics(final View view, final float minScale) {
         view.setOnTouchListener(new View.OnTouchListener() {
@@ -1080,6 +1116,105 @@ public final class EliteUiComponents {
                 canvas.drawCircle(cx, cy + s * 0.22f, s * 0.16f, fillPaint);
                 break;
             }
+            case ICON_LAB_FLASK: {
+                // Precision laboratory Erlenmeyer flask
+                canvas.drawLine(cx - s * 0.34f, cy - s * 0.86f, cx + s * 0.34f, cy - s * 0.86f, strokePaint);
+                path.reset();
+                path.moveTo(cx - s * 0.24f, cy - s * 0.86f);
+                path.lineTo(cx - s * 0.24f, cy - s * 0.28f);
+                path.lineTo(cx - s * 0.82f, cy + s * 0.64f);
+                path.quadTo(cx - s * 0.88f, cy + s * 0.86f, cx - s * 0.62f, cy + s * 0.86f);
+                path.lineTo(cx + s * 0.62f, cy + s * 0.86f);
+                path.quadTo(cx + s * 0.88f, cy + s * 0.86f, cx + s * 0.82f, cy + s * 0.64f);
+                path.lineTo(cx + s * 0.24f, cy - s * 0.28f);
+                path.lineTo(cx + s * 0.24f, cy - s * 0.86f);
+                canvas.drawPath(path, strokePaint);
+                canvas.drawLine(cx - s * 0.48f, cy + s * 0.38f, cx + s * 0.48f, cy + s * 0.38f, strokePaint);
+                break;
+            }
+            case ICON_RADIO_5G: {
+                // Cellular tower & radio signal arcs
+                canvas.drawCircle(cx, cy - s * 0.12f, s * 0.16f, fillPaint);
+                canvas.drawLine(cx, cy + s * 0.04f, cx, cy + s * 0.88f, strokePaint);
+                canvas.drawLine(cx - s * 0.34f, cy + s * 0.88f, cx + s * 0.34f, cy + s * 0.88f, strokePaint);
+                rect.set(cx - s * 0.56f, cy - s * 0.68f, cx + s * 0.56f, cy + s * 0.44f);
+                canvas.drawArc(rect, -42f, 84f, false, strokePaint);
+                canvas.drawArc(rect, 138f, 84f, false, strokePaint);
+                rect.set(cx - s * 0.90f, cy - s * 1.00f, cx + s * 0.90f, cy + s * 0.78f);
+                canvas.drawArc(rect, -36f, 72f, false, strokePaint);
+                canvas.drawArc(rect, 144f, 72f, false, strokePaint);
+                break;
+            }
+            case ICON_BATTERY_BOLT: {
+                // Battery shell + lightning charge indicator
+                rect.set(cx - s * 0.54f, cy - s * 0.70f, cx + s * 0.54f, cy + s * 0.90f);
+                canvas.drawRoundRect(rect, s * 0.18f, s * 0.18f, strokePaint);
+                canvas.drawLine(cx - s * 0.24f, cy - s * 0.90f, cx + s * 0.24f, cy - s * 0.90f, strokePaint);
+                path.reset();
+                path.moveTo(cx + s * 0.08f, cy - s * 0.36f);
+                path.lineTo(cx - s * 0.22f, cy + s * 0.12f);
+                path.lineTo(cx + s * 0.04f, cy + s * 0.12f);
+                path.lineTo(cx - s * 0.08f, cy + s * 0.56f);
+                path.lineTo(cx + s * 0.22f, cy + s * 0.06f);
+                path.lineTo(cx - s * 0.04f, cy + s * 0.06f);
+                path.close();
+                canvas.drawPath(path, fillPaint);
+                break;
+            }
+            case ICON_DISPLAY_AMOLED: {
+                // Edge-to-edge AMOLED display frame + diagonal sheen
+                rect.set(cx - s * 0.64f, cy - s * 0.90f, cx + s * 0.64f, cy + s * 0.90f);
+                canvas.drawRoundRect(rect, s * 0.20f, s * 0.20f, strokePaint);
+                canvas.drawLine(cx - s * 0.32f, cy + s * 0.12f, cx + s * 0.22f, cy - s * 0.42f, strokePaint);
+                canvas.drawLine(cx - s * 0.08f, cy + s * 0.38f, cx + s * 0.32f, cy - s * 0.02f, strokePaint);
+                break;
+            }
+            case ICON_BROOM_TURBO: {
+                // Turbo rocket / speed optimization chevron pair
+                path.reset();
+                path.moveTo(cx - s * 0.68f, cy + s * 0.10f);
+                path.lineTo(cx, cy - s * 0.62f);
+                path.lineTo(cx + s * 0.68f, cy + s * 0.10f);
+                canvas.drawPath(path, strokePaint);
+                path.reset();
+                path.moveTo(cx - s * 0.68f, cy + s * 0.68f);
+                path.lineTo(cx, cy - s * 0.04f);
+                path.lineTo(cx + s * 0.68f, cy + s * 0.68f);
+                canvas.drawPath(path, strokePaint);
+                break;
+            }
+            case ICON_CLIPBOARD_SHIELD: {
+                rect.set(cx - s * 0.68f, cy - s * 0.66f, cx + s * 0.68f, cy + s * 0.88f);
+                canvas.drawRoundRect(rect, s * 0.18f, s * 0.18f, strokePaint);
+                rect.set(cx - s * 0.32f, cy - s * 0.88f, cx + s * 0.32f, cy - s * 0.48f);
+                canvas.drawRoundRect(rect, s * 0.14f, s * 0.14f, strokePaint);
+                canvas.drawLine(cx - s * 0.30f, cy + s * 0.02f, cx + s * 0.30f, cy + s * 0.02f, strokePaint);
+                canvas.drawLine(cx - s * 0.30f, cy + s * 0.38f, cx + s * 0.14f, cy + s * 0.38f, strokePaint);
+                break;
+            }
+            case ICON_PALETTE_GLASS: {
+                // Dual overlapping glass diamonds
+                path.reset();
+                path.moveTo(cx, cy - s * 0.88f);
+                path.lineTo(cx + s * 0.84f, cy - s * 0.16f);
+                path.lineTo(cx, cy + s * 0.56f);
+                path.lineTo(cx - s * 0.84f, cy - s * 0.16f);
+                path.close();
+                canvas.drawPath(path, strokePaint);
+                path.reset();
+                path.moveTo(cx - s * 0.72f, cy + s * 0.28f);
+                path.lineTo(cx, cy + s * 0.90f);
+                path.lineTo(cx + s * 0.72f, cy + s * 0.28f);
+                canvas.drawPath(path, strokePaint);
+                break;
+            }
+            case ICON_PING_RADAR: {
+                canvas.drawCircle(cx, cy, s * 0.88f, strokePaint);
+                canvas.drawCircle(cx, cy, s * 0.46f, strokePaint);
+                canvas.drawCircle(cx, cy, s * 0.14f, fillPaint);
+                canvas.drawLine(cx, cy, cx + s * 0.62f, cy - s * 0.62f, strokePaint);
+                break;
+            }
             default: {
                 canvas.drawLine(cx - s * 0.85f, cy - s * 0.5f, cx + s * 0.85f, cy - s * 0.5f, strokePaint);
                 canvas.drawLine(cx - s * 0.85f, cy, cx + s * 0.85f, cy, strokePaint);
@@ -1090,7 +1225,7 @@ public final class EliteUiComponents {
     }
 
     /**
-     * Floating Smoked-Glass 3-Segment Navigation Dock with sliding machined indicator pill.
+     * Floating Smoked-Glass 4-Segment Navigation Dock with sliding machined indicator pill.
      */
     public static final class SegmentedDockView extends View {
         public interface OnTabSelectedListener {
@@ -1098,8 +1233,8 @@ public final class EliteUiComponents {
         }
 
         private final float dp;
-        private final String[] labels = new String[]{"Пульт", "Жесты", "Система"};
-        private final int[] icons = new int[]{ICON_TAB_COCKPIT, ICON_TAB_GESTURES, ICON_TAB_SYSTEM};
+        private final String[] labels = new String[]{"Пульт", "Жесты", "Лаб", "Система"};
+        private final int[] icons = new int[]{ICON_TAB_COCKPIT, ICON_TAB_GESTURES, ICON_LAB_FLASK, ICON_TAB_SYSTEM};
 
         private final Paint shellFill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint shellRim = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1131,8 +1266,8 @@ public final class EliteUiComponents {
             pillRim.setStrokeWidth(1.0f * dp);
 
             textPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            textPaint.setTextSize(12.5f * context.getResources().getDisplayMetrics().scaledDensity);
-            textPaint.setTextAlign(Paint.Align.LEFT);
+            textPaint.setTextSize(10.5f * context.getResources().getDisplayMetrics().scaledDensity);
+            textPaint.setTextAlign(Paint.Align.CENTER);
 
             iconStroke.setStyle(Paint.Style.STROKE);
             iconStroke.setStrokeWidth(1.45f * dp);
@@ -1149,7 +1284,8 @@ public final class EliteUiComponents {
         }
 
         public void selectTab(int index, boolean animate) {
-            if (index < 0 || index > 2 || index == selectedIndex) {
+            int maxIdx = labels.length - 1;
+            if (index < 0 || index > maxIdx || index == selectedIndex) {
                 return;
             }
             selectedIndex = index;
@@ -1178,8 +1314,9 @@ public final class EliteUiComponents {
         public boolean onTouchEvent(MotionEvent event) {
             if (event.getActionMasked() == MotionEvent.ACTION_UP) {
                 float w = getWidth();
-                if (w > 0) {
-                    int idx = Math.min(2, Math.max(0, (int) (event.getX() / (w / 3f))));
+                int count = labels.length;
+                if (w > 0 && count > 0) {
+                    int idx = Math.min(count - 1, Math.max(0, (int) (event.getX() / (w / (float) count))));
                     if (idx != selectedIndex) {
                         selectTab(idx, true);
                         if (listener != null) {
@@ -1195,7 +1332,7 @@ public final class EliteUiComponents {
         @Override
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
             int w = MeasureSpec.getSize(widthMeasureSpec);
-            int h = (int) (54f * dp + 0.5f);
+            int h = (int) (58f * dp + 0.5f);
             setMeasuredDimension(w, h);
         }
 
@@ -1204,7 +1341,7 @@ public final class EliteUiComponents {
             super.onSizeChanged(w, h, oldw, oldh);
             shellFill.setShader(new LinearGradient(
                     0f, 0f, 0f, h,
-                    0xE0080B13, 0xEC05070C, Shader.TileMode.CLAMP
+                    0xE4080B13, 0xF005070C, Shader.TileMode.CLAMP
             ));
             shellRim.setShader(new LinearGradient(
                     0f, 0f, 0f, h,
@@ -1219,7 +1356,8 @@ public final class EliteUiComponents {
             super.onDraw(canvas);
             float w = getWidth();
             float h = getHeight();
-            if (w <= 0 || h <= 0) {
+            int count = labels.length;
+            if (w <= 0 || h <= 0 || count == 0) {
                 return;
             }
             float r = h * 0.5f;
@@ -1228,7 +1366,7 @@ public final class EliteUiComponents {
             canvas.drawRoundRect(shellRect, r, r, shellRim);
 
             float pad = 4.5f * dp;
-            float segW = (w - pad * 2f) / 3f;
+            float segW = (w - pad * 2f) / (float) count;
             float pillLeft = pad + segW * indicatorPos;
             pillRect.set(pillLeft, pad, pillLeft + segW, h - pad);
             float pillR = pillRect.height() * 0.5f;
@@ -1247,7 +1385,7 @@ public final class EliteUiComponents {
             Paint.FontMetrics fm = textPaint.getFontMetrics();
             float textBaselineOffset = -(fm.ascent + fm.descent) * 0.5f;
 
-            for (int i = 0; i < 3; i++) {
+            for (int i = 0; i < count; i++) {
                 float segCenter = pad + segW * (i + 0.5f);
                 float dist = Math.min(1f, Math.abs(indicatorPos - i));
                 boolean active = dist < 0.45f;
@@ -1258,26 +1396,21 @@ public final class EliteUiComponents {
                 iconStroke.setColor(iconCol);
                 iconFill.setColor(iconCol);
 
-                String lbl = labels[i];
-                float textW = textPaint.measureText(lbl);
-                float iconSpan = 15f * dp;
-                float gap = 6.5f * dp;
-                float totalW = iconSpan + gap + textW;
-                float startX = segCenter - totalW * 0.5f;
-                float cy = h * 0.5f;
+                float iconCy = h * 0.36f;
+                float textCy = h * 0.74f;
 
                 drawVectorGlyph(
                         canvas,
                         icons[i],
-                        startX + iconSpan * 0.5f,
-                        cy,
+                        segCenter,
+                        iconCy,
                         6.8f * dp,
                         iconStroke,
                         iconFill,
                         tmpRect,
                         tmpPath
                 );
-                canvas.drawText(lbl, startX + iconSpan + gap, cy + textBaselineOffset, textPaint);
+                canvas.drawText(labels[i], segCenter, textCy + textBaselineOffset, textPaint);
             }
         }
     }

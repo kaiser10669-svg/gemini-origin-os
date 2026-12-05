@@ -11,13 +11,17 @@
 [![Root](https://img.shields.io/badge/Root-NOT%20REQUIRED-brightgreen?style=for-the-badge)](#)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
 
-[📖 Понятный пошаговый гайд (RU)](docs/GUIDE_RU.md) | [🛠️ Скрипт для ПК (1 клик)](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) | [📥 Скачать APK v3.6.2](releases/Gemini_by_kaiser_v3.6.2.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
+[📖 Понятный пошаговый гайд (RU)](docs/GUIDE_RU.md) | [🛠️ Скрипт для ПК (1 клик)](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) | [📥 Скачать APK v3.7.0](releases/Gemini_by_kaiser_v3.7.0.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
 
 ---
 
 </div>
 
-### 🆕 Что нового в v3.6.2 (Flagship Smoked Glass Readability, Adaptive Icon & OriginOS Pro Lab):
+### 🆕 Что нового в v3.7.0 (Dedicated OriginOS Pro Lab Tab & Full Hardware Toolkit):
+- 🧪 **Выделенный компактный раздел «Лаб»** в 4-вкладочной нижней панели — всё структурировано по аккуратным карточкам и диалогам, без громоздкого скролла.
+- 🔋 **Живой ваттметр батареи и железа:** реальный ток (мА), мощность (Вт), температура (°C), циклы зарядки (Android 14+), ОЗУ, хранилище и SoC в реальном времени.
+- 📡 **Радар сети / DNS-пинга и скрытые инженерные меню Vivo:** 1 клик в RadioInfo 4G/5G (NR/LTE Only), Vivo CIT, менеджер фонового питания и TCP-пинг серверов.
+- 📱 **Тюнер экрана, DPI, AMOLED-тестер, Турбо-очистка (Trim Caches + ART) и Студия X-Axis вибромотора** + настройка плотности стекла (`Лёгкое / Баланс / Контраст`) и **9 действий** на Back Tap / нижнюю планку.
 - 💎 **Идеальная читаемость поверх живого 3D-фона:** карточки, кокпит и заголовки секций переведены на контрастное дымчатое обсидиановое стекло с повышенной яркостью типографики — фон остаётся таким же сочным, а весь текст читается с первого взгляда.
 - 🎨 **Новая флагманская Adaptive-иконка:** 3-слойный нативный Android Adaptive Icon (обсидиан, жидкое шампань-золото и сапфировая звезда Gemini без лишнего текста, с поддержкой 3D-параллакса и монохромных тем OriginOS) + отдельные чёткие векторные иконки для плиток шторки Quick Settings.
 - **✨ Два эксклюзивных 3D-видеофона уровня IMAX + 3D-параллакс гироскопа + световая волна**:

@@ -80,9 +80,11 @@ public class GeminiPowerService extends AccessibilityService {
     public static final String PREF_BOTTOM_PILL_HIGHLIGHT = "pref_bottom_pill_highlight";
     public static final String PREF_LIVE_VIDEO_BG = "pref_live_video_bg";
     public static final String PREF_BG_THEME = "pref_bg_theme";
+    public static final String PREF_GLASS_PRESET = "pref_glass_preset";
+    public static final String PREF_GYRO_PARALLAX = "pref_gyro_parallax";
     public static final String PREF_WELCOME_SHOWN_CODE = "pref_welcome_shown_code";
 
-    // v3.6.0: Configurable multi-action triggers (Back Tap / Bottom Pill)
+    // v3.6.0 / v3.7.0: Configurable multi-action triggers (Back Tap / Bottom Pill)
     public static final String PREF_BACK_TAP_ACTION = "pref_back_tap_action";
     public static final String PREF_BOTTOM_PILL_ACTION = "pref_bottom_pill_action";
     public static final int ACTION_CTS = 0;
@@ -91,6 +93,9 @@ public class GeminiPowerService extends AccessibilityService {
     public static final int ACTION_FLASHLIGHT = 3;
     public static final int ACTION_SCREENSHOT = 4;
     public static final int ACTION_LOCK_SCREEN = 5;
+    public static final int ACTION_TOGGLE_RINGER = 6;
+    public static final int ACTION_OPEN_CAMERA = 7;
+    public static final int ACTION_CLEAR_CLIPBOARD = 8;
 
     public static final String[] TRIGGER_ACTION_LABELS = new String[]{
             "Circle to Search",
@@ -98,7 +103,10 @@ public class GeminiPowerService extends AccessibilityService {
             "Перевод экрана (Lens)",
             "Фонарик (Вкл / Выкл)",
             "Скриншот экрана",
-            "Блокировка экрана"
+            "Блокировка экрана",
+            "Звук / Вибрация",
+            "Мгновенная камера",
+            "Очистить буфер обмена"
     };
 
     // Unified CTS cross-trigger debounce & trigger module instances
@@ -797,6 +805,37 @@ public class GeminiPowerService extends AccessibilityService {
                     performHaptic(context);
                     svc.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
                 }
+                break;
+            }
+            case ACTION_TOGGLE_RINGER: {
+                performHaptic(context);
+                final String msg = OriginOsTweaksEngine.toggleRingerMode(context);
+                new Handler(Looper.getMainLooper()).post(new Runnable() {
+                    @Override
+                    public void run() {
+                        android.widget.Toast.makeText(context.getApplicationContext(), msg, android.widget.Toast.LENGTH_SHORT).show();
+                    }
+                });
+                break;
+            }
+            case ACTION_OPEN_CAMERA: {
+                performHaptic(context);
+                OriginOsTweaksEngine.openCamera(context);
+                break;
+            }
+            case ACTION_CLEAR_CLIPBOARD: {
+                performHaptic(context);
+                final boolean ok = OriginOsTweaksEngine.clearClipboard(context);
+                new Handler(Looper.getMainLooper()).post(new Runnable() {
+                    @Override
+                    public void run() {
+                        android.widget.Toast.makeText(
+                                context.getApplicationContext(),
+                                ok ? "Буфер обмена очищен" : "Не удалось очистить буфер",
+                                android.widget.Toast.LENGTH_SHORT
+                        ).show();
+                    }
+                });
                 break;
             }
             case ACTION_CTS:
