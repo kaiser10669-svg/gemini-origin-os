@@ -87,8 +87,10 @@ public class GeminiPowerService extends AccessibilityService {
     public static final String PREF_LIVE_VIDEO_BG = "pref_live_video_bg";
     public static final String PREF_BG_THEME = "pref_bg_theme";
     public static final String PREF_BG_STYLE_V39 = "pref_bg_style_v39";
+    public static final String PREF_BG_STYLE_V391 = "pref_bg_style_v391";
     public static final String PREF_GLASS_PRESET = "pref_glass_preset";
     public static final String PREF_GYRO_PARALLAX = "pref_gyro_parallax";
+    public static final String PREF_GYRO_PARALLAX_V391 = "pref_gyro_parallax_v391";
     public static final String PREF_WELCOME_SHOWN_CODE = "pref_welcome_shown_code";
     public static final String PREF_WHATS_NEW_SHOWN_CODE = "pref_whats_new_shown_code";
 
@@ -382,20 +384,7 @@ public class GeminiPowerService extends AccessibilityService {
     }
 
     public static void performHaptic(Context context) {
-        if (!isPrefEnabled(context, PREF_HAPTIC, true)) {
-            return;
-        }
-        try {
-            Vibrator v = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
-            if (v != null && v.hasVibrator()) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    v.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK));
-                } else {
-                    v.vibrate(25);
-                }
-            }
-        } catch (Throwable ignored) {
-        }
+        HapticEngine.playClick(context);
     }
 
     private static boolean isVivoCopilotPackage(String pkg) {

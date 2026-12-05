@@ -11,13 +11,20 @@
 [![Root](https://img.shields.io/badge/Root-NOT%20REQUIRED-brightgreen?style=for-the-badge)](#)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
 
-[📖 Понятный пошаговый гайд (RU)](docs/GUIDE_RU.md) | [🛠️ Скрипт для ПК (1 клик)](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) | [📥 Скачать APK v3.9.0](releases/Gemini_by_kaiser_v3.9.0.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
+[📖 Понятный пошаговый гайд (RU)](docs/GUIDE_RU.md) | [🛠️ Скрипт для ПК (1 клик)](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) | [📥 Скачать APK v3.9.1](releases/Gemini_by_kaiser_v3.9.1.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
 
 ---
 
 </div>
 
-### 🆕 Что нового в v3.9.0 (Редизайн Ceramic Obsidian без нейро-слопа, шрифты Manrope + JetBrains Mono и USB-C Монитор):
+### 🆕 Что нового в v3.9.1 (Spatial Titanium & Optical Obsidian + Автонастройка Shizuku №1 без зацикливания):
+- ⚡ **Возвращена «Автонастройка через Shizuku» пунктом №1 в Гайде настройки (`Shizuku.bindUserService`):** полное устранение зацикливания на чистой установке благодаря официальному `UserService` AIDL-мосту ([IShizukuShellBridge.java](app/src/com/kaiserdev/geminitrigger/IShizukuShellBridge.java)), 3 ретраям ожидания Binder после возврата из Shizuku на OriginOS, автозапуску сразу после выдачи доступа и автоотметке зависимых шагов (`WRITE_SECURE_SETTINGS`, `AccessibilityService`, Google).
+- 💎 **Ультра-премиальный редизайн Spatial Titanium & Optical Obsidian (`DESIGN.md`):**
+  - Кристальный живой космический фон (`Аврора`) включён по умолчанию (без мутного замыливания), поверх — многослойный кинематографичный scrim и процедурное оптическое микро-зерно `64×64` против бандинга OLED (`THEME_STUDIO_MATTE` в 1 клик по кнопке в шапке).
+  - Карточки — полупрозрачное дымчатое обсидиановое стекло с `AGSL RuntimeShader` (Android 13+) и **гироскопическим световым бликом (`TiltLightController`)**, физически перетекающим по граням при наклоне смартфона.
+  - Ювелирный **Hero-реактор** с 60 авионическими рисками, вращающейся световой дугой и 450мс плавной паузой; парящий оптический док с пружинной капсулой; светящаяся дуга мощности **`PrecisionPowerArc`** в «Живом мониторе зарядки»; тактильная система **`HapticEngine`** (`VibrationEffect.Composition`).
+
+### Что было в v3.9.0 (Шрифты Manrope + JetBrains Mono, USB-C Монитор зарядки, Master Switch и Lab):
 - 🎨 **Новый флагманский дизайн Ceramic Obsidian (`DESIGN.md`):** полностью убраны «нейро-слоп» маркеры (золотые градиентные рамки, глянцевые блики, пилюли-заголовки, вложенные боксы и фоновый шум). Матовые тональные поверхности (`#0A0B0E` / `#13151C`), сдержанный кобальтовый акцент `#5B95FF`, белые керамические CTA-кнопки, разгруженный «Пульт» и аппаратное размытие `RenderEffect` (Android 12+) для опционального 3D-фона.
 - 🔤 **Встроенная студийная типографика:** нативный офлайн-бандл **Manrope** (400/500/600/700, идеальная кириллица) для интерфейса + **JetBrains Mono** (500/600, `tnum`) для живой телеметрии зарядки, пинга и системных метрик.
 - ⚡ **Живой монитор зарядки (совпадает с USB-тестером):** приоритетное чтение реального входа USB-C через Shizuku / `sysfs` (`/sys/class/power_supply/{usb,cms,vfcs-*,charge_pump,main,dc,charger,bms}`) в **одном переиспользуемом shell-процессе** без спама `sh`, с автонормализацией мкВ/мВ/мкА/мА, резервным парсингом `dumpsys battery`, мгновенным обнулением при выдёргивании кабеля и автопаузой при сворачивании/выключении экрана.

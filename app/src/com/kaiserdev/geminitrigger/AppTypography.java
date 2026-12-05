@@ -141,9 +141,9 @@ public final class AppTypography {
 
     public static void applySectionLabel(TextView tv) {
         tv.setTypeface(semiBold(tv.getContext()));
-        tv.setTextSize(11.5f);
+        tv.setTextSize(11.8f);
         tv.setLetterSpacing(0.05f);
-        tv.setTextColor(EliteUiComponents.COL_TERTIARY);
+        tv.setTextColor(0xFFE0E7F5);
     }
 
     public static void applyRowTitle(TextView tv) {

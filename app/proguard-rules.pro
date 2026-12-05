@@ -87,9 +87,20 @@
     public *;
 }
 
-# Keep Shizuku Binder AIDL interfaces, providers, and parcelables
+# Keep Shizuku Binder AIDL interfaces, providers, UserService, and parcelables
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,Exceptions
 -keep class rikka.shizuku.** { *; }
 -keep class moe.shizuku.** { *; }
+-keep class * implements android.os.IInterface { *; }
+-keep class com.kaiserdev.geminitrigger.IShizukuShellBridge { *; }
+-keep class com.kaiserdev.geminitrigger.IShizukuShellBridge$* { *; }
+-keep class com.kaiserdev.geminitrigger.ShizukuUserService {
+    public <init>(...);
+    *;
+}
+-keep class com.kaiserdev.geminitrigger.ShizukuHelper { *; }
+-keep class com.kaiserdev.geminitrigger.ShizukuHelper$* { *; }
+-keep class com.kaiserdev.geminitrigger.HapticEngine { *; }
 -dontwarn rikka.shizuku.**
 -dontwarn moe.shizuku.**
 

@@ -79,9 +79,10 @@ $apkReleaseV380 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.8.0.apk
 $apkReleaseV381 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.8.1.apk"
 $apkReleaseV382 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.8.2.apk"
 $apkReleaseV390 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.9.0.apk"
-$apkDebugV390 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.9.0_debug.apk"
+$apkReleaseV391 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.9.1.apk"
+$apkDebugV391 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.9.1_debug.apk"
 & "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkRelease "$outDir\aligned.apk"
-& "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkDebugV390 "$outDir\aligned_debug.apk"
+& "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkDebugV391 "$outDir\aligned_debug.apk"
 Copy-Item $apkRelease $apkReleaseV330 -Force
 Copy-Item $apkRelease $apkReleaseV331 -Force
 Copy-Item $apkRelease $apkReleaseV332 -Force
@@ -96,8 +97,9 @@ Copy-Item $apkRelease $apkReleaseV380 -Force
 Copy-Item $apkRelease $apkReleaseV381 -Force
 Copy-Item $apkRelease $apkReleaseV382 -Force
 Copy-Item $apkRelease $apkReleaseV390 -Force
+Copy-Item $apkRelease $apkReleaseV391 -Force
 Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v3.2.apk" -Force
-Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v3.9.0.apk" -Force
+Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v3.9.1.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.2_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.3.0_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.3.1_4PDA.apk" -Force
@@ -113,14 +115,15 @@ Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.8.0_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.8.1_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.8.2_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.9.0_4PDA.apk" -Force
+Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.9.1_4PDA.apk" -Force
 
 # Auto-generate OTA manifest releases/gemini-latest.json with real SHA-256 and exact APK byte size
 $manifestXml = Get-Content "C:\vivo\gemini-origin-os\app\AndroidManifest.xml" -Raw
-$vCode = if ($manifestXml -match 'android:versionCode="(\d+)"') { [int]$matches[1] } else { 28 }
-$vName = if ($manifestXml -match 'android:versionName="([^"]+)"') { $matches[1] } else { "3.9.0-by-kaiser" }
+$vCode = if ($manifestXml -match 'android:versionCode="(\d+)"') { [int]$matches[1] } else { 29 }
+$vName = if ($manifestXml -match 'android:versionName="([^"]+)"') { $matches[1] } else { "3.9.1-by-kaiser" }
 $shortVer = ($vName -split '-')[0]
-$apkBytes = (Get-Item $apkReleaseV390).Length
-$apkSha256 = (Get-FileHash -Path $apkReleaseV390 -Algorithm SHA256).Hash.ToLowerInvariant()
+$apkBytes = (Get-Item $apkReleaseV391).Length
+$apkSha256 = (Get-FileHash -Path $apkReleaseV391 -Algorithm SHA256).Hash.ToLowerInvariant()
 $otaObj = [ordered]@{
     versionCode  = $vCode
     versionName  = $vName
@@ -130,9 +133,9 @@ $otaObj = [ordered]@{
     sha256       = $apkSha256
     releasedAt   = (Get-Date -Format "yyyy-MM-dd")
     changelog    = @(
-        "Полный редизайн Ceramic Obsidian (без нейро-слопа): убраны золотые градиентные рамки, вложенные боксы и визуальный шум; встроенные студийные шрифты Manrope + JetBrains Mono, спокойные матовые поверхности с тончайшими 0.75dp линиями, разгруженный Пульт с двойным CTA (Голосовой Gemini + Circle to Search) и аппаратное размытие RenderEffect для опционального 3D-фона",
-        "Точный живой монитор зарядки (USB-C + АКБ): приоритетное чтение входа USB-C через единый переиспользуемый Shizuku shell (sysfs + резерв dumpsys battery), честное разделение «От зарядки (USB)» / «В батарею» / «На батарее (системный API)», мгновенное обнуление при выдёргивании кабеля и опциональная калибровка под USB-тестер",
-        "Агрессивные OTA-уведомления (IMPORTANCE_HIGH), Master Switch в 1 клик + плитка шторки, фикс Vivo VTouch в камере, защита оффлайн-ИИ, A-GPS и диагностика ИИ-облака",
+        "Возвращена «Автонастройка через Shizuku» пунктом №1 с полным устранением зацикливания на чистой установке: официальный Shizuku.bindUserService (UserService AIDL), живой слушатель возврата с ретраями binder для OriginOS, мгновенный автозапуск после выдачи доступа и автоотметка зависимых шагов",
+        "Ультра-премиальный дизайн Spatial Titanium & Optical Obsidian: оптическое тёмное стекло с AGSL-шейдером и микро-зерном 64×64 (анти-бандинг), гироскопический световой блик по граням, кристальный живой фон по умолчанию, ювелирный Hero-реактор, парящий оптический док с пружинной капсулой и вибро-хореография HapticEngine",
+        "Телеметрия «Живого монитора зарядки» уровня гиперкара: светящаяся дуга мощности PrecisionPowerArc с потоком энергии, плавной интерполяцией Ватт и честным разделением USB-C (sysfs/Shizuku) / клемм АКБ",
         "Отдельное спасибо тестировщику Hongmi за найденные баги и помощь в улучшении приложения!"
     )
 }

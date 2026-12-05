@@ -83,12 +83,13 @@ public final class OriginOsLabDialogs {
         float d = density(a);
         LinearLayout card = new LinearLayout(a);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(a, 20), dp(a, 20), dp(a, 20), dp(a, 18));
+        card.setPadding(dp(a, 18), dp(a, 17), dp(a, 18), dp(a, 15));
         card.setBackground(new EliteUiComponents.MachinedGlassDrawable(
                 d, 24f,
                 EliteUiComponents.COL_SOLID_SURFACE_TOP, EliteUiComponents.COL_SOLID_SURFACE_BOT,
-                0x1EFFFFFF, 0x18FFFFFF, 0x18FFFFFF
+                0x368AB4F8, 0x1EFFFFFF, 0x18FFFFFF
         ));
+        EliteUiComponents.TiltLightController.registerView(card);
 
         TextView tvT = new TextView(a);
         tvT.setText(title);
@@ -100,7 +101,7 @@ public final class OriginOsLabDialogs {
             tvS.setText(subtitle);
             AppTypography.applyBody(tvS);
             tvS.setLineSpacing(dp(a, 2), 1f);
-            tvS.setPadding(0, dp(a, 5), 0, dp(a, 14));
+            tvS.setPadding(0, dp(a, 4), 0, dp(a, 11));
             card.addView(tvS);
         }
         return card;
@@ -164,7 +165,7 @@ public final class OriginOsLabDialogs {
         LinearLayout row = new LinearLayout(a);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(a, 14), dp(a, 7), dp(a, 14), dp(a, 7));
+        row.setPadding(dp(a, 14), dp(a, 5), dp(a, 14), dp(a, 5));
 
         TextView tvK = new TextView(a);
         tvK.setText(k);
@@ -242,132 +243,96 @@ public final class OriginOsLabDialogs {
         LinearLayout card = createModalCard(
                 a,
                 "Живой монитор зарядки и железа",
-                "Вход USB-C (Shizuku/sysfs) · клеммы АКБ · автопауза"
+                "Вход USB-C (Shizuku/sysfs) · клеммы АКБ · телеметрия"
         );
 
-        // --- CARD 1: USB-C INPUT OR WALL CALIBRATION ESTIMATE (hidden when no USB sysfs and calibration OFF) ---
-        final LinearLayout usbCard = new LinearLayout(a);
-        usbCard.setOrientation(LinearLayout.VERTICAL);
-        usbCard.setPadding(dp(a, 12), dp(a, 12), dp(a, 12), dp(a, 12));
-        usbCard.setBackground(new EliteUiComponents.MachinedGlassDrawable(
-                density(a), 16f, 0xFF161D2C, 0xFF161D2C,
-                0x3C5B95FF, 0x3C5B95FF, 0x3C5B95FF
-        ));
-        usbCard.setVisibility(View.GONE);
+        // --- CARD 1: HERO PRECISION POWER ARC GAUGE (Porsche Taycan / Lucid Air Telemetry) ---
+        LinearLayout arcCard = createWellBox(a);
+        arcCard.setPadding(dp(a, 12), dp(a, 10), dp(a, 12), dp(a, 10));
 
-        LinearLayout usbHead = new LinearLayout(a);
-        usbHead.setOrientation(LinearLayout.HORIZONTAL);
-        usbHead.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout arcHead = new LinearLayout(a);
+        arcHead.setOrientation(LinearLayout.HORIZONTAL);
+        arcHead.setGravity(Gravity.CENTER_VERTICAL);
 
-        final TextView tvUsbSourceTitle = new TextView(a);
-        tvUsbSourceTitle.setText("От зарядки (USB)");
-        tvUsbSourceTitle.setTextSize(11.0f);
-        tvUsbSourceTitle.setTypeface(AppTypography.semiBold(a));
-        tvUsbSourceTitle.setTextColor(EliteUiComponents.COL_ACCENT);
-        tvUsbSourceTitle.setSingleLine(true);
-        tvUsbSourceTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        tvUsbSourceTitle.setPadding(0, 0, dp(a, 6), 0);
-        tvUsbSourceTitle.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        usbHead.addView(tvUsbSourceTitle);
+        final TextView tvPrimarySourceTitle = new TextView(a);
+        tvPrimarySourceTitle.setText("На батарее (системный API)");
+        tvPrimarySourceTitle.setTextSize(11.0f);
+        tvPrimarySourceTitle.setTypeface(AppTypography.semiBold(a));
+        tvPrimarySourceTitle.setTextColor(EliteUiComponents.COL_ACCENT);
+        tvPrimarySourceTitle.setSingleLine(true);
+        tvPrimarySourceTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        tvPrimarySourceTitle.setPadding(0, 0, dp(a, 6), 0);
+        tvPrimarySourceTitle.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        arcHead.addView(tvPrimarySourceTitle);
 
-        final TextView tvUsbBadge = new TextView(a);
-        tvUsbBadge.setTextSize(10.5f);
-        tvUsbBadge.setTypeface(AppTypography.medium(a));
-        tvUsbBadge.setTextColor(EliteUiComponents.COL_SECONDARY);
-        tvUsbBadge.setSingleLine(true);
-        usbHead.addView(tvUsbBadge);
-        usbCard.addView(usbHead);
+        final TextView tvPrimaryBadge = new TextView(a);
+        tvPrimaryBadge.setText("Загрузка...");
+        AppTypography.applyMonoData(tvPrimaryBadge, 10.5f, false);
+        tvPrimaryBadge.setTextColor(EliteUiComponents.COL_ACCENT);
+        tvPrimaryBadge.setSingleLine(true);
+        arcHead.addView(tvPrimaryBadge);
+        arcCard.addView(arcHead);
 
-        final TextView tvUsbPower = new TextView(a);
-        tvUsbPower.setText("0.0 Вт");
-        AppTypography.applyMonoData(tvUsbPower, 24f, true);
-        tvUsbPower.setTextColor(EliteUiComponents.COL_LED_GREEN);
-        tvUsbPower.setGravity(Gravity.CENTER);
-        tvUsbPower.setPadding(0, dp(a, 4), 0, 0);
-        usbCard.addView(tvUsbPower);
-
-        final TextView tvUsbMetrics = new TextView(a);
-        tvUsbMetrics.setText("0.00 В  ·  0.00 А");
-        AppTypography.applyMonoData(tvUsbMetrics, 12.5f, false);
-        tvUsbMetrics.setTextColor(EliteUiComponents.COL_PLATINUM);
-        tvUsbMetrics.setGravity(Gravity.CENTER);
-        tvUsbMetrics.setPadding(0, dp(a, 2), 0, 0);
-        usbCard.addView(tvUsbMetrics);
+        final EliteUiComponents.PrecisionPowerArcView powerArcView = new EliteUiComponents.PrecisionPowerArcView(a);
+        LinearLayout.LayoutParams arcLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(a, 130)
+        );
+        arcLp.setMargins(0, dp(a, 2), 0, dp(a, 2));
+        powerArcView.setLayoutParams(arcLp);
+        arcCard.addView(powerArcView);
 
         final TextView tvUsbExtra = new TextView(a);
         AppTypography.applyCaption(tvUsbExtra);
         tvUsbExtra.setGravity(Gravity.CENTER);
-        tvUsbExtra.setPadding(0, dp(a, 4), 0, 0);
+        tvUsbExtra.setPadding(0, dp(a, 2), 0, 0);
         tvUsbExtra.setVisibility(View.GONE);
-        usbCard.addView(tvUsbExtra);
-
-        LinearLayout.LayoutParams usbLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        );
-        usbLp.setMargins(0, 0, 0, dp(a, 8));
-        usbCard.setLayoutParams(usbLp);
-        card.addView(usbCard);
-
-        // --- CARD 2: BATTERY TERMINAL (ALWAYS VISIBLE, CLEARLY LABELED) ---
-        LinearLayout batCard = createWellBox(a);
-        batCard.setPadding(dp(a, 12), dp(a, 11), dp(a, 12), dp(a, 11));
-
-        LinearLayout batHead = new LinearLayout(a);
-        batHead.setOrientation(LinearLayout.HORIZONTAL);
-        batHead.setGravity(Gravity.CENTER_VERTICAL);
-
-        final TextView tvBatSourceTitle = new TextView(a);
-        tvBatSourceTitle.setText("На батарее (системный API)");
-        tvBatSourceTitle.setTextSize(11.0f);
-        tvBatSourceTitle.setTypeface(AppTypography.semiBold(a));
-        tvBatSourceTitle.setTextColor(EliteUiComponents.COL_SECONDARY);
-        tvBatSourceTitle.setSingleLine(true);
-        tvBatSourceTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        tvBatSourceTitle.setPadding(0, 0, dp(a, 6), 0);
-        tvBatSourceTitle.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        batHead.addView(tvBatSourceTitle);
-
-        final TextView tvBatBadge = new TextView(a);
-        tvBatBadge.setText("Загрузка...");
-        AppTypography.applyMonoData(tvBatBadge, 10.5f, false);
-        tvBatBadge.setTextColor(EliteUiComponents.COL_ACCENT);
-        tvBatBadge.setSingleLine(true);
-        batHead.addView(tvBatBadge);
-        batCard.addView(batHead);
-
-        final TextView tvBatPower = new TextView(a);
-        tvBatPower.setText("— Вт");
-        AppTypography.applyMonoData(tvBatPower, 22f, true);
-        tvBatPower.setTextColor(EliteUiComponents.COL_INK);
-        tvBatPower.setGravity(Gravity.CENTER);
-        tvBatPower.setPadding(0, dp(a, 4), 0, 0);
-        batCard.addView(tvBatPower);
-
-        final TextView tvBatMetrics = new TextView(a);
-        tvBatMetrics.setText("Опрос контроллера питания...");
-        AppTypography.applyMonoData(tvBatMetrics, 12f, false);
-        tvBatMetrics.setTextColor(EliteUiComponents.COL_PLATINUM);
-        tvBatMetrics.setGravity(Gravity.CENTER);
-        tvBatMetrics.setPadding(0, dp(a, 2), 0, 0);
-        batCard.addView(tvBatMetrics);
+        arcCard.addView(tvUsbExtra);
 
         final TextView tvAdapterRow = new TextView(a);
-        tvAdapterRow.setTextSize(10.8f);
-        tvAdapterRow.setTypeface(AppTypography.semiBold());
-        tvAdapterRow.setTextColor(EliteUiComponents.COL_GOLD);
+        tvAdapterRow.setTextSize(10.5f);
+        tvAdapterRow.setTypeface(AppTypography.semiBold(a));
+        tvAdapterRow.setTextColor(EliteUiComponents.COL_CYAN_ICE);
         tvAdapterRow.setGravity(Gravity.CENTER);
-        tvAdapterRow.setPadding(0, dp(a, 4), 0, 0);
+        tvAdapterRow.setPadding(0, dp(a, 2), 0, 0);
         tvAdapterRow.setVisibility(View.GONE);
-        batCard.addView(tvAdapterRow);
+        arcCard.addView(tvAdapterRow);
 
         final TextView tvDiagNote = new TextView(a);
         tvDiagNote.setTextSize(10.5f);
         tvDiagNote.setTextColor(EliteUiComponents.COL_TERTIARY);
         tvDiagNote.setGravity(Gravity.CENTER);
-        tvDiagNote.setPadding(0, dp(a, 4), 0, 0);
-        batCard.addView(tvDiagNote);
+        tvDiagNote.setPadding(0, dp(a, 2), 0, 0);
+        arcCard.addView(tvDiagNote);
 
-        card.addView(batCard);
+        card.addView(arcCard);
+
+        // --- CARD 2: SECONDARY COMPACT "В батарею" STRIP (shown alongside USB-C / Wall estimate) ---
+        final LinearLayout batSecondaryCard = createWellBox(a);
+        batSecondaryCard.setOrientation(LinearLayout.HORIZONTAL);
+        batSecondaryCard.setGravity(Gravity.CENTER_VERTICAL);
+        batSecondaryCard.setPadding(dp(a, 12), dp(a, 8), dp(a, 12), dp(a, 8));
+        LinearLayout.LayoutParams batSecLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        batSecLp.setMargins(0, dp(a, 7), 0, 0);
+        batSecondaryCard.setLayoutParams(batSecLp);
+        batSecondaryCard.setVisibility(View.GONE);
+
+        TextView tvSecLbl = new TextView(a);
+        tvSecLbl.setText("В батарею");
+        tvSecLbl.setTextSize(11.0f);
+        tvSecLbl.setTypeface(AppTypography.semiBold(a));
+        tvSecLbl.setTextColor(EliteUiComponents.COL_SECONDARY);
+        tvSecLbl.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        batSecondaryCard.addView(tvSecLbl);
+
+        final TextView tvSecMetrics = new TextView(a);
+        AppTypography.applyMonoData(tvSecMetrics, 11.5f, true);
+        tvSecMetrics.setTextColor(EliteUiComponents.COL_LED_GREEN);
+        tvSecMetrics.setSingleLine(true);
+        batSecondaryCard.addView(tvSecMetrics);
+
+        card.addView(batSecondaryCard);
 
         // --- CARD 3: OPTIONAL CALIBRATION (for mode without USB-C sysfs telemetry, OFF by default) ---
         final ChargingMonitorEngine.CalibrationConfig calState = ChargingMonitorEngine.loadCalibration(a);
@@ -576,20 +541,31 @@ public final class OriginOsLabDialogs {
                     public void onSnapshot(ChargingMonitorEngine.ChargingSnapshot s) {
                         if (!dialog.isShowing() || a.isFinishing() || a.isDestroyed()) return;
 
-                        // 1. USB-C Input Card vs Calibration Estimate Card vs Hidden
+                        String batConciseLine = String.format(Locale.US,
+                                "%s%.1f Вт  ·  %.2f В  ·  %.2f А (%d%%)",
+                                s.charging ? "+" : "-",
+                                s.batteryPowerW,
+                                s.batteryVoltageV,
+                                s.batteryCurrentA,
+                                s.batteryLevel);
+
+                        // 1. Hero Precision Power Arc Card (USB-C preferred, Calibration estimate, or Battery API)
                         if (s.usbTelemetryAvailable) {
-                            usbCard.setVisibility(View.VISIBLE);
-                            tvUsbSourceTitle.setText("От зарядки (USB)");
-                            tvUsbSourceTitle.setTextColor(EliteUiComponents.COL_ACCENT);
+                            tvPrimarySourceTitle.setText("От зарядки (USB)");
+                            tvPrimarySourceTitle.setTextColor(EliteUiComponents.COL_ACCENT);
                             if (s.cablePlugged && s.usbOnline) {
                                 String badge = (s.usbType != null && !s.usbType.isEmpty())
                                         ? (s.usbSourceNode + " · " + s.usbType)
                                         : s.usbSourceNode;
-                                tvUsbBadge.setText(badge);
-                                tvUsbBadge.setTextColor(EliteUiComponents.COL_LED_GREEN);
-                                tvUsbPower.setText(String.format(Locale.US, "%.1f Вт", s.usbPowerW));
-                                tvUsbPower.setTextColor(EliteUiComponents.COL_LED_GREEN);
-                                tvUsbMetrics.setText(String.format(Locale.US, "%.2f В  ·  %.2f А", s.usbVoltageV, s.usbCurrentA));
+                                tvPrimaryBadge.setText(badge);
+                                tvPrimaryBadge.setTextColor(EliteUiComponents.COL_LED_GREEN);
+                                powerArcView.setPowerTelemetry(
+                                        s.usbPowerW,
+                                        true,
+                                        true,
+                                        String.format(Locale.US, "%.2f В  ·  %.2f А  ·  АКБ %d%%",
+                                                s.usbVoltageV, s.usbCurrentA, s.batteryLevel)
+                                );
                                 if (s.hasLossStats) {
                                     tvUsbExtra.setText(String.format(Locale.US,
                                             "Потери и экран: %.1f Вт  ·  КПД тракта: %d%%",
@@ -599,51 +575,51 @@ public final class OriginOsLabDialogs {
                                     tvUsbExtra.setVisibility(View.GONE);
                                 }
                             } else {
-                                // Cable physically unplugged -> zeroed immediately, zero stuck digits
-                                tvUsbBadge.setText("Кабель отключён");
-                                tvUsbBadge.setTextColor(EliteUiComponents.COL_TERTIARY);
-                                tvUsbPower.setText("0.0 Вт");
-                                tvUsbPower.setTextColor(EliteUiComponents.COL_TERTIARY);
-                                tvUsbMetrics.setText("0.00 В  ·  0.00 А  ·  Отключён");
+                                tvPrimaryBadge.setText("Кабель отключён");
+                                tvPrimaryBadge.setTextColor(EliteUiComponents.COL_TERTIARY);
+                                powerArcView.setPowerTelemetry(0f, false, true, "0.00 В  ·  0.00 А  ·  Отключён");
                                 tvUsbExtra.setVisibility(View.GONE);
                             }
+                            batSecondaryCard.setVisibility(View.VISIBLE);
+                            tvSecMetrics.setText(batConciseLine);
                             tvUsbLiveHint.setVisibility(s.cablePlugged && s.usbOnline ? View.VISIBLE : View.GONE);
                             calToggleContainer.setVisibility(s.cablePlugged && s.usbOnline ? View.GONE : View.VISIBLE);
                         } else if (s.estimateActive) {
-                            usbCard.setVisibility(View.VISIBLE);
-                            tvUsbSourceTitle.setText("Оценка от розетки (калибровка)");
-                            tvUsbSourceTitle.setTextColor(EliteUiComponents.COL_LED_AMBER);
-                            tvUsbBadge.setText(s.estimateLabel);
-                            tvUsbBadge.setTextColor(EliteUiComponents.COL_SECONDARY);
-                            tvUsbPower.setText(String.format(Locale.US, "~%.1f Вт", s.estPowerW));
-                            tvUsbPower.setTextColor(EliteUiComponents.COL_LED_AMBER);
-                            tvUsbMetrics.setText(String.format(Locale.US, "~%.2f В  ·  ~%.2f А", s.estVoltageV, s.estCurrentA));
+                            tvPrimarySourceTitle.setText("Оценка от розетки (калибровка)");
+                            tvPrimarySourceTitle.setTextColor(EliteUiComponents.COL_LED_AMBER);
+                            tvPrimaryBadge.setText(s.estimateLabel);
+                            tvPrimaryBadge.setTextColor(EliteUiComponents.COL_SECONDARY);
+                            powerArcView.setPowerTelemetry(
+                                    s.estPowerW,
+                                    true,
+                                    false,
+                                    String.format(Locale.US, "~%.2f В  ·  ~%.2f А  ·  %d%%",
+                                            s.estVoltageV, s.estCurrentA, s.batteryLevel)
+                            );
                             tvUsbExtra.setText("Расчётная оценка под USB-тестер (не аппаратный датчик входа)");
                             tvUsbExtra.setVisibility(View.VISIBLE);
+                            batSecondaryCard.setVisibility(View.VISIBLE);
+                            tvSecMetrics.setText(batConciseLine);
                             tvUsbLiveHint.setVisibility(View.GONE);
                             calToggleContainer.setVisibility(View.VISIBLE);
                         } else {
-                            usbCard.setVisibility(View.GONE);
+                            // Standard BatteryManager terminal telemetry
+                            tvPrimarySourceTitle.setText("На батарее (системный API)");
+                            tvPrimarySourceTitle.setTextColor(EliteUiComponents.COL_ACCENT);
+                            tvPrimaryBadge.setText(s.batteryLevel + "% · " + concisePlugLabel(s.pluggedLabel));
+                            tvPrimaryBadge.setTextColor(EliteUiComponents.COL_ACCENT);
+                            powerArcView.setPowerTelemetry(
+                                    s.batteryPowerW,
+                                    s.charging,
+                                    false,
+                                    String.format(Locale.US, "%.2f В  ·  %.2f А  (%d мА)",
+                                            s.batteryVoltageV, s.batteryCurrentA, Math.round(s.batteryCurrentA * 1000f))
+                            );
+                            tvUsbExtra.setVisibility(View.GONE);
+                            batSecondaryCard.setVisibility(View.GONE);
                             tvUsbLiveHint.setVisibility(View.GONE);
                             calToggleContainer.setVisibility(View.VISIBLE);
                         }
-
-                        // 2. Battery Terminal Card — strictly labeled by source
-                        if (s.usbTelemetryAvailable || s.estimateActive) {
-                            tvBatSourceTitle.setText("В батарею");
-                            tvBatSourceTitle.setTextColor(EliteUiComponents.COL_SECONDARY);
-                        } else {
-                            tvBatSourceTitle.setText("На батарее (системный API)");
-                            tvBatSourceTitle.setTextColor(EliteUiComponents.COL_ACCENT);
-                        }
-                        tvBatBadge.setText(s.batteryLevel + "% · " + concisePlugLabel(s.pluggedLabel));
-
-                        String sign = s.charging ? "+" : "-";
-                        tvBatPower.setText(String.format(Locale.US, "%s%.1f Вт", sign, s.batteryPowerW));
-                        tvBatPower.setTextColor(s.charging ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_INK);
-                        tvBatMetrics.setText(String.format(Locale.US,
-                                "%.2f В  ·  %.2f А  (%d мА)",
-                                s.batteryVoltageV, s.batteryCurrentA, Math.round(s.batteryCurrentA * 1000f)));
 
                         if (s.cablePlugged && (s.adapterRatedPowerW > 0 || s.adapterMaxVoltageV >= 4.5f)) {
                             StringBuilder ab = new StringBuilder("Адаптер (dumpsys): ");

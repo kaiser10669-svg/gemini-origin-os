@@ -3,12 +3,13 @@ package com.kaiserdev.geminitrigger;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.res.AssetFileDescriptor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.RadialGradient;
-import android.graphics.RenderEffect;
 import android.graphics.Shader;
 import android.graphics.SurfaceTexture;
 import android.hardware.Sensor;
@@ -16,7 +17,6 @@ import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.media.MediaPlayer;
-import android.os.Build;
 import android.view.Surface;
 import android.view.TextureView;
 import android.view.View;
@@ -25,17 +25,14 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 
 /**
- * Flagship cosmic cinema backdrop with:
- *  0) High-contrast static golden Gargantua horizon fallback (zero flash on launch, 0% drain when paused).
- *  1) Hardware-decoded seamless 30fps TextureView video (0f volume, zero audio focus hijack)
- *     scaled 1.10x for fluid 3D gyroscope parallax depth when tilting the phone.
- *  2) Lightweight 60fps CosmicAtmosphereOverlayView rendering:
- *     - Open-center cinema vignette (lets the golden black hole glow cleanly through liquid glass)
- *     - 2-depth-layer drifting champagne-gold & platinum bokeh stardust responding to 3D tilt
- *     - Subtle breathing amber horizon aura behind the focal cockpit dial.
- *
- * Battery discipline: video decoder, gyroscope parallax sensor, and particle animator
- * pause immediately in onHostPause()/onHostStop() and release completely when disabled.
+ * Spatial Titanium & Optical Obsidian atmospheric backdrop:
+ *  0) Crisp live optical cosmic scene ON by default (THEME_ASTROLABE), with optional
+ *     THEME_SILK (Gargantua) and explicit battery-saver THEME_STUDIO_MATTE.
+ *  1) Zero grey-blur wash: sharp volumetric video depth paired with a multi-layer
+ *     cinema scrim (deepening top bar & bottom dock while breathing in the viewport center).
+ *  2) Procedural 64x64 monochrome optical micro-grain BitmapShader (~2.8% opacity) that
+ *     completely eliminates OLED gradient banding across dark obsidian tones.
+ *  3) Smooth 3D gyroscope parallax + strict pause/release in onHostPause/onHostStop.
  */
 public final class CinematicVideoBgView extends FrameLayout
         implements TextureView.SurfaceTextureListener, SensorEventListener {
@@ -44,12 +41,14 @@ public final class CinematicVideoBgView extends FrameLayout
     public static final int THEME_ASTROLABE = 1;
     public static final int THEME_STUDIO_MATTE = 2;
 
-    private static final float PARALLAX_OVERSCAN = 1.10f;
+    private static final float PARALLAX_OVERSCAN = 1.09f;
+
+    private static BitmapShader cachedGrainShader;
 
     private final float dp;
     private final ImageView staticBackdrop;
     private final TextureView textureView;
-    private final CosmicAtmosphereOverlayView atmosphereOverlay;
+    private final OpticalAtmosphereOverlayView atmosphereOverlay;
 
     private final SensorManager sensorManager;
     private final Sensor rotationSensor;
@@ -58,9 +57,9 @@ public final class CinematicVideoBgView extends FrameLayout
     private Surface videoSurface;
     private SurfaceTexture availableSurfaceTexture;
 
-    private int activeTheme = THEME_STUDIO_MATTE;
-    private boolean liveEnabled = false;
-    private boolean gyroParallaxEnabled = false;
+    private int activeTheme = THEME_ASTROLABE;
+    private boolean liveEnabled = true;
+    private boolean gyroParallaxEnabled = true;
     private boolean hostResumed = false;
     private boolean playerPrepared = false;
     private boolean sensorRegistered = false;
@@ -68,7 +67,6 @@ public final class CinematicVideoBgView extends FrameLayout
     private int videoWidth = 720;
     private int videoHeight = 1280;
 
-    // 3D parallax state (normalized -1..+1)
     private boolean hasRefOrientation = false;
     private float refPitch = 0f;
     private float refRoll = 0f;
@@ -94,36 +92,45 @@ public final class CinematicVideoBgView extends FrameLayout
         }
         rotationSensor = rot;
 
-        // Layer 0: Optional frosted static ambient backdrop (hidden in default Studio Matte mode)
+        // Layer 0: Crisp static frame shown immediately during cold boot (zero flash)
         staticBackdrop = new ImageView(context);
         staticBackdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
         staticBackdrop.setScaleX(PARALLAX_OVERSCAN);
         staticBackdrop.setScaleY(PARALLAX_OVERSCAN);
-        staticBackdrop.setVisibility(View.GONE);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            try {
-                staticBackdrop.setRenderEffect(RenderEffect.createBlurEffect(28f, 28f, Shader.TileMode.CLAMP));
-            } catch (Throwable ignored) {
-            }
+        try {
+            staticBackdrop.setImageResource(R.drawable.bg_astrolabe_static);
+        } catch (Throwable ignored) {
         }
         addView(staticBackdrop, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
-        // Layer 1: Optional hardware-decoded frosted TextureView (only active when user enables ambient video)
+        // Layer 1: Sharp hardware-decoded 30fps ambient loop (no muddying RenderEffect blur)
         textureView = new TextureView(context);
         textureView.setAlpha(0f);
-        textureView.setVisibility(View.GONE);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            try {
-                textureView.setRenderEffect(RenderEffect.createBlurEffect(28f, 28f, Shader.TileMode.CLAMP));
-            } catch (Throwable ignored) {
-            }
-        }
         textureView.setSurfaceTextureListener(this);
         addView(textureView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
-        // Layer 2: Calm Studio Matte architectural surface & subtle scrim
-        atmosphereOverlay = new CosmicAtmosphereOverlayView(context);
+        // Layer 2: Multi-layer optical scrim + vignette + 64x64 anti-banding grain + shockwave
+        atmosphereOverlay = new OpticalAtmosphereOverlayView(context);
         addView(atmosphereOverlay, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+    }
+
+    public static BitmapShader getSharedOpticalGrainShader() {
+        if (cachedGrainShader == null) {
+            final int size = 64;
+            Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+            int[] pixels = new int[size * size];
+            int seed = 0x51A7F3;
+            for (int i = 0; i < pixels.length; i++) {
+                seed = seed * 1664525 + 1013904223;
+                int v = (seed >>> 24) & 0xFF;
+                // Subtle ~2.8% monochrome grain (white/silver speckle) to prevent OLED banding
+                int alpha = ((seed >>> 16) & 0x07) + 3; // 3..10 (~1.2%..3.9%, mean ~2.6%)
+                pixels[i] = (alpha << 24) | (v << 16) | (v << 8) | v;
+            }
+            bmp.setPixels(pixels, 0, size, 0, 0, size, size);
+            cachedGrainShader = new BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
+        }
+        return cachedGrainShader;
     }
 
     public int getBackgroundTheme() {
@@ -161,6 +168,7 @@ public final class CinematicVideoBgView extends FrameLayout
             if (st != null) {
                 startFreshPlayer(st);
             }
+            atmosphereOverlay.setAnimating(true);
         }
         atmosphereOverlay.invalidate();
     }
@@ -298,7 +306,6 @@ public final class CinematicVideoBgView extends FrameLayout
                 hasRefOrientation = true;
                 return;
             }
-            // Gently recenter reference so prolonged holding at a new angle feels natural
             refPitch += (pitch - refPitch) * 0.008f;
             refRoll += (roll - refRoll) * 0.008f;
 
@@ -315,19 +322,16 @@ public final class CinematicVideoBgView extends FrameLayout
     }
 
     private void stepParallax() {
-        if (!liveEnabled) {
+        if (!liveEnabled || activeTheme == THEME_STUDIO_MATTE) {
             return;
         }
         smoothTiltX += (targetTiltX - smoothTiltX) * 0.085f;
         smoothTiltY += (targetTiltY - smoothTiltY) * 0.085f;
 
-        float maxShiftX = 20f * dp;
-        float maxShiftY = 18f * dp;
-        float tx = smoothTiltX * maxShiftX;
-        float ty = smoothTiltY * maxShiftY;
-
-        staticBackdrop.setTranslationX(tx);
-        staticBackdrop.setTranslationY(ty);
+        float maxShiftX = 18f * dp;
+        float maxShiftY = 16f * dp;
+        staticBackdrop.setTranslationX(smoothTiltX * maxShiftX);
+        staticBackdrop.setTranslationY(smoothTiltY * maxShiftY);
         applyCenterCropTransform(textureView.getWidth(), textureView.getHeight());
     }
 
@@ -335,7 +339,7 @@ public final class CinematicVideoBgView extends FrameLayout
     public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) {
         availableSurfaceTexture = surface;
         applyCenterCropTransform(width, height);
-        if (liveEnabled && hostResumed) {
+        if (liveEnabled && hostResumed && activeTheme != THEME_STUDIO_MATTE) {
             ensurePlayingIfReady();
         }
     }
@@ -357,7 +361,7 @@ public final class CinematicVideoBgView extends FrameLayout
     }
 
     private void ensurePlayingIfReady() {
-        if (!liveEnabled || !hostResumed) {
+        if (!liveEnabled || !hostResumed || activeTheme == THEME_STUDIO_MATTE) {
             return;
         }
         SurfaceTexture st = availableSurfaceTexture;
@@ -533,8 +537,8 @@ public final class CinematicVideoBgView extends FrameLayout
             scaleY = (viewRatio / videoRatio) * PARALLAX_OVERSCAN;
         }
 
-        float maxShiftX = 20f * dp;
-        float maxShiftY = 18f * dp;
+        float maxShiftX = 18f * dp;
+        float maxShiftY = 16f * dp;
 
         Matrix matrix = new Matrix();
         matrix.setScale(scaleX, scaleY, viewW * 0.5f, viewH * 0.5f);
@@ -547,57 +551,33 @@ public final class CinematicVideoBgView extends FrameLayout
     }
 
     /**
-     * Multi-layer cinema vignette + 2-depth-plane drifting golden stardust bokeh + breathing aura.
+     * Multi-layer cinema vignette + edge depth scrim + anti-banding 64x64 micro-grain
+     * + optical pulse ripple on reactor activation.
      */
-    private final class CosmicAtmosphereOverlayView extends View {
-        private static final int STAR_COUNT = 34;
-
+    private final class OpticalAtmosphereOverlayView extends View {
         private final Paint verticalScrimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint radialVignettePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint matteStudioPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint auraPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint starCorePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint starHaloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint grainPaint = new Paint();
         private final Paint shockwavePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-
-        private final float[] sx = new float[STAR_COUNT];
-        private final float[] sy = new float[STAR_COUNT];
-        private final float[] sr = new float[STAR_COUNT];
-        private final float[] speed = new float[STAR_COUNT];
-        private final float[] phase = new float[STAR_COUNT];
-        private final float[] depth = new float[STAR_COUNT];
-        private final boolean[] gold = new boolean[STAR_COUNT];
 
         private ValueAnimator ticker;
         private ValueAnimator shockAnim;
         private float shockProgress = -1f;
         private float shockNormX = 0.5f;
-        private float shockNormY = 0.36f;
-        private float timeSec = 0f;
-        private long lastTickMs = 0L;
+        private float shockNormY = 0.34f;
 
-        CosmicAtmosphereOverlayView(Context context) {
+        OpticalAtmosphereOverlayView(Context context) {
             super(context);
-            starCorePaint.setStyle(Paint.Style.FILL);
-            starHaloPaint.setStyle(Paint.Style.FILL);
             shockwavePaint.setStyle(Paint.Style.STROKE);
-
-            // Deterministic golden-ratio star distribution (zero jitter, organic density)
-            for (int i = 0; i < STAR_COUNT; i++) {
-                boolean foreground = (i < 13);
-                sx[i] = ((i * 0.6180339f) % 1f);
-                sy[i] = ((i * 0.3819660f + 0.13f) % 1f);
-                sr[i] = foreground ? (1.8f + (i % 4) * 0.55f) : (0.9f + (i % 3) * 0.35f);
-                speed[i] = foreground ? (0.016f + (i % 5) * 0.003f) : (0.006f + (i % 4) * 0.002f);
-                phase[i] = i * 1.37f;
-                depth[i] = foreground ? 1.85f : 0.65f;
-                gold[i] = (i % 3 != 0);
-            }
+            grainPaint.setShader(getSharedOpticalGrainShader());
+            grainPaint.setFilterBitmap(false);
         }
 
         void setAnimating(boolean run) {
             if (run) {
                 if (ticker == null) {
-                    lastTickMs = android.os.SystemClock.uptimeMillis();
                     ticker = ValueAnimator.ofFloat(0f, 1f);
                     ticker.setDuration(1000L);
                     ticker.setRepeatCount(ValueAnimator.INFINITE);
@@ -605,17 +585,11 @@ public final class CinematicVideoBgView extends FrameLayout
                     ticker.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                         @Override
                         public void onAnimationUpdate(ValueAnimator animation) {
-                            long now = android.os.SystemClock.uptimeMillis();
-                            float dt = Math.min(0.05f, Math.max(0.001f, (now - lastTickMs) / 1000f));
-                            lastTickMs = now;
-                            timeSec += dt;
                             stepParallax();
-                            invalidate();
                         }
                     });
                     ticker.start();
                 } else if (ticker.isPaused()) {
-                    lastTickMs = android.os.SystemClock.uptimeMillis();
                     ticker.resume();
                 }
             } else {
@@ -660,24 +634,31 @@ public final class CinematicVideoBgView extends FrameLayout
             if (w <= 0 || h <= 0) {
                 return;
             }
-            // Heavy matte veil when ambient blurred video is active so foreground typography stays razor-sharp
+            // Layered vertical optical veil: preserves crystal depth in the middle while securing crisp contrast under top bar, captions & bottom dock
             verticalScrimPaint.setShader(new LinearGradient(
                     0f, 0f, 0f, h,
-                    new int[]{0xE00A0B0E, 0xB80A0B0E, 0xCC0A0B0E, 0xF00A0B0E},
-                    new float[]{0f, 0.25f, 0.72f, 1f},
+                    new int[]{0xDF080A0F, 0x62080A0F, 0x72080A0F, 0xF0080A0F},
+                    new float[]{0f, 0.24f, 0.72f, 1f},
                     Shader.TileMode.CLAMP
             ));
-            // Serene architectural top studio ambient light for Studio Matte default mode
+            // Subtle radial perimeter vignette leaving a breathable optical window over the cosmic flow
             radialVignettePaint.setShader(new RadialGradient(
-                    w * 0.5f, h * 0.08f, Math.max(w, h) * 0.65f,
-                    new int[]{0xFF151924, 0xFF0D0F14, 0xFF0A0B0E},
-                    new float[]{0f, 0.42f, 1f},
+                    w * 0.5f, h * 0.36f, Math.max(w, h) * 0.65f,
+                    new int[]{0x22080A0F, 0x58080A0F, 0xB4080A0F},
+                    new float[]{0f, 0.54f, 1f},
+                    Shader.TileMode.CLAMP
+            ));
+            // Battery-saver Studio Matte mode fallback
+            matteStudioPaint.setShader(new RadialGradient(
+                    w * 0.5f, h * 0.14f, Math.max(w, h) * 0.72f,
+                    new int[]{0xFF131826, 0xFF0B0E15, 0xFF080A0F},
+                    new float[]{0f, 0.45f, 1f},
                     Shader.TileMode.CLAMP
             ));
             auraPaint.setShader(new RadialGradient(
-                    w * 0.5f, h * 0.30f, w * 0.62f,
-                    new int[]{0x145B95FF, 0x065B95FF, 0x000A0B0E},
-                    new float[]{0f, 0.5f, 1f},
+                    w * 0.5f, h * 0.30f, w * 0.58f,
+                    new int[]{0x1E3B82F6, 0x0A67E8F9, 0x00080A0F},
+                    new float[]{0f, 0.46f, 1f},
                     Shader.TileMode.CLAMP
             ));
         }
@@ -692,23 +673,25 @@ public final class CinematicVideoBgView extends FrameLayout
             }
 
             if (activeTheme == THEME_STUDIO_MATTE) {
-                // Pure Ceramic Obsidian Studio Canvas: calm depth, zero stardust or visual clutter
-                canvas.drawRect(0f, 0f, w, h, radialVignettePaint);
+                canvas.drawRect(0f, 0f, w, h, matteStudioPaint);
                 canvas.drawRect(0f, 0f, w, h, auraPaint);
             } else {
-                // Soft blurred ambient video veil
+                canvas.drawRect(0f, 0f, w, h, radialVignettePaint);
                 canvas.drawRect(0f, 0f, w, h, verticalScrimPaint);
             }
 
-            // Crisp cobalt-platinum ripple on trigger press
+            // Procedural 64x64 optical micro-grain prevents OLED gradient banding
+            canvas.drawRect(0f, 0f, w, h, grainPaint);
+
+            // Sapphire-cyan optical ripple on reactor press
             if (shockProgress >= 0f && shockProgress < 1f) {
                 float cx = w * shockNormX;
                 float cy = h * shockNormY;
-                float maxR = Math.max(w, h) * 0.42f;
-                float curR = (24f * dp) + maxR * shockProgress;
+                float maxR = Math.max(w, h) * 0.44f;
+                float curR = (26f * dp) + maxR * shockProgress;
                 float fade = (1f - shockProgress) * (1f - shockProgress);
-                shockwavePaint.setStrokeWidth(2.0f * dp);
-                shockwavePaint.setColor(((int) (fade * 120f) << 24) | 0x005B95FF);
+                shockwavePaint.setStrokeWidth(1.8f * dp);
+                shockwavePaint.setColor(((int) (fade * 140f) << 24) | 0x0067E8F9);
                 canvas.drawCircle(cx, cy, curR, shockwavePaint);
             }
         }

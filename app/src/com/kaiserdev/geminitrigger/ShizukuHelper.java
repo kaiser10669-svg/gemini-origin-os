@@ -1,27 +1,44 @@
 package com.kaiserdev.geminitrigger;
 
+import android.content.ComponentName;
 import android.content.Context;
+import android.content.ServiceConnection;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.os.Handler;
+import android.os.IBinder;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
+import android.provider.Settings;
 import android.util.Log;
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import moe.shizuku.server.IRemoteProcess;
 import moe.shizuku.server.IShizukuService;
 import rikka.shizuku.Shizuku;
+import rikka.shizuku.ShizukuProvider;
 
 public class ShizukuHelper {
 
     private static final String TAG = "ShizukuHelper";
     public static final int SHIZUKU_REQ_CODE = 8801;
+    public static final String PREF_SHIZUKU_AUTOCONFIG_DONE = "pref_shizuku_autoconfig_done";
+
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
+
+    public enum State {
+        NOT_INSTALLED,
+        NOT_RUNNING,
+        NO_PERMISSION,
+        READY
+    }
 
     public interface AutoConfigCallback {
         void onProgress(String message);
@@ -43,7 +60,34 @@ public class ShizukuHelper {
         }
     }
 
+    private static final Object BRIDGE_LOCK = new Object();
+    private static volatile IShizukuShellBridge boundBridge = null;
+    private static volatile CountDownLatch pendingBindLatch = null;
+    private static volatile Shizuku.UserServiceArgs activeArgs = null;
+    private static final ServiceConnection USER_SERVICE_CONN = new ServiceConnection() {
+        @Override
+        public void onServiceConnected(ComponentName name, IBinder service) {
+            if (service != null && service.pingBinder()) {
+                boundBridge = IShizukuShellBridge.Stub.asInterface(service);
+            } else {
+                boundBridge = null;
+            }
+            CountDownLatch latch = pendingBindLatch;
+            if (latch != null) {
+                latch.countDown();
+            }
+        }
+
+        @Override
+        public void onServiceDisconnected(ComponentName name) {
+            boundBridge = null;
+        }
+    };
+
     public static boolean isShizukuInstalled(Context context) {
+        if (context == null) {
+            return false;
+        }
         try {
             context.getPackageManager().getPackageInfo("moe.shizuku.privileged.api", 0);
             return true;
@@ -60,6 +104,16 @@ public class ShizukuHelper {
         }
     }
 
+    public static void tryRequestBinderSync(Context context) {
+        if (context == null || isBinderAlive()) {
+            return;
+        }
+        try {
+            ShizukuProvider.requestBinderForNonProviderProcess(context.getApplicationContext());
+        } catch (Throwable ignored) {
+        }
+    }
+
     public static boolean hasPermission() {
         try {
             if (!isBinderAlive()) {
@@ -67,6 +121,46 @@ public class ShizukuHelper {
             }
             return Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED;
         } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    public static State getState(Context context) {
+        if (!isShizukuInstalled(context)) {
+            return State.NOT_INSTALLED;
+        }
+        if (!isBinderAlive()) {
+            return State.NOT_RUNNING;
+        }
+        if (!hasPermission()) {
+            return State.NO_PERMISSION;
+        }
+        return State.READY;
+    }
+
+    public static boolean isFullyConfigured(Context context) {
+        if (context == null) {
+            return false;
+        }
+        boolean writeSecure = context.checkCallingOrSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
+                == PackageManager.PERMISSION_GRANTED;
+        boolean a11yOk = isAccessibilityServiceListed(context) || GeminiPowerService.instance != null;
+        return writeSecure && a11yOk;
+    }
+
+    public static boolean isAccessibilityServiceListed(Context context) {
+        if (context == null) {
+            return false;
+        }
+        try {
+            String enabled = Settings.Secure.getString(
+                    context.getContentResolver(),
+                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            );
+            String fullName = context.getPackageName() + "/" + GeminiPowerService.class.getName();
+            String shortName = context.getPackageName() + "/.GeminiPowerService";
+            return enabled != null && (enabled.contains(fullName) || enabled.contains(shortName));
+        } catch (Throwable ignored) {
             return false;
         }
     }
@@ -81,7 +175,78 @@ public class ShizukuHelper {
         }
     }
 
+    private static IShizukuShellBridge acquireUserServiceBridge(Context context) {
+        if (!isBinderAlive() || !hasPermission()) {
+            return null;
+        }
+        IShizukuShellBridge current = boundBridge;
+        if (current != null && current.asBinder().pingBinder()) {
+            return current;
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            return null;
+        }
+        synchronized (BRIDGE_LOCK) {
+            current = boundBridge;
+            if (current != null && current.asBinder().pingBinder()) {
+                return current;
+            }
+            try {
+                String pkg = context != null ? context.getPackageName() : "com.kaiserdev.geminitrigger";
+                int vCode = 29;
+                if (context != null) {
+                    try {
+                        PackageInfo pi = context.getPackageManager().getPackageInfo(pkg, 0);
+                        vCode = (int) pi.getLongVersionCode();
+                    } catch (Throwable ignored) {
+                    }
+                }
+                final CountDownLatch latch = new CountDownLatch(1);
+                pendingBindLatch = latch;
+                final Shizuku.UserServiceArgs args = new Shizuku.UserServiceArgs(
+                        new ComponentName(pkg, ShizukuUserService.class.getName())
+                )
+                        .daemon(false)
+                        .processNameSuffix("shizuku_shell")
+                        .debuggable(false)
+                        .version(vCode);
+                activeArgs = args;
+                MAIN_HANDLER.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            Shizuku.bindUserService(args, USER_SERVICE_CONN);
+                        } catch (Throwable t) {
+                            Log.w(TAG, "bindUserService error", t);
+                            latch.countDown();
+                        }
+                    }
+                });
+                latch.await(3200, TimeUnit.MILLISECONDS);
+            } catch (Throwable t) {
+                Log.w(TAG, "acquireUserServiceBridge interrupted", t);
+            }
+            return boundBridge;
+        }
+    }
+
+    public static void unbindUserServiceSafe() {
+        try {
+            Shizuku.UserServiceArgs args = activeArgs;
+            if (args != null && isBinderAlive()) {
+                Shizuku.unbindUserService(args, USER_SERVICE_CONN, true);
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            boundBridge = null;
+        }
+    }
+
     public static ExecResult exec(String command) {
+        return exec(null, command);
+    }
+
+    public static ExecResult exec(Context context, String command) {
         ExecResult res = new ExecResult();
         if (!isBinderAlive()) {
             res.exitCode = -1;
@@ -93,6 +258,27 @@ public class ShizukuHelper {
             res.stderr = "Нет разрешения Shizuku";
             return res;
         }
+
+        // Primary official channel: Shizuku.bindUserService() AIDL bridge
+        IShizukuShellBridge bridge = acquireUserServiceBridge(context);
+        if (bridge != null) {
+            try {
+                ExecResult r = bridge.execShell(command);
+                if (r != null) {
+                    return r;
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "UserService exec failed, resetting bridge: " + t.getMessage());
+                boundBridge = null;
+            }
+        }
+
+        // Secondary fallback if legacy Shizuku / pre-UserService server prevents bindUserService
+        return execViaRemoteProcessFallback(command);
+    }
+
+    private static ExecResult execViaRemoteProcessFallback(String command) {
+        ExecResult res = new ExecResult();
         try {
             IShizukuService service = IShizukuService.Stub.asInterface(Shizuku.getBinder());
             if (service == null) {
@@ -117,9 +303,10 @@ public class ShizukuHelper {
                          BufferedReader r = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
                         String line;
                         while ((line = r.readLine()) != null) {
-                            outSb.append(line).append("\n");
+                            outSb.append(line).append('\n');
                         }
-                    } catch (Throwable ignored) {}
+                    } catch (Throwable ignored) {
+                    }
                 }
             });
 
@@ -130,9 +317,10 @@ public class ShizukuHelper {
                          BufferedReader r = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
                         String line;
                         while ((line = r.readLine()) != null) {
-                            errSb.append(line).append("\n");
+                            errSb.append(line).append('\n');
                         }
-                    } catch (Throwable ignored) {}
+                    } catch (Throwable ignored) {
+                    }
                 }
             });
 
@@ -145,7 +333,6 @@ public class ShizukuHelper {
 
             res.stdout = outSb.toString().trim();
             res.stderr = errSb.toString().trim();
-            Log.d(TAG, "exec [" + command + "] -> " + res);
             return res;
         } catch (Throwable t) {
             Log.e(TAG, "exec error for [" + command + "]", t);
@@ -156,85 +343,110 @@ public class ShizukuHelper {
     }
 
     public static void runAutoConfigure(final Context context, final AutoConfigCallback callback) {
+        final Context appCtx = context.getApplicationContext();
         EXECUTOR.execute(new Runnable() {
             @Override
             public void run() {
                 if (!isBinderAlive() || !hasPermission()) {
-                    MAIN_HANDLER.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (callback != null) {
-                                callback.onComplete(false, "Сначала предоставьте разрешение Shizuku");
-                            }
-                        }
-                    });
+                    postComplete(callback, false, "Сначала запустите Shizuku и выдайте разрешение этому приложению.");
                     return;
                 }
 
                 try {
-                    postProgress(callback, "Выдача системных разрешений...");
-                    exec("pm grant com.kaiserdev.geminitrigger android.permission.WRITE_SECURE_SETTINGS");
-                    exec("pm grant com.kaiserdev.geminitrigger android.permission.POST_NOTIFICATIONS");
-                    exec("cmd appops set com.kaiserdev.geminitrigger WRITE_SETTINGS allow");
-                    exec("cmd appops set com.kaiserdev.geminitrigger SYSTEM_ALERT_WINDOW allow");
-                    exec("cmd appops set com.kaiserdev.geminitrigger ACCESS_RESTRICTED_SETTINGS allow");
-                    exec("cmd appops set com.kaiserdev.geminitrigger POST_NOTIFICATION allow");
+                    String pkg = appCtx.getPackageName();
+                    postProgress(callback, "Подключение UserService Shizuku...");
 
-                    postProgress(callback, "Отключение ограничений энергосбережения...");
-                    exec("dumpsys deviceidle whitelist +com.kaiserdev.geminitrigger");
-                    exec("dumpsys deviceidle whitelist +com.google.android.googlequicksearchbox");
-                    exec("dumpsys deviceidle whitelist +com.google.android.apps.bard");
+                    // Test privilege channel & grant WRITE_SECURE_SETTINGS
+                    postProgress(callback, "Выдача системного права WRITE_SECURE_SETTINGS...");
+                    ExecResult grantRes = exec(appCtx, "pm grant " + pkg + " android.permission.WRITE_SECURE_SETTINGS");
+                    if (!grantRes.isSuccess()) {
+                        String errLow = (grantRes.stderr != null ? grantRes.stderr : "").toLowerCase();
+                        String hint = "";
+                        if (errLow.contains("securityexception")
+                                || errLow.contains("user")
+                                || errLow.contains("permission")) {
+                            hint = "\n\nПодсказка для OriginOS / HyperOS: включите в Меню разработчика пункт «Отключение мониторинга разрешений» (Disable permission monitoring) или запустите Setup_Gemini_OriginOS.bat через ПК.";
+                        }
+                        String detail = !errLow.isEmpty() ? grantRes.stderr : ("Код выхода: " + grantRes.exitCode);
+                        postComplete(callback, false, "Система отклонила выдачу WRITE_SECURE_SETTINGS:\n" + detail + hint);
+                        return;
+                    }
+
+                    exec(appCtx, "pm grant " + pkg + " android.permission.POST_NOTIFICATIONS");
+                    exec(appCtx, "cmd appops set " + pkg + " WRITE_SETTINGS allow");
+                    exec(appCtx, "cmd appops set " + pkg + " SYSTEM_ALERT_WINDOW allow");
+                    exec(appCtx, "cmd appops set " + pkg + " ACCESS_RESTRICTED_SETTINGS allow");
+                    exec(appCtx, "cmd appops set " + pkg + " POST_NOTIFICATION allow");
+
+                    postProgress(callback, "Отключение ограничений энергосбережения (Doze)...");
+                    exec(appCtx, "dumpsys deviceidle whitelist +" + pkg);
+                    exec(appCtx, "dumpsys deviceidle whitelist +com.google.android.googlequicksearchbox");
+                    exec(appCtx, "dumpsys deviceidle whitelist +com.google.android.apps.bard");
 
                     postProgress(callback, "Назначение Google / Gemini ассистентом...");
                     String gsaVis = "com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService";
                     String gsaRec = "com.google.android.googlequicksearchbox/com.google.android.voicesearch.serviceapi.GoogleRecognitionService";
-                    exec("settings put secure assistant " + gsaVis);
-                    exec("settings put secure voice_interaction_service " + gsaVis);
-                    exec("settings put secure voice_recognition_service " + gsaRec);
-                    exec("settings put secure assist_structure_enabled 1");
-                    exec("settings put secure assist_screenshot_enabled 1");
+                    exec(appCtx, "settings put secure assistant " + gsaVis);
+                    exec(appCtx, "settings put secure voice_interaction_service " + gsaVis);
+                    exec(appCtx, "settings put secure voice_recognition_service " + gsaRec);
+                    exec(appCtx, "settings put secure assist_structure_enabled 1");
+                    exec(appCtx, "settings put secure assist_screenshot_enabled 1");
 
-                    postProgress(callback, "Включение службы Спец. возможностей...");
-                    ExecResult currA11y = exec("settings get secure enabled_accessibility_services");
+                    postProgress(callback, "Автоактивация службы Спец. возможностей...");
+                    String fullComponent = pkg + "/" + GeminiPowerService.class.getName();
+                    ExecResult currA11y = exec(appCtx, "settings get secure enabled_accessibility_services");
                     String a11yVal = currA11y.stdout != null ? currA11y.stdout.trim() : "";
-                    String targetService = "com.kaiserdev.geminitrigger/com.kaiserdev.geminitrigger.GeminiPowerService";
-                    if (!a11yVal.contains(targetService)) {
+                    if (!a11yVal.contains(fullComponent) && !a11yVal.contains(pkg + "/.GeminiPowerService")) {
                         String newVal;
                         if (a11yVal.isEmpty() || "null".equals(a11yVal)) {
-                            newVal = targetService;
+                            newVal = fullComponent;
                         } else {
-                            newVal = a11yVal + ":" + targetService;
+                            newVal = a11yVal + ":" + fullComponent;
                         }
-                        exec("settings put secure enabled_accessibility_services " + newVal);
+                        exec(appCtx, "settings put secure enabled_accessibility_services \"" + newVal + "\"");
                     }
-                    exec("settings put secure accessibility_enabled 1");
+                    exec(appCtx, "settings put secure accessibility_enabled 1");
 
-                    postProgress(callback, "Настройка удержания питания OriginOS...");
-                    exec("settings put secure long_press_power_key 1");
-                    exec("settings put system vivo_jovi_power_wakeup_switch 1");
-                    exec("settings put secure vivo_jovi_power_wakeup_switch 1");
-                    exec("settings put secure copilot_voicewakeup_feedback 0");
-                    exec("settings put secure setting_voice_mode 2");
-                    exec("settings put global power_button_long_press 5");
+                    postProgress(callback, "Привязка кнопки питания OriginOS...");
+                    exec(appCtx, "settings put secure long_press_power_key 1");
+                    exec(appCtx, "settings put system vivo_jovi_power_wakeup_switch 1");
+                    exec(appCtx, "settings put secure vivo_jovi_power_wakeup_switch 1");
+                    exec(appCtx, "settings put secure copilot_voicewakeup_feedback 0");
+                    exec(appCtx, "settings put secure setting_voice_mode 2");
+                    exec(appCtx, "settings put global power_button_long_press 5");
+
+                    // Wait briefly for Android AccessibilityManagerService to start GeminiPowerService
+                    Thread.sleep(450L);
+
+                    // Strictly verify real system state after applying commands
+                    boolean hasSecure = appCtx.checkCallingOrSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
+                            == PackageManager.PERMISSION_GRANTED;
+                    boolean a11yEnabled = isAccessibilityServiceListed(appCtx) || GeminiPowerService.instance != null;
 
                     MAIN_HANDLER.post(new Runnable() {
                         @Override
                         public void run() {
-                            TriggerActivity.ensureSystemSettingsIfPermitted(context);
-                            if (callback != null) {
-                                callback.onComplete(true, "Все системные настройки, спец. возможности и кнопка питания успешно сконфигурированы!");
+                            TriggerActivity.ensureSystemSettingsIfPermitted(appCtx);
+                            if (hasSecure && a11yEnabled) {
+                                GeminiPowerService.setPrefEnabled(appCtx, PREF_SHIZUKU_AUTOCONFIG_DONE, true);
+                                if (callback != null) {
+                                    callback.onComplete(true,
+                                            "Готово! Права WRITE_SECURE_SETTINGS выданы, служба перехвата активирована, Doze и кнопка питания OriginOS настроены.");
+                                }
+                            } else {
+                                String missing = !hasSecure
+                                        ? "WRITE_SECURE_SETTINGS не зафиксирован системой"
+                                        : "Не удалось включить AccessibilityService в Settings.Secure";
+                                if (callback != null) {
+                                    callback.onComplete(false,
+                                            "Частичный сбой проверки прав: " + missing
+                                                    + ".\nЕсли на OriginOS включён мониторинг разрешений — отключите его в Настройках разработчика.");
+                                }
                             }
                         }
                     });
                 } catch (final Throwable t) {
-                    MAIN_HANDLER.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (callback != null) {
-                                callback.onComplete(false, "Ошибка авто-настройки: " + t.getMessage());
-                            }
-                        }
-                    });
+                    postComplete(callback, false, "Ошибка авто-настройки: " + t.getMessage());
                 }
             }
         });
@@ -246,6 +458,17 @@ public class ShizukuHelper {
             public void run() {
                 if (callback != null) {
                     callback.onProgress(message);
+                }
+            }
+        });
+    }
+
+    private static void postComplete(final AutoConfigCallback callback, final boolean ok, final String message) {
+        MAIN_HANDLER.post(new Runnable() {
+            @Override
+            public void run() {
+                if (callback != null) {
+                    callback.onComplete(ok, message);
                 }
             }
         });
