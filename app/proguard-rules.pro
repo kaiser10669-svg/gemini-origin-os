@@ -39,6 +39,8 @@
 -keep class com.kaiserdev.geminitrigger.OriginOsTweaksEngine$* { *; }
 -keep class com.kaiserdev.geminitrigger.OriginOsLabDialogs { *; }
 -keep class com.kaiserdev.geminitrigger.OriginOsLabDialogs$* { *; }
+-keep class com.kaiserdev.geminitrigger.ChargingMonitorEngine { *; }
+-keep class com.kaiserdev.geminitrigger.ChargingMonitorEngine$* { *; }
 -keep class com.kaiserdev.geminitrigger.AgpsManager { *; }
 -keep class com.kaiserdev.geminitrigger.AgpsManager$* { *; }
 -keep class com.kaiserdev.geminitrigger.AiCloudDiagnosticsEngine { *; }

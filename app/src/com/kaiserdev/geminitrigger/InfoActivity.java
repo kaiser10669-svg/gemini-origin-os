@@ -1524,8 +1524,8 @@ public class InfoActivity extends Activity {
         ));
         hwSheet.addView(createSheetNavRow(
                 EliteUiComponents.ICON_BATTERY_BOLT,
-                "Живой ваттметр батареи и циклы",
-                "Ток мА, мощность зарядки Вт, температура °C, циклы и ОЗУ в реальном времени",
+                "Живой монитор зарядки (USB-C и АКБ)",
+                "Вход USB-C (Shizuku/sysfs), клеммы АКБ, калибровка под тестер, циклы и ОЗУ",
                 true,
                 new View.OnClickListener() {
                     @Override

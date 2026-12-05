@@ -1,6 +1,7 @@
 package com.kaiserdev.geminitrigger;
 
 import android.app.Activity;
+import android.app.Application;
 import android.app.Dialog;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -14,6 +15,7 @@ import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
@@ -191,35 +193,325 @@ public final class OriginOsLabDialogs {
         return box;
     }
 
-    // ==================== 1. LIVE BATTERY & HARDWARE MONITOR ====================
+    // ==================== 1. LIVE CHARGING & HARDWARE MONITOR (USB-C + BATTERY + CALIBRATION) ====================
+
+    private static EditText createNumericInput(Activity a, String initialText) {
+        EditText et = new EditText(a);
+        et.setText(initialText);
+        et.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        et.setTextSize(13.5f);
+        et.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        et.setFontFeatureSettings("tnum");
+        et.setTextColor(EliteUiComponents.COL_INK);
+        et.setHintTextColor(EliteUiComponents.COL_TERTIARY);
+        et.setGravity(Gravity.CENTER);
+        et.setSingleLine(true);
+        et.setPadding(dp(a, 10), dp(a, 8), dp(a, 10), dp(a, 8));
+        et.setBackground(new EliteUiComponents.MachinedGlassDrawable(
+                density(a), 10f, 0xE00A0D16, 0xEC06080E,
+                0x44F3D48E, 0x20FFFFFF, 0x0AFFFFFF
+        ));
+        return et;
+    }
+
+    private static float parseCalFloat(EditText et, float fallback, float min, float max) {
+        try {
+            String raw = et.getText() != null ? et.getText().toString().trim().replace(',', '.') : "";
+            if (raw.isEmpty()) return fallback;
+            float v = Float.parseFloat(raw);
+            if (Float.isNaN(v) || Float.isInfinite(v)) return fallback;
+            return Math.max(min, Math.min(max, v));
+        } catch (Throwable ignored) {
+            return fallback;
+        }
+    }
 
     public static void showBatteryHardwareDialog(final Activity a) {
         final Dialog dialog = createBaseDialog(a);
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
+
         LinearLayout card = createModalCard(
                 a,
-                "Живой монитор батареи и железа",
-                "Обновляется каждые 1,5 сек · ваттметр зарядки, термодатчик, циклы и память"
+                "Живой монитор зарядки и железа",
+                "Приоритет входа USB-C (Shizuku/sysfs) · клеммы АКБ · автопауза при сворачивании"
         );
 
-        // Hero Wattmeter Strip
-        LinearLayout heroStrip = createWellBox(a);
-        heroStrip.setPadding(dp(a, 14), dp(a, 12), dp(a, 14), dp(a, 12));
-        final TextView tvBigPower = new TextView(a);
-        tvBigPower.setTextSize(22f);
-        tvBigPower.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        tvBigPower.setFontFeatureSettings("tnum");
-        tvBigPower.setTextColor(EliteUiComponents.COL_GOLD);
-        tvBigPower.setGravity(Gravity.CENTER);
-        heroStrip.addView(tvBigPower);
+        // --- CARD 1: USB-C INPUT OR WALL CALIBRATION ESTIMATE (hidden when no USB sysfs and calibration OFF) ---
+        final LinearLayout usbCard = new LinearLayout(a);
+        usbCard.setOrientation(LinearLayout.VERTICAL);
+        usbCard.setPadding(dp(a, 14), dp(a, 12), dp(a, 14), dp(a, 12));
+        usbCard.setBackground(new EliteUiComponents.MachinedGlassDrawable(
+                density(a), 14f, 0xD8111622, 0xE6080B12,
+                0x64F3D48E, 0x22FFFFFF, 0x0CFFFFFF
+        ));
+        usbCard.setVisibility(View.GONE);
 
-        final TextView tvBigSub = new TextView(a);
-        tvBigSub.setTextSize(11.5f);
-        tvBigSub.setTextColor(EliteUiComponents.COL_SECONDARY);
-        tvBigSub.setGravity(Gravity.CENTER);
-        tvBigSub.setPadding(0, dp(a, 3), 0, 0);
-        heroStrip.addView(tvBigSub);
-        card.addView(heroStrip);
+        LinearLayout usbHead = new LinearLayout(a);
+        usbHead.setOrientation(LinearLayout.HORIZONTAL);
+        usbHead.setGravity(Gravity.CENTER_VERTICAL);
 
+        final TextView tvUsbSourceTitle = new TextView(a);
+        tvUsbSourceTitle.setText("ОТ ЗАРЯДКИ (USB)");
+        tvUsbSourceTitle.setTextSize(10.5f);
+        tvUsbSourceTitle.setLetterSpacing(0.08f);
+        tvUsbSourceTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvUsbSourceTitle.setTextColor(EliteUiComponents.COL_GOLD);
+        tvUsbSourceTitle.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        usbHead.addView(tvUsbSourceTitle);
+
+        final TextView tvUsbBadge = new TextView(a);
+        tvUsbBadge.setTextSize(10.5f);
+        tvUsbBadge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvUsbBadge.setTextColor(EliteUiComponents.COL_SECONDARY);
+        usbHead.addView(tvUsbBadge);
+        usbCard.addView(usbHead);
+
+        final TextView tvUsbPower = new TextView(a);
+        tvUsbPower.setText("0.0 Вт");
+        tvUsbPower.setTextSize(25f);
+        tvUsbPower.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvUsbPower.setFontFeatureSettings("tnum");
+        tvUsbPower.setTextColor(EliteUiComponents.COL_LED_GREEN);
+        tvUsbPower.setGravity(Gravity.CENTER);
+        tvUsbPower.setPadding(0, dp(a, 5), 0, 0);
+        usbCard.addView(tvUsbPower);
+
+        final TextView tvUsbMetrics = new TextView(a);
+        tvUsbMetrics.setText("0.00 В  ·  0.00 А");
+        tvUsbMetrics.setTextSize(13f);
+        tvUsbMetrics.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvUsbMetrics.setFontFeatureSettings("tnum");
+        tvUsbMetrics.setTextColor(EliteUiComponents.COL_PLATINUM);
+        tvUsbMetrics.setGravity(Gravity.CENTER);
+        tvUsbMetrics.setPadding(0, dp(a, 2), 0, 0);
+        usbCard.addView(tvUsbMetrics);
+
+        final TextView tvUsbExtra = new TextView(a);
+        tvUsbExtra.setTextSize(10.8f);
+        tvUsbExtra.setTextColor(EliteUiComponents.COL_TERTIARY);
+        tvUsbExtra.setGravity(Gravity.CENTER);
+        tvUsbExtra.setPadding(0, dp(a, 4), 0, 0);
+        tvUsbExtra.setVisibility(View.GONE);
+        usbCard.addView(tvUsbExtra);
+
+        LinearLayout.LayoutParams usbLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        usbLp.setMargins(0, 0, 0, dp(a, 10));
+        usbCard.setLayoutParams(usbLp);
+        card.addView(usbCard);
+
+        // --- CARD 2: BATTERY TERMINAL (ALWAYS VISIBLE, CLEARLY LABELED) ---
+        LinearLayout batCard = createWellBox(a);
+        batCard.setPadding(dp(a, 14), dp(a, 12), dp(a, 14), dp(a, 12));
+
+        LinearLayout batHead = new LinearLayout(a);
+        batHead.setOrientation(LinearLayout.HORIZONTAL);
+        batHead.setGravity(Gravity.CENTER_VERTICAL);
+
+        final TextView tvBatSourceTitle = new TextView(a);
+        tvBatSourceTitle.setText("НА БАТАРЕЕ (СИСТЕМНЫЙ API)");
+        tvBatSourceTitle.setTextSize(10.5f);
+        tvBatSourceTitle.setLetterSpacing(0.08f);
+        tvBatSourceTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvBatSourceTitle.setTextColor(EliteUiComponents.COL_SECONDARY);
+        tvBatSourceTitle.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        batHead.addView(tvBatSourceTitle);
+
+        final TextView tvBatBadge = new TextView(a);
+        tvBatBadge.setText("Загрузка...");
+        tvBatBadge.setTextSize(10.5f);
+        tvBatBadge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvBatBadge.setTextColor(EliteUiComponents.COL_GOLD);
+        batHead.addView(tvBatBadge);
+        batCard.addView(batHead);
+
+        final TextView tvBatPower = new TextView(a);
+        tvBatPower.setText("— Вт");
+        tvBatPower.setTextSize(22f);
+        tvBatPower.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvBatPower.setFontFeatureSettings("tnum");
+        tvBatPower.setTextColor(EliteUiComponents.COL_GOLD);
+        tvBatPower.setGravity(Gravity.CENTER);
+        tvBatPower.setPadding(0, dp(a, 5), 0, 0);
+        batCard.addView(tvBatPower);
+
+        final TextView tvBatMetrics = new TextView(a);
+        tvBatMetrics.setText("Опрос контроллера питания...");
+        tvBatMetrics.setTextSize(12.2f);
+        tvBatMetrics.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvBatMetrics.setFontFeatureSettings("tnum");
+        tvBatMetrics.setTextColor(EliteUiComponents.COL_PLATINUM);
+        tvBatMetrics.setGravity(Gravity.CENTER);
+        tvBatMetrics.setPadding(0, dp(a, 2), 0, 0);
+        batCard.addView(tvBatMetrics);
+
+        final TextView tvAdapterRow = new TextView(a);
+        tvAdapterRow.setTextSize(10.8f);
+        tvAdapterRow.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvAdapterRow.setTextColor(EliteUiComponents.COL_GOLD);
+        tvAdapterRow.setGravity(Gravity.CENTER);
+        tvAdapterRow.setPadding(0, dp(a, 4), 0, 0);
+        tvAdapterRow.setVisibility(View.GONE);
+        batCard.addView(tvAdapterRow);
+
+        final TextView tvDiagNote = new TextView(a);
+        tvDiagNote.setTextSize(10.5f);
+        tvDiagNote.setTextColor(EliteUiComponents.COL_TERTIARY);
+        tvDiagNote.setGravity(Gravity.CENTER);
+        tvDiagNote.setPadding(0, dp(a, 4), 0, 0);
+        batCard.addView(tvDiagNote);
+
+        card.addView(batCard);
+
+        // --- CARD 3: OPTIONAL CALIBRATION (for mode without USB-C sysfs telemetry, OFF by default) ---
+        final ChargingMonitorEngine.CalibrationConfig calState = ChargingMonitorEngine.loadCalibration(a);
+
+        final LinearLayout calCard = createWellBox(a);
+        calCard.setPadding(dp(a, 12), dp(a, 10), dp(a, 12), dp(a, 10));
+        LinearLayout.LayoutParams calLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        calLp.setMargins(0, dp(a, 10), 0, 0);
+        calCard.setLayoutParams(calLp);
+
+        final TextView tvUsbLiveHint = new TextView(a);
+        tvUsbLiveHint.setText("Аппаратный датчик USB-C активен — ручная калибровка не требуется");
+        tvUsbLiveHint.setTextSize(11f);
+        tvUsbLiveHint.setTextColor(EliteUiComponents.COL_LED_GREEN);
+        tvUsbLiveHint.setGravity(Gravity.CENTER);
+        tvUsbLiveHint.setVisibility(View.GONE);
+        calCard.addView(tvUsbLiveHint);
+
+        final LinearLayout calToggleContainer = new LinearLayout(a);
+        calToggleContainer.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout calHeader = new LinearLayout(a);
+        calHeader.setOrientation(LinearLayout.HORIZONTAL);
+        calHeader.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout calTitleCol = new LinearLayout(a);
+        calTitleCol.setOrientation(LinearLayout.VERTICAL);
+        calTitleCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView tvCalTitle = new TextView(a);
+        tvCalTitle.setText("Оценка от розетки / Калибровка под тестер");
+        tvCalTitle.setTextSize(12.2f);
+        tvCalTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvCalTitle.setTextColor(EliteUiComponents.COL_INK);
+        calTitleCol.addView(tvCalTitle);
+
+        TextView tvCalSub = new TextView(a);
+        tvCalSub.setText("Для режима без USB-датчика (только при активной зарядке)");
+        tvCalSub.setTextSize(10.5f);
+        tvCalSub.setTextColor(EliteUiComponents.COL_TERTIARY);
+        calTitleCol.addView(tvCalSub);
+        calHeader.addView(calTitleCol);
+
+        final EliteUiComponents.PrecisionSwitchView swCal =
+                new EliteUiComponents.PrecisionSwitchView(a, calState.enabled);
+        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(dp(a, 46), dp(a, 26));
+        swLp.setMargins(dp(a, 8), 0, 0, 0);
+        swCal.setLayoutParams(swLp);
+        calHeader.addView(swCal);
+        calToggleContainer.addView(calHeader);
+
+        final LinearLayout calControlsBox = new LinearLayout(a);
+        calControlsBox.setOrientation(LinearLayout.VERTICAL);
+        calControlsBox.setPadding(0, dp(a, 10), 0, 0);
+        calControlsBox.setVisibility(calState.enabled ? View.VISIBLE : View.GONE);
+
+        final EliteUiComponents.SegmentedChoiceView segMode = new EliteUiComponents.SegmentedChoiceView(
+                a,
+                new String[]{"Авто-КПД (+15–20%)", "Ручные коэфф."},
+                calState.manualMode ? 1 : 0
+        );
+        segMode.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(a, 34)
+        ));
+        calControlsBox.addView(segMode);
+
+        final TextView tvAutoHint = new TextView(a);
+        tvAutoHint.setText("Учитывает потери преобразователя и потребление включённого экрана (~15–20% к мощности) только при активной зарядке.");
+        tvAutoHint.setTextSize(10.8f);
+        tvAutoHint.setLineSpacing(dp(a, 2), 1f);
+        tvAutoHint.setTextColor(EliteUiComponents.COL_SECONDARY);
+        tvAutoHint.setPadding(dp(a, 2), dp(a, 8), dp(a, 2), dp(a, 4));
+        tvAutoHint.setVisibility(calState.manualMode ? View.GONE : View.VISIBLE);
+        calControlsBox.addView(tvAutoHint);
+
+        final LinearLayout manualBox = new LinearLayout(a);
+        manualBox.setOrientation(LinearLayout.VERTICAL);
+        manualBox.setPadding(0, dp(a, 8), 0, 0);
+        manualBox.setVisibility(calState.manualMode ? View.VISIBLE : View.GONE);
+
+        LinearLayout inputsRow = new LinearLayout(a);
+        inputsRow.setOrientation(LinearLayout.HORIZONTAL);
+
+        LinearLayout colPow = new LinearLayout(a);
+        colPow.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams colPowLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        colPowLp.setMargins(0, 0, dp(a, 6), 0);
+        colPow.setLayoutParams(colPowLp);
+        TextView lblPow = new TextView(a);
+        lblPow.setText("Множ. мощности");
+        lblPow.setTextSize(10.5f);
+        lblPow.setTextColor(EliteUiComponents.COL_SECONDARY);
+        lblPow.setPadding(dp(a, 2), 0, 0, dp(a, 4));
+        colPow.addView(lblPow);
+        final EditText etPowerMult = createNumericInput(a, String.format(Locale.US, "%.2f", calState.powerMultiplier));
+        colPow.addView(etPowerMult);
+        inputsRow.addView(colPow);
+
+        LinearLayout colCur = new LinearLayout(a);
+        colCur.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams colCurLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        colCurLp.setMargins(dp(a, 6), 0, 0, 0);
+        colCur.setLayoutParams(colCurLp);
+        TextView lblCur = new TextView(a);
+        lblCur.setText("Делитель тока");
+        lblCur.setTextSize(10.5f);
+        lblCur.setTextColor(EliteUiComponents.COL_SECONDARY);
+        lblCur.setPadding(dp(a, 2), 0, 0, dp(a, 4));
+        colCur.addView(lblCur);
+        final EditText etCurrDiv = createNumericInput(a, String.format(Locale.US, "%.2f", calState.currentDivisor));
+        colCur.addView(etCurrDiv);
+        inputsRow.addView(colCur);
+        manualBox.addView(inputsRow);
+
+        TextView tvManualHint = new TextView(a);
+        tvManualHint.setText("По умолчанию: мощность ×1.20, ток /1.00. Для 10V charge-pump можно задать делитель под свой USB-тестер.");
+        tvManualHint.setTextSize(10.2f);
+        tvManualHint.setTextColor(EliteUiComponents.COL_TERTIARY);
+        tvManualHint.setPadding(dp(a, 2), dp(a, 6), dp(a, 2), 0);
+        manualBox.addView(tvManualHint);
+        calControlsBox.addView(manualBox);
+
+        LinearLayout calActions = new LinearLayout(a);
+        calActions.setOrientation(LinearLayout.HORIZONTAL);
+        calActions.setGravity(Gravity.END);
+        calActions.setPadding(0, dp(a, 10), 0, 0);
+
+        final TextView btnCalReset = createPillBtn(a, "Сброс", false);
+        LinearLayout.LayoutParams resetLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        resetLp.setMargins(0, 0, dp(a, 8), 0);
+        btnCalReset.setLayoutParams(resetLp);
+        calActions.addView(btnCalReset);
+
+        final TextView btnCalApply = createPillBtn(a, "Применить", true);
+        btnCalApply.setVisibility(calState.manualMode ? View.VISIBLE : View.GONE);
+        calActions.addView(btnCalApply);
+        calControlsBox.addView(calActions);
+
+        calToggleContainer.addView(calControlsBox);
+        calCard.addView(calToggleContainer);
+        card.addView(calCard);
+
+        // --- CARD 4: HARDWARE TELEMETRY TABLE ---
         LinearLayout box = createWellBox(a);
         LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -228,9 +520,8 @@ public final class OriginOsLabDialogs {
         box.setLayoutParams(bLp);
 
         final TextView tvTemp = new TextView(a);
-        final TextView tvVolt = new TextView(a);
         final TextView tvCycles = new TextView(a);
-        final TextView tvHealth = new TextView(a);
+        final TextView tvCapacity = new TextView(a);
         final TextView tvRam = new TextView(a);
         final TextView tvStorage = new TextView(a);
         final TextView tvDisp = new TextView(a);
@@ -238,11 +529,9 @@ public final class OriginOsLabDialogs {
 
         box.addView(createMetricRow(a, "Температура АКБ", tvTemp));
         box.addView(createThinDivider(a));
-        box.addView(createMetricRow(a, "Напряжение / Заряд", tvVolt));
-        box.addView(createThinDivider(a));
         box.addView(createMetricRow(a, "Циклы / Здоровье", tvCycles));
         box.addView(createThinDivider(a));
-        box.addView(createMetricRow(a, "Счётчик ёмкости", tvHealth));
+        box.addView(createMetricRow(a, "Счётчик ёмкости", tvCapacity));
         box.addView(createThinDivider(a));
         box.addView(createMetricRow(a, "ОЗУ (свободно / всего)", tvRam));
         box.addView(createThinDivider(a));
@@ -253,9 +542,19 @@ public final class OriginOsLabDialogs {
         box.addView(createMetricRow(a, "Устройство / ПО", tvOs));
         card.addView(box);
 
+        // --- BOTTOM BAR ---
         LinearLayout btnBar = new LinearLayout(a);
-        btnBar.setGravity(Gravity.END);
+        btnBar.setOrientation(LinearLayout.HORIZONTAL);
+        btnBar.setGravity(Gravity.CENTER_VERTICAL);
         btnBar.setPadding(0, dp(a, 14), 0, 0);
+
+        final TextView btnRefresh = createPillBtn(a, "Обновить", false);
+        btnBar.addView(btnRefresh);
+
+        View spacer = new View(a);
+        spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+        btnBar.addView(spacer);
+
         TextView btnClose = createPillBtn(a, "Закрыть", true);
         btnClose.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -266,44 +565,233 @@ public final class OriginOsLabDialogs {
         btnBar.addView(btnClose);
         card.addView(btnBar);
 
-        final Handler h = new Handler(Looper.getMainLooper());
-        final Runnable updater = new Runnable() {
+        // --- LIVE DUAL-SOURCE SESSION (SINGLE PERSISTENT SHIZUKU SHELL + AUTO-PAUSE) ---
+        final ChargingMonitorEngine.LiveSession session = new ChargingMonitorEngine.LiveSession(
+                a,
+                new ChargingMonitorEngine.SnapshotListener() {
+                    @Override
+                    public void onSnapshot(ChargingMonitorEngine.ChargingSnapshot s) {
+                        if (!dialog.isShowing() || a.isFinishing() || a.isDestroyed()) return;
+
+                        // 1. USB-C Input Card vs Calibration Estimate Card vs Hidden
+                        if (s.usbTelemetryAvailable) {
+                            usbCard.setVisibility(View.VISIBLE);
+                            tvUsbSourceTitle.setText("ОТ ЗАРЯДКИ (USB)");
+                            tvUsbSourceTitle.setTextColor(EliteUiComponents.COL_GOLD);
+                            if (s.cablePlugged && s.usbOnline) {
+                                String badge = (s.usbType != null && !s.usbType.isEmpty())
+                                        ? (s.usbSourceNode + " · " + s.usbType)
+                                        : s.usbSourceNode;
+                                tvUsbBadge.setText(badge);
+                                tvUsbBadge.setTextColor(EliteUiComponents.COL_LED_GREEN);
+                                tvUsbPower.setText(String.format(Locale.US, "%.1f Вт", s.usbPowerW));
+                                tvUsbPower.setTextColor(EliteUiComponents.COL_LED_GREEN);
+                                tvUsbMetrics.setText(String.format(Locale.US, "%.2f В  ·  %.2f А", s.usbVoltageV, s.usbCurrentA));
+                                if (s.hasLossStats) {
+                                    tvUsbExtra.setText(String.format(Locale.US,
+                                            "Потери и экран: %.1f Вт  ·  КПД тракта: %d%%",
+                                            s.lossAndScreenW, s.efficiencyPercent));
+                                    tvUsbExtra.setVisibility(View.VISIBLE);
+                                } else {
+                                    tvUsbExtra.setVisibility(View.GONE);
+                                }
+                            } else {
+                                // Cable physically unplugged -> zeroed immediately, zero stuck digits
+                                tvUsbBadge.setText("Кабель отключён");
+                                tvUsbBadge.setTextColor(EliteUiComponents.COL_TERTIARY);
+                                tvUsbPower.setText("0.0 Вт");
+                                tvUsbPower.setTextColor(EliteUiComponents.COL_TERTIARY);
+                                tvUsbMetrics.setText("0.00 В  ·  0.00 А  ·  Отключён");
+                                tvUsbExtra.setVisibility(View.GONE);
+                            }
+                            tvUsbLiveHint.setVisibility(s.cablePlugged && s.usbOnline ? View.VISIBLE : View.GONE);
+                            calToggleContainer.setVisibility(s.cablePlugged && s.usbOnline ? View.GONE : View.VISIBLE);
+                        } else if (s.estimateActive) {
+                            usbCard.setVisibility(View.VISIBLE);
+                            tvUsbSourceTitle.setText("ОЦЕНКА ОТ РОЗЕТКИ (КАЛИБРОВКА)");
+                            tvUsbSourceTitle.setTextColor(EliteUiComponents.COL_LED_AMBER);
+                            tvUsbBadge.setText(s.estimateLabel);
+                            tvUsbBadge.setTextColor(EliteUiComponents.COL_GOLD);
+                            tvUsbPower.setText(String.format(Locale.US, "~%.1f Вт", s.estPowerW));
+                            tvUsbPower.setTextColor(EliteUiComponents.COL_LED_AMBER);
+                            tvUsbMetrics.setText(String.format(Locale.US, "~%.2f В  ·  ~%.2f А", s.estVoltageV, s.estCurrentA));
+                            tvUsbExtra.setText("Расчётная оценка под USB-тестер (не аппаратный датчик входа)");
+                            tvUsbExtra.setVisibility(View.VISIBLE);
+                            tvUsbLiveHint.setVisibility(View.GONE);
+                            calToggleContainer.setVisibility(View.VISIBLE);
+                        } else {
+                            usbCard.setVisibility(View.GONE);
+                            tvUsbLiveHint.setVisibility(View.GONE);
+                            calToggleContainer.setVisibility(View.VISIBLE);
+                        }
+
+                        // 2. Battery Terminal Card — strictly labeled by source
+                        if (s.usbTelemetryAvailable || s.estimateActive) {
+                            tvBatSourceTitle.setText("В БАТАРЕЮ");
+                            tvBatSourceTitle.setTextColor(EliteUiComponents.COL_SECONDARY);
+                        } else {
+                            tvBatSourceTitle.setText("НА БАТАРЕЕ (СИСТЕМНЫЙ API)");
+                            tvBatSourceTitle.setTextColor(EliteUiComponents.COL_GOLD);
+                        }
+                        tvBatBadge.setText(s.batteryLevel + "%  ·  " + s.pluggedLabel);
+
+                        String sign = s.charging ? "+" : "-";
+                        tvBatPower.setText(String.format(Locale.US, "%s%.1f Вт", sign, s.batteryPowerW));
+                        tvBatPower.setTextColor(s.charging ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_GOLD);
+                        tvBatMetrics.setText(String.format(Locale.US,
+                                "%.2f В  ·  %.2f А  (%d мА)",
+                                s.batteryVoltageV, s.batteryCurrentA, Math.round(s.batteryCurrentA * 1000f)));
+
+                        if (s.cablePlugged && (s.adapterRatedPowerW > 0 || s.adapterMaxVoltageV >= 4.5f)) {
+                            StringBuilder ab = new StringBuilder("Адаптер (dumpsys): ");
+                            if (s.adapterRatedPowerW > 0) {
+                                ab.append("до ").append(s.adapterRatedPowerW).append(" Вт");
+                            }
+                            if (s.vivoFlashEngine) {
+                                if (s.adapterRatedPowerW > 0) ab.append(" · ");
+                                ab.append("FlashCharge");
+                            }
+                            if (s.adapterMaxVoltageV >= 4.5f && s.adapterMaxCurrentA >= 0.1f) {
+                                if (s.adapterRatedPowerW > 0 || s.vivoFlashEngine) ab.append(" · ");
+                                ab.append(String.format(Locale.US, "макс %.1f В / %.1f А", s.adapterMaxVoltageV, s.adapterMaxCurrentA));
+                            }
+                            tvAdapterRow.setText(ab.toString());
+                            tvAdapterRow.setVisibility(View.VISIBLE);
+                        } else {
+                            tvAdapterRow.setVisibility(View.GONE);
+                        }
+                        tvDiagNote.setText(s.diagnosticNote != null ? s.diagnosticNote : "");
+
+                        // 3. Hardware Table
+                        tvTemp.setText(String.format(Locale.US, "%.1f °C", s.batteryTempC));
+                        if (s.batteryTempC >= 41.5f) tvTemp.setTextColor(EliteUiComponents.COL_LED_RED);
+                        else if (s.batteryTempC >= 37.0f) tvTemp.setTextColor(EliteUiComponents.COL_LED_AMBER);
+                        else tvTemp.setTextColor(EliteUiComponents.COL_LED_GREEN);
+
+                        String cycStr = s.cycleCount >= 0 ? (s.cycleCount + " циклов") : "н/д";
+                        tvCycles.setText(cycStr + "  ·  " + s.healthLabel);
+                        tvCapacity.setText(s.chargeCounterMah > 0 ? (s.chargeCounterMah + " мАч") : "Скрыто ядром");
+                        tvRam.setText(String.format(Locale.US, "%.1f / %.1f ГБ", s.ramFreeGb, s.ramTotalGb));
+                        tvStorage.setText(String.format(Locale.US, "%.1f / %.0f ГБ", s.storageFreeGb, s.storageTotalGb));
+                        tvDisp.setText(s.refreshRateHz + " Гц  ·  " + s.densityDpi + " dpi (" + s.smallestWidthDp + "dp)");
+                        tvOs.setText(s.deviceModel + " · " + s.socName);
+                    }
+                }
+        );
+
+        // --- CALIBRATION CONTROLS WIRING ---
+        swCal.setOnToggleListener(new EliteUiComponents.PrecisionSwitchView.OnToggleListener() {
             @Override
-            public void run() {
-                if (!dialog.isShowing() || a.isFinishing() || a.isDestroyed()) return;
-                OriginOsTweaksEngine.HardwareSnapshot s = OriginOsTweaksEngine.readHardwareSnapshot(a);
-                String sign = s.charging ? "+" : "-";
-                tvBigPower.setText(String.format(Locale.US, "%s%.1f Вт  ·  %.0f мА", sign, s.batteryPowerW, s.batteryCurrentMa));
-                tvBigPower.setTextColor(s.charging ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_GOLD);
-                tvBigSub.setText(s.batteryLevel + "%  ·  " + s.pluggedLabel);
+            public void onToggle(boolean checked) {
+                calState.enabled = checked;
+                calControlsBox.setVisibility(checked ? View.VISIBLE : View.GONE);
+                ChargingMonitorEngine.saveCalibration(a, calState);
+                session.forceRefreshNow();
+            }
+        });
 
-                tvTemp.setText(String.format(Locale.US, "%.1f °C", s.batteryTempC));
-                if (s.batteryTempC >= 41.5f) tvTemp.setTextColor(EliteUiComponents.COL_LED_RED);
-                else if (s.batteryTempC >= 37.0f) tvTemp.setTextColor(EliteUiComponents.COL_LED_AMBER);
-                else tvTemp.setTextColor(EliteUiComponents.COL_LED_GREEN);
+        segMode.setOnChoiceSelectedListener(new EliteUiComponents.SegmentedChoiceView.OnChoiceSelectedListener() {
+            @Override
+            public void onChoiceSelected(int index) {
+                calState.manualMode = (index == 1);
+                tvAutoHint.setVisibility(calState.manualMode ? View.GONE : View.VISIBLE);
+                manualBox.setVisibility(calState.manualMode ? View.VISIBLE : View.GONE);
+                btnCalApply.setVisibility(calState.manualMode ? View.VISIBLE : View.GONE);
+                ChargingMonitorEngine.saveCalibration(a, calState);
+                session.forceRefreshNow();
+            }
+        });
 
-                tvVolt.setText(s.batteryVoltageMv + " мВ  ·  " + s.batteryLevel + "%");
-                String cycStr = s.cycleCount >= 0 ? (s.cycleCount + " циклов") : "н/д";
-                tvCycles.setText(cycStr + "  ·  " + s.healthLabel);
-                tvHealth.setText(s.chargeCounterMah > 0 ? (s.chargeCounterMah + " мАч") : "Скрыто ядром");
-                tvRam.setText(String.format(Locale.US, "%.1f / %.1f ГБ", s.ramFreeGb, s.ramTotalGb));
-                tvStorage.setText(String.format(Locale.US, "%.1f / %.0f ГБ", s.storageFreeGb, s.storageTotalGb));
-                tvDisp.setText(s.refreshRateHz + " Гц  ·  " + s.densityDpi + " dpi (" + s.smallestWidthDp + "dp)");
-                tvOs.setText(s.deviceModel + " · " + s.socName);
+        btnCalApply.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                calState.powerMultiplier = parseCalFloat(etPowerMult, ChargingMonitorEngine.DEFAULT_POWER_MULT, 0.50f, 3.00f);
+                calState.currentDivisor = parseCalFloat(etCurrDiv, ChargingMonitorEngine.DEFAULT_CURRENT_DIV, 0.25f, 3.00f);
+                etPowerMult.setText(String.format(Locale.US, "%.2f", calState.powerMultiplier));
+                etCurrDiv.setText(String.format(Locale.US, "%.2f", calState.currentDivisor));
+                calState.enabled = true;
+                calState.manualMode = true;
+                ChargingMonitorEngine.saveCalibration(a, calState);
+                session.forceRefreshNow();
+                Toast.makeText(a, String.format(Locale.US,
+                        "Калибровка применена: ×%.2f Вт, /%.2f А",
+                        calState.powerMultiplier, calState.currentDivisor), Toast.LENGTH_SHORT).show();
+            }
+        });
 
-                h.postDelayed(this, 1500L);
+        btnCalReset.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                ChargingMonitorEngine.CalibrationConfig fresh = ChargingMonitorEngine.resetCalibration(a);
+                calState.enabled = fresh.enabled;
+                calState.manualMode = fresh.manualMode;
+                calState.powerMultiplier = fresh.powerMultiplier;
+                calState.currentDivisor = fresh.currentDivisor;
+                swCal.setChecked(false, true);
+                segMode.setSelectedIndex(0, true);
+                etPowerMult.setText(String.format(Locale.US, "%.2f", fresh.powerMultiplier));
+                etCurrDiv.setText(String.format(Locale.US, "%.2f", fresh.currentDivisor));
+                calControlsBox.setVisibility(View.GONE);
+                tvAutoHint.setVisibility(View.VISIBLE);
+                manualBox.setVisibility(View.GONE);
+                btnCalApply.setVisibility(View.GONE);
+                session.forceRefreshNow();
+                Toast.makeText(a, "Калибровка сброшена (выкл., ×1.20 / 1.00)", Toast.LENGTH_SHORT).show();
+            }
+        });
+
+        btnRefresh.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                session.forceRefreshNow();
+            }
+        });
+
+        // --- AUTO-PAUSE ON APP BACKGROUNDING / MINIMIZE ---
+        final Application app = a.getApplication();
+        final Application.ActivityLifecycleCallbacks lifecycleCb = new Application.ActivityLifecycleCallbacks() {
+            @Override public void onActivityCreated(Activity act, Bundle b) {}
+            @Override public void onActivityStarted(Activity act) {}
+            @Override
+            public void onActivityResumed(Activity act) {
+                if (act == a) {
+                    session.setPaused(false);
+                }
+            }
+            @Override
+            public void onActivityPaused(Activity act) {
+                if (act == a) {
+                    session.setPaused(true);
+                }
+            }
+            @Override public void onActivityStopped(Activity act) {}
+            @Override public void onActivitySaveInstanceState(Activity act, Bundle b) {}
+            @Override
+            public void onActivityDestroyed(Activity act) {
+                if (act == a) {
+                    session.stop();
+                }
             }
         };
+        if (app != null) {
+            app.registerActivityLifecycleCallbacks(lifecycleCb);
+        }
 
         dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
             @Override
             public void onDismiss(DialogInterface d) {
-                h.removeCallbacks(updater);
+                session.stop();
+                if (app != null) {
+                    try {
+                        app.unregisterActivityLifecycleCallbacks(lifecycleCb);
+                    } catch (Throwable ignored) {
+                    }
+                }
             }
         });
 
         finalizeDialog(dialog, wrapOuter(a, card));
-        h.post(updater);
+        session.start();
     }
 
     // ==================== 2. LIVE NETWORK & DNS RADAR ====================

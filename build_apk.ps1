@@ -77,9 +77,10 @@ $apkReleaseV362 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.6.2.apk
 $apkReleaseV370 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.7.0.apk"
 $apkReleaseV380 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.8.0.apk"
 $apkReleaseV381 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.8.1.apk"
-$apkDebugV381 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.8.1_debug.apk"
+$apkReleaseV382 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.8.2.apk"
+$apkDebugV382 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.8.2_debug.apk"
 & "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkRelease "$outDir\aligned.apk"
-& "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkDebugV381 "$outDir\aligned_debug.apk"
+& "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkDebugV382 "$outDir\aligned_debug.apk"
 Copy-Item $apkRelease $apkReleaseV330 -Force
 Copy-Item $apkRelease $apkReleaseV331 -Force
 Copy-Item $apkRelease $apkReleaseV332 -Force
@@ -92,8 +93,9 @@ Copy-Item $apkRelease $apkReleaseV362 -Force
 Copy-Item $apkRelease $apkReleaseV370 -Force
 Copy-Item $apkRelease $apkReleaseV380 -Force
 Copy-Item $apkRelease $apkReleaseV381 -Force
+Copy-Item $apkRelease $apkReleaseV382 -Force
 Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v3.2.apk" -Force
-Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v3.8.1.apk" -Force
+Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v3.8.2.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.2_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.3.0_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.3.1_4PDA.apk" -Force
@@ -107,14 +109,15 @@ Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.6.2_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.7.0_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.8.0_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.8.1_4PDA.apk" -Force
+Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.8.2_4PDA.apk" -Force
 
 # Auto-generate OTA manifest releases/gemini-latest.json with real SHA-256 and exact APK byte size
 $manifestXml = Get-Content "C:\vivo\gemini-origin-os\app\AndroidManifest.xml" -Raw
-$vCode = if ($manifestXml -match 'android:versionCode="(\d+)"') { [int]$matches[1] } else { 26 }
-$vName = if ($manifestXml -match 'android:versionName="([^"]+)"') { $matches[1] } else { "3.8.1-by-kaiser" }
+$vCode = if ($manifestXml -match 'android:versionCode="(\d+)"') { [int]$matches[1] } else { 27 }
+$vName = if ($manifestXml -match 'android:versionName="([^"]+)"') { $matches[1] } else { "3.8.2-by-kaiser" }
 $shortVer = ($vName -split '-')[0]
-$apkBytes = (Get-Item $apkReleaseV381).Length
-$apkSha256 = (Get-FileHash -Path $apkReleaseV381 -Algorithm SHA256).Hash.ToLowerInvariant()
+$apkBytes = (Get-Item $apkReleaseV382).Length
+$apkSha256 = (Get-FileHash -Path $apkReleaseV382 -Algorithm SHA256).Hash.ToLowerInvariant()
 $otaObj = [ordered]@{
     versionCode  = $vCode
     versionName  = $vName
@@ -124,9 +127,9 @@ $otaObj = [ordered]@{
     sha256       = $apkSha256
     releasedAt   = (Get-Date -Format "yyyy-MM-dd")
     changelog    = @(
-        "Агрессивные push-уведомления об обновлениях (IMPORTANCE_HIGH): всплывающий баннер со звуком и вибрацией, закреплённое уведомление с кнопкой «Обновить сейчас», фоновая проверка каждые 90 минут, повторное напоминание каждые 2 часа и авто-окно обновления при запуске приложения",
-        "Главный переключатель Master Switch в 1 клик + плитка в шторке уведомлений, фикс Vivo VTouch в режиме «Сканирование» камеры и защита оффлайн-моделей ИИ (исключения приложений + 0% лишних событий)",
-        "Модуль «Улучшение GPS и A-GPS» (XTRA + живой монитор спутников без Shizuku + SUPL/NTP через Shizuku/ADB) и «Диагностика ИИ-облака» (DNS, DoH, TLS, HTTP 403/451/429)",
+        "Живой монитор зарядки (USB-C + АКБ): приоритетное чтение реального входа USB-C через Shizuku/sysfs (единый переиспользуемый shell без спама процессами, автодетект узлов usb/cms/charge_pump/main/dc/bms + резерв dumpsys battery), точная нормализация В/А/Вт, мгновенное обнуление при отключении кабеля и пауза при сворачивании/выключении экрана",
+        "Честное разделение показаний («От зарядки (USB)» + «В батарею» с потерями и КПД, либо явная подпись «На батарее (системный API)») и опциональная калибровка под USB-тестер (выкл. по умолчанию: авто-КПД +15–20% или ручные множитель мощности / делитель тока + сброс)",
+        "Агрессивные push-уведомления об обновлениях (IMPORTANCE_HIGH), Master Switch в 1 клик + плитка в шторке, фикс Vivo VTouch в камере, защита оффлайн-ИИ, A-GPS и диагностика ИИ-облака",
         "Отдельное спасибо тестировщику Hongmi за найденные баги и помощь в улучшении приложения!"
     )
 }
