@@ -621,18 +621,18 @@ public final class CinematicVideoBgView extends FrameLayout
             if (w <= 0 || h <= 0) {
                 return;
             }
-            // Open-center cinematic scrim: preserves full richness of golden black hole in center!
+            // Open-center cinematic scrim: keeps 3D backdrop vivid while anchoring top bar & bottom dock cleanly
             verticalScrimPaint.setShader(new LinearGradient(
                     0f, 0f, 0f, h,
-                    new int[]{0xA6040508, 0x16040508, 0x1E040508, 0xCC040508},
-                    new float[]{0f, 0.22f, 0.74f, 1f},
+                    new int[]{0xC8040508, 0x28040508, 0x32040508, 0xDE040508},
+                    new float[]{0f, 0.19f, 0.74f, 1f},
                     Shader.TileMode.CLAMP
             ));
             // Gentle edge framing vignette
             radialVignettePaint.setShader(new RadialGradient(
                     w * 0.5f, h * 0.42f, Math.max(w, h) * 0.68f,
-                    new int[]{0x00040508, 0x0A040508, 0x62040508},
-                    new float[]{0f, 0.62f, 1f},
+                    new int[]{0x08040508, 0x18040508, 0x6E040508},
+                    new float[]{0f, 0.60f, 1f},
                     Shader.TileMode.CLAMP
             ));
             auraPaint.setShader(new RadialGradient(

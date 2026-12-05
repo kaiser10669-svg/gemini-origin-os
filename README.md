@@ -11,13 +11,14 @@
 [![Root](https://img.shields.io/badge/Root-NOT%20REQUIRED-brightgreen?style=for-the-badge)](#)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
 
-[📖 Понятный пошаговый гайд (RU)](docs/GUIDE_RU.md) | [🛠️ Скрипт для ПК (1 клик)](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) | [📥 Скачать APK v3.6.1](releases/Gemini_by_kaiser_v3.6.1.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
+[📖 Понятный пошаговый гайд (RU)](docs/GUIDE_RU.md) | [🛠️ Скрипт для ПК (1 клик)](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) | [📥 Скачать APK v3.6.2](releases/Gemini_by_kaiser_v3.6.2.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
 
 ---
 
 </div>
 
-### 🆕 Что нового в v3.6.1 (Flagship Adaptive Icon, OriginOS Pro Lab & Luxury 3D Glass):
+### 🆕 Что нового в v3.6.2 (Flagship Smoked Glass Readability, Adaptive Icon & OriginOS Pro Lab):
+- 💎 **Идеальная читаемость поверх живого 3D-фона:** карточки, кокпит и заголовки секций переведены на контрастное дымчатое обсидиановое стекло с повышенной яркостью типографики — фон остаётся таким же сочным, а весь текст читается с первого взгляда.
 - 🎨 **Новая флагманская Adaptive-иконка:** 3-слойный нативный Android Adaptive Icon (обсидиан, жидкое шампань-золото и сапфировая звезда Gemini без лишнего текста, с поддержкой 3D-параллакса и монохромных тем OriginOS) + отдельные чёткие векторные иконки для плиток шторки Quick Settings.
 - **✨ Два эксклюзивных 3D-видеофона уровня IMAX + 3D-параллакс гироскопа + световая волна**:
   - **«Гаргантюа IMAX»** (живая Чёрная Дыра с непрерывным вращением золотой и сапфировой плазмы, объёмными лучами God Rays и анаморфным бликом) и **«Аврора Gemini»** (живые шёлковые волны золота и королевского сапфира с 4-лучевыми алмазными искрами).

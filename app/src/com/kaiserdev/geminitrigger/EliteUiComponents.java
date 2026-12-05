@@ -30,19 +30,19 @@ public final class EliteUiComponents {
     private EliteUiComponents() {
     }
 
-    // Strict Architectural Palette (Ultra-Clear Liquid Obsidian Glass over Flagship 3D Video Backdrop)
+    // Strict Architectural Palette (High-Contrast Smoked Obsidian Glass over Vivid 3D Video Backdrop)
     public static final int COL_BG = 0xFF040508;
-    public static final int COL_SURFACE_TOP = 0x7A0C0F18;
-    public static final int COL_SURFACE_BOT = 0x6406080E;
-    public static final int COL_SOLID_SURFACE_TOP = 0xF210131C;
-    public static final int COL_SOLID_SURFACE_BOT = 0xF507090F;
-    public static final int COL_WELL = 0x80121622;
+    public static final int COL_SURFACE_TOP = 0xC6080B13;
+    public static final int COL_SURFACE_BOT = 0xD405070C;
+    public static final int COL_SOLID_SURFACE_TOP = 0xF50E111A;
+    public static final int COL_SOLID_SURFACE_BOT = 0xF806080E;
+    public static final int COL_WELL = 0xCE0F1320;
     public static final int COL_INK = 0xFFFFFFFF;
-    public static final int COL_PLATINUM = 0xFFE6EAF2;
-    public static final int COL_SECONDARY = 0xFFB8C0CE;
-    public static final int COL_TERTIARY = 0xFF8C94A6;
-    public static final int COL_DIVIDER = 0x2CFFFFFF;
-    public static final int COL_GOLD = 0xFFE5C47E;
+    public static final int COL_PLATINUM = 0xFFF3F6FC;
+    public static final int COL_SECONDARY = 0xFFD8DFEB;
+    public static final int COL_TERTIARY = 0xFFB0B9CC;
+    public static final int COL_DIVIDER = 0x38FFFFFF;
+    public static final int COL_GOLD = 0xFFF3D48E;
     public static final int COL_LED_GREEN = 0xFF2ECC71;
     public static final int COL_LED_AMBER = 0xFFF0B442;
     public static final int COL_LED_RED = 0xFFE85A5A;
@@ -133,9 +133,9 @@ public final class EliteUiComponents {
                     radiusDp,
                     COL_SURFACE_TOP,
                     COL_SURFACE_BOT,
-                    goldAccentRim ? 0x84E8C984 : 0x4CFFFFFF,
-                    goldAccentRim ? 0x2CE5C47E : 0x18FFFFFF,
-                    0x0CFFFFFF,
+                    goldAccentRim ? 0x9CF5D892 : 0x58FFFFFF,
+                    goldAccentRim ? 0x38E5C47E : 0x20FFFFFF,
+                    0x12FFFFFF,
                     goldAccentRim
             );
         }
@@ -302,18 +302,18 @@ public final class EliteUiComponents {
             tickPaint.setStyle(Paint.Style.STROKE);
             tickPaint.setStrokeWidth(1.0f * dp);
             tickPaint.setStrokeCap(Paint.Cap.ROUND);
-            tickPaint.setColor(0x28FFFFFF);
+            tickPaint.setColor(0x48FFFFFF);
 
             majorTickPaint.setStyle(Paint.Style.STROKE);
             majorTickPaint.setStrokeWidth(1.45f * dp);
             majorTickPaint.setStrokeCap(Paint.Cap.ROUND);
 
             wellPaint.setStyle(Paint.Style.FILL);
-            wellPaint.setColor(0x7806080C);
+            wellPaint.setColor(0xC006080E);
 
             wellRimPaint.setStyle(Paint.Style.STROKE);
             wellRimPaint.setStrokeWidth(1.1f * dp);
-            wellRimPaint.setColor(0x2CFFFFFF);
+            wellRimPaint.setColor(0x42FFFFFF);
 
             capPaint.setStyle(Paint.Style.FILL);
             capRimPaint.setStyle(Paint.Style.STROKE);
@@ -458,7 +458,7 @@ public final class EliteUiComponents {
             capPaint.setShader(new LinearGradient(
                     cx - capR * 0.6f, cy - capR,
                     cx + capR * 0.6f, cy + capR,
-                    new int[]{0xB61E222E, 0xA012151E, 0x94090B11},
+                    new int[]{0xE41E2230, 0xDA12151F, 0xD4080A10},
                     new float[]{0f, 0.5f, 1f},
                     Shader.TileMode.CLAMP
             ));
@@ -1204,11 +1204,11 @@ public final class EliteUiComponents {
             super.onSizeChanged(w, h, oldw, oldh);
             shellFill.setShader(new LinearGradient(
                     0f, 0f, 0f, h,
-                    0xB80E1119, 0xCC06080D, Shader.TileMode.CLAMP
+                    0xE0080B13, 0xEC05070C, Shader.TileMode.CLAMP
             ));
             shellRim.setShader(new LinearGradient(
                     0f, 0f, 0f, h,
-                    new int[]{0x48FFFFFF, 0x1AFFFFFF, 0x0AFFFFFF},
+                    new int[]{0x5CFFFFFF, 0x22FFFFFF, 0x10FFFFFF},
                     new float[]{0f, 0.5f, 1f},
                     Shader.TileMode.CLAMP
             ));
@@ -1235,11 +1235,11 @@ public final class EliteUiComponents {
 
             pillFill.setShader(new LinearGradient(
                     0f, pillRect.top, 0f, pillRect.bottom,
-                    0xCC242836, 0xBA151822, Shader.TileMode.CLAMP
+                    0xEC242938, 0xDE161A26, Shader.TileMode.CLAMP
             ));
             pillRim.setShader(new LinearGradient(
                     0f, pillRect.top, 0f, pillRect.bottom,
-                    0x74E8C984, 0x12FFFFFF, Shader.TileMode.CLAMP
+                    0x94F2D794, 0x1CFFFFFF, Shader.TileMode.CLAMP
             ));
             canvas.drawRoundRect(pillRect, pillR, pillR, pillFill);
             canvas.drawRoundRect(pillRect, pillR, pillR, pillRim);
@@ -1313,18 +1313,18 @@ public final class EliteUiComponents {
             this.indicatorPos = this.selectedIndex;
 
             trackFill.setStyle(Paint.Style.FILL);
-            trackFill.setColor(0xBB0C0E13);
+            trackFill.setColor(0xDC080A10);
 
             trackRim.setStyle(Paint.Style.STROKE);
             trackRim.setStrokeWidth(1.0f * dp);
-            trackRim.setColor(0x20FFFFFF);
+            trackRim.setColor(0x30FFFFFF);
 
             activeFill.setStyle(Paint.Style.FILL);
-            activeFill.setColor(0x2ED6B370);
+            activeFill.setColor(0x46E6C47E);
 
             activeRim.setStyle(Paint.Style.STROKE);
             activeRim.setStrokeWidth(1.0f * dp);
-            activeRim.setColor(0x66D6B370);
+            activeRim.setColor(0x9CF3D48E);
 
             textPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             textPaint.setTextSize(11.8f * context.getResources().getDisplayMetrics().scaledDensity);

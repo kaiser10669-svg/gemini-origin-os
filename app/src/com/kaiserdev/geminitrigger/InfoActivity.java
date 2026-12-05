@@ -289,7 +289,12 @@ public class InfoActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dpInt(16), dpInt(42), dpInt(16), dpInt(10));
+        bar.setPadding(dpInt(16), dpInt(42), dpInt(16), dpInt(12));
+        GradientDrawable headerFade = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xC804060C, 0x7004060C, 0x0004060C}
+        );
+        bar.setBackground(headerFade);
 
         bar.addView(new EliteUiComponents.KaiMonogramView(this, 24));
 
@@ -501,8 +506,8 @@ public class InfoActivity extends Activity {
         heroCard.setPadding(dpInt(18), dpInt(20), dpInt(18), dpInt(16));
         heroCard.setBackground(new EliteUiComponents.MachinedGlassDrawable(
                 dp, 24f,
-                0x4A090C14, 0x3A05070C,
-                0x88F4D792, 0x30E5C47E, 0x10FFFFFF
+                0xB0070A12, 0xC604060B,
+                0x9EF5D892, 0x3EE5C47E, 0x16FFFFFF
         ));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -512,11 +517,12 @@ public class InfoActivity extends Activity {
         heroCard.setLayoutParams(heroLp);
 
         TextView microTag = new TextView(this);
-        microTag.setText("ГОЛОСОВОЙ ПРИВОД  ·  V3.6");
+        microTag.setText("ГОЛОСОВОЙ ПРИВОД  ·  ORIGIN");
         microTag.setTextSize(10f);
-        microTag.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        microTag.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         microTag.setLetterSpacing(0.18f);
         microTag.setTextColor(EliteUiComponents.COL_GOLD);
+        microTag.setShadowLayer(4f, 0f, 1.5f, 0xDD000000);
         microTag.setGravity(Gravity.CENTER);
         heroCard.addView(microTag);
 
@@ -539,13 +545,14 @@ public class InfoActivity extends Activity {
         tvCockpitHeadline.setTextSize(17.5f);
         tvCockpitHeadline.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         tvCockpitHeadline.setTextColor(EliteUiComponents.COL_INK);
-        tvCockpitHeadline.setShadowLayer(4f, 0f, 1.5f, 0xCC000000);
+        tvCockpitHeadline.setShadowLayer(5f, 0f, 1.5f, 0xEE000000);
         tvCockpitHeadline.setGravity(Gravity.CENTER);
         heroCard.addView(tvCockpitHeadline);
 
         tvCockpitSubline = new TextView(this);
         tvCockpitSubline.setTextSize(12.5f);
         tvCockpitSubline.setTextColor(EliteUiComponents.COL_SECONDARY);
+        tvCockpitSubline.setShadowLayer(3.5f, 0f, 1f, 0xCC000000);
         tvCockpitSubline.setGravity(Gravity.CENTER);
         tvCockpitSubline.setPadding(dpInt(8), dpInt(4), dpInt(8), dpInt(16));
         heroCard.addView(tvCockpitSubline);
@@ -1408,14 +1415,31 @@ public class InfoActivity extends Activity {
         LinearLayout colophon = new LinearLayout(this);
         colophon.setOrientation(LinearLayout.VERTICAL);
         colophon.setGravity(Gravity.CENTER_HORIZONTAL);
-        colophon.setPadding(0, dpInt(10), 0, dpInt(8));
+        colophon.setPadding(dpInt(16), dpInt(12), dpInt(16), dpInt(12));
+        colophon.setBackground(new EliteUiComponents.MachinedGlassDrawable(
+                dp, 16f, 0xB8070A12, 0xCC04060B, 0x36FFFFFF, 0x16FFFFFF, 0x0AFFFFFF
+        ));
+        LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        colLp.setMargins(0, dpInt(4), 0, dpInt(8));
+        colophon.setLayoutParams(colLp);
+
+        String appVerShort = "3.6.2";
+        try {
+            String rawV = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            if (rawV != null && !rawV.isEmpty()) {
+                appVerShort = rawV.split("-")[0];
+            }
+        } catch (Throwable ignored) {
+        }
 
         TextView tvCol = new TextView(this);
-        tvCol.setText("KAI STUDIO  ·  СБОРКА 3.6.0");
+        tvCol.setText("KAI STUDIO  ·  СБОРКА " + appVerShort);
         tvCol.setTextSize(10.5f);
-        tvCol.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tvCol.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         tvCol.setLetterSpacing(0.16f);
-        tvCol.setTextColor(EliteUiComponents.COL_TERTIARY);
+        tvCol.setTextColor(EliteUiComponents.COL_PLATINUM);
         tvCol.setGravity(Gravity.CENTER);
         colophon.addView(tvCol);
 
@@ -1458,10 +1482,22 @@ public class InfoActivity extends Activity {
         TextView tv = new TextView(this);
         tv.setText(text);
         tv.setTextSize(10.5f);
-        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         tv.setLetterSpacing(0.15f);
-        tv.setTextColor(EliteUiComponents.COL_TERTIARY);
-        tv.setPadding(dpInt(4), dpInt(6), dpInt(4), dpInt(8));
+        tv.setTextColor(EliteUiComponents.COL_PLATINUM);
+        tv.setShadowLayer(4f, 0f, 1f, 0xEE000000);
+        tv.setPadding(dpInt(11), dpInt(5), dpInt(11), dpInt(5));
+        tv.setBackground(new EliteUiComponents.MachinedGlassDrawable(
+                dp, 999f,
+                0xBE070A12, 0xCC04060B,
+                0x3CFFFFFF, 0x18FFFFFF, 0x0CFFFFFF
+        ));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        lp.setMargins(dpInt(2), dpInt(6), 0, dpInt(8));
+        tv.setLayoutParams(lp);
         return tv;
     }
 
@@ -1487,8 +1523,10 @@ public class InfoActivity extends Activity {
         TextView tvLbl = new TextView(this);
         tvLbl.setText(label);
         tvLbl.setTextSize(9.5f);
+        tvLbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         tvLbl.setLetterSpacing(0.12f);
-        tvLbl.setTextColor(EliteUiComponents.COL_TERTIARY);
+        tvLbl.setTextColor(EliteUiComponents.COL_SECONDARY);
+        tvLbl.setShadowLayer(3f, 0f, 1f, 0xCC000000);
         tvLbl.setGravity(Gravity.CENTER);
         tvLbl.setSingleLine(true);
         cell.addView(tvLbl);
@@ -1546,15 +1584,16 @@ public class InfoActivity extends Activity {
         TextView arrow = new TextView(this);
         arrow.setText("↗");
         arrow.setTextSize(13f);
-        arrow.setTextColor(0xFF7A818E);
+        arrow.setTextColor(EliteUiComponents.COL_GOLD);
         top.addView(arrow);
         tile.addView(top);
 
         TextView tvT = new TextView(this);
         tvT.setText(title);
         tvT.setTextSize(14f);
-        tvT.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tvT.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         tvT.setTextColor(EliteUiComponents.COL_INK);
+        tvT.setShadowLayer(3f, 0f, 1f, 0xCC000000);
         tvT.setPadding(0, dpInt(12), 0, dpInt(2));
         tvT.setSingleLine(true);
         tvT.setEllipsize(TextUtils.TruncateAt.END);
