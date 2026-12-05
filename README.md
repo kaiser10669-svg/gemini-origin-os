@@ -11,13 +11,14 @@
 [![Root](https://img.shields.io/badge/Root-NOT%20REQUIRED-brightgreen?style=for-the-badge)](#)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
 
-[📖 Понятный пошаговый гайд (RU)](docs/GUIDE_RU.md) | [🛠️ Скрипт для ПК (1 клик)](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) | [📥 Скачать APK v3.6.0](releases/Gemini_by_kaiser_v3.6.0.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
+[📖 Понятный пошаговый гайд (RU)](docs/GUIDE_RU.md) | [🛠️ Скрипт для ПК (1 клик)](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) | [📥 Скачать APK v3.6.1](releases/Gemini_by_kaiser_v3.6.1.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
 
 ---
 
 </div>
 
-### 🆕 Что нового в v3.6.0 (OriginOS Pro Lab & Luxury 3D Glass):
+### 🆕 Что нового в v3.6.1 (Flagship Adaptive Icon, OriginOS Pro Lab & Luxury 3D Glass):
+- 🎨 **Новая флагманская Adaptive-иконка:** 3-слойный нативный Android Adaptive Icon (обсидиан, жидкое шампань-золото и сапфировая звезда Gemini без лишнего текста, с поддержкой 3D-параллакса и монохромных тем OriginOS) + отдельные чёткие векторные иконки для плиток шторки Quick Settings.
 - **✨ Два эксклюзивных 3D-видеофона уровня IMAX + 3D-параллакс гироскопа + световая волна**:
   - **«Гаргантюа IMAX»** (живая Чёрная Дыра с непрерывным вращением золотой и сапфировой плазмы, объёмными лучами God Rays и анаморфным бликом) и **«Аврора Gemini»** (живые шёлковые волны золота и королевского сапфира с 4-лучевыми алмазными искрами).
   - Живой **3D-параллакс от наклона телефона** (`TYPE_GAME_ROTATION_VECTOR`), 2-слойная золотая звёздная пыль, ультра-прозрачный жидкий хрусталь Пульта, **орбитальный блик** по ободку циферблата и **золотая ударная волна** при нажатии. Смена стиля — долгим нажатием по кнопке фона в шапке или в `OriginOS Pro Lab`.

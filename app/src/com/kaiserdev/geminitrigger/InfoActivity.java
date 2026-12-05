@@ -2148,10 +2148,13 @@ public class InfoActivity extends Activity {
                 StatusBarManager sbm = (StatusBarManager) getSystemService(Context.STATUS_BAR_SERVICE);
                 if (sbm != null) {
                     ComponentName comp = new ComponentName(this, tileServiceClass);
+                    int tileIconRes = CircleTileService.class.equals(tileServiceClass)
+                            ? R.drawable.ic_qs_circle
+                            : R.drawable.ic_qs_gemini;
                     sbm.requestAddTileService(
                             comp,
                             tileLabel,
-                            Icon.createWithResource(this, R.drawable.ic_launcher),
+                            Icon.createWithResource(this, tileIconRes),
                             getMainExecutor(),
                             new Consumer<Integer>() {
                                 @Override
