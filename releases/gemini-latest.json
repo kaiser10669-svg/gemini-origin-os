@@ -1,15 +1,15 @@
 {
-    "versionCode":  29,
-    "versionName":  "3.9.1-by-kaiser",
-    "shortVersion":  "3.9.1",
-    "apkUrl":  "https://kaistudio.ru/dl/Gemini_by_kaiser_v3.9.1.apk",
-    "apkSizeBytes":  5744584,
-    "sha256":  "6887221483c1b0c5d4d947e3109777d62bf8493666f5de5cce62f8ff83ad5ae0",
+    "versionCode":  30,
+    "versionName":  "3.9.2-by-kaiser",
+    "shortVersion":  "3.9.2",
+    "apkUrl":  "https://kaistudio.ru/dl/Gemini_by_kaiser_v3.9.2.apk",
+    "apkSizeBytes":  5748680,
+    "sha256":  "55739aa7f307ed774da2853e2daee4c8b59a5d6e132a73936df1cf321da69cad",
     "releasedAt":  "2026-12-05",
     "changelog":  [
-                      "Возвращена «Автонастройка через Shizuku» пунктом №1 с полным устранением зацикливания на чистой установке: официальный Shizuku.bindUserService (UserService AIDL), живой слушатель возврата с ретраями binder для OriginOS, мгновенный автозапуск после выдачи доступа и автоотметка зависимых шагов",
-                      "Ультра-премиальный дизайн Spatial Titanium \u0026 Optical Obsidian: оптическое тёмное стекло с AGSL-шейдером и микро-зерном 64×64 (анти-бандинг), гироскопический световой блик по граням, кристальный живой фон по умолчанию, ювелирный Hero-реактор, парящий оптический док с пружинной капсулой и вибро-хореография HapticEngine",
-                      "Телеметрия «Живого монитора зарядки» уровня гиперкара: светящаяся дуга мощности PrecisionPowerArc с потоком энергии, плавной интерполяцией Ватт и честным разделением USB-C (sysfs/Shizuku) / клемм АКБ",
+                      "Добавлен рабочий DNS для России для Gemini — MagicDNS (dns.magicdns.ru) в Частный DNS (вкладка Лаб), Радар сети и 1-тап переключение прямо в Диагностике ИИ-облака (без VPN)",
+                      "Автоподгонка шрифта в SegmentedChoiceView — все 5 DNS-профилей (Авто / AdGuard / Comss / 1.1.1.1 / MagicDNS) аккуратно помещаются даже на узких экранах",
+                      "Включает все обновления v3.9.1: «Автонастройка через Shizuku» пунктом №1 без зацикливания (UserService AIDL), Spatial Titanium \u0026 Optical Obsidian, PrecisionPowerArc и HapticEngine",
                       "Отдельное спасибо тестировщику Hongmi за найденные баги и помощь в улучшении приложения!"
                   ]
 }

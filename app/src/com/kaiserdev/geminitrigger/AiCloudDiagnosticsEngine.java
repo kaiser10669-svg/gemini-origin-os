@@ -281,7 +281,7 @@ public final class AiCloudDiagnosticsEngine {
             int code = "geo_block".equals(gemini.errorKind) ? gemini.httpCode : api.httpCode;
             r.verdictTone = 2;
             r.verdictTitle = "Региональная блокировка серверов ИИ (HTTP " + code + ")";
-            r.verdictBody = "Серверы вендора явно отклонили запрос с вашего текущего IP (код " + code + "). Локальное приложение без VPN/прокси не может обойти гео-ограничение сервера. Рекомендация: используйте доверенный VPN с раздельным туннелированием для Google/Gemini или смените выходной регион.";
+            r.verdictBody = "Серверы вендора явно отклонили запрос с вашего текущего IP (код " + code + "). Для РФ попробуйте включить Частный DNS «MagicDNS» (dns.magicdns.ru) кнопкой ниже или используйте доверенный VPN с раздельным туннелированием для Google/Gemini.";
             return;
         }
 
@@ -295,7 +295,7 @@ public final class AiCloudDiagnosticsEngine {
         if (r.dnsMismatchSuspected || "dns_fail".equals(gemini.errorKind) || "dns_fail".equals(api.errorKind)) {
             r.verdictTone = 1;
             r.verdictTitle = "Блокировка или сбой на уровне DNS";
-            r.verdictBody = "Домены ИИ-облака не резолвятся корректно через текущий DNS (" + r.privateDnsHost + "). Попробуйте переключить Частный DNS на «Авто» или «Comss / AdGuard» прямо кнопкой ниже.";
+            r.verdictBody = "Домены ИИ-облака не резолвятся корректно через текущий DNS (" + r.privateDnsHost + "). Попробуйте переключить Частный DNS на «MagicDNS (ИИ РФ)» или «Авто» прямо кнопками ниже.";
             return;
         }
 
@@ -303,7 +303,7 @@ public final class AiCloudDiagnosticsEngine {
             String err = !gemini.tlsOk ? gemini.detail : api.detail;
             r.verdictTone = 2;
             r.verdictTitle = "Фильтрация маршрута / обрыв TLS (" + err + ")";
-            r.verdictBody = "Интернет в РФ работает (" + control.detail + "), но соединение к облаку ИИ обрывается или зависает по таймауту. Это внешняя фильтрация (DPI / дневное ограничение маршрута провайдером или DoT-сервера). Рекомендация: проверьте переключение Частного DNS на «Авто» или включите маршрутизацию (VPN/split-tunnel) для Google/Gemini.";
+            r.verdictBody = "Интернет в РФ работает (" + control.detail + "), но соединение к облаку ИИ обрывается или зависает по таймауту. Это внешняя фильтрация (DPI / дневное ограничение маршрута провайдером или DoT-сервера). Рекомендация: попробуйте Частный DNS «MagicDNS (ИИ РФ)» или «Авто», либо включите маршрутизацию (VPN/split-tunnel) для Google/Gemini.";
             return;
         }
 

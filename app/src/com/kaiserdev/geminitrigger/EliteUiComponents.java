@@ -1895,6 +1895,8 @@ public final class EliteUiComponents {
         }
 
         private final float dp;
+        private final float baseTextSize;
+        private final float minTextSize;
         private final String[] labels;
         private final Paint trackFill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint trackRim = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1931,7 +1933,10 @@ public final class EliteUiComponents {
             activeRim.setColor(0x408AB4F8);
 
             textPaint.setTypeface(AppTypography.semiBold(context));
-            textPaint.setTextSize(11.8f * context.getResources().getDisplayMetrics().scaledDensity);
+            float scaledDensity = context.getResources().getDisplayMetrics().scaledDensity;
+            this.baseTextSize = 11.8f * scaledDensity;
+            this.minTextSize = 8.5f * scaledDensity;
+            textPaint.setTextSize(baseTextSize);
             textPaint.setTextAlign(Paint.Align.CENTER);
             setClickable(true);
         }
@@ -2017,6 +2022,17 @@ public final class EliteUiComponents {
             float pillR = 8.5f * dp;
             canvas.drawRoundRect(pillRect, pillR, pillR, activeFill);
             canvas.drawRoundRect(pillRect, pillR, pillR, activeRim);
+
+            float maxAllowedW = Math.max(24f * dp, segW - 6f * dp);
+            float fitSize = baseTextSize;
+            textPaint.setTextSize(fitSize);
+            for (int i = 0; i < labels.length; i++) {
+                float tw = textPaint.measureText(labels[i]);
+                if (tw > maxAllowedW && tw > 0f) {
+                    fitSize = Math.min(fitSize, baseTextSize * (maxAllowedW / tw));
+                }
+            }
+            textPaint.setTextSize(Math.max(minTextSize, fitSize));
 
             Paint.FontMetrics fm = textPaint.getFontMetrics();
             float baselineY = h * 0.5f - (fm.ascent + fm.descent) * 0.5f;

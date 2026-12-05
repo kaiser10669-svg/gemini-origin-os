@@ -40,7 +40,7 @@ import java.util.concurrent.Executors;
 /**
  * OriginOS Pro Lab Engine for Chinese Vivo / iQOO smartphones (no Root required):
  *  1) Push & Doze Booster (Vivo PEM sleep bypass via Shizuku)
- *  2) Private DNS AdBlocker (AdGuard / Comss / Cloudflare / Auto)
+ *  2) Private DNS (Auto / AdGuard / Comss / Cloudflare / MagicDNS for AI in Russia)
  *  3) Animation Scale (0.5x / 0.75x / 1.0x), 120Hz Priority, DPI Scaler, Screen Timeout & Stay Awake
  *  4) Live Battery Wattmeter, Thermals, Cycle Count, RAM/Storage & OriginOS Build Inspector
  *  5) Hidden Vivo / Android Engineering Menus (4G/5G RadioInfo, CIT EngineerMode, Background Power)
@@ -58,10 +58,12 @@ public final class OriginOsTweaksEngine {
     public static final int DNS_ADGUARD = 1;
     public static final int DNS_COMSS = 2;
     public static final int DNS_CLOUDFLARE = 3;
+    public static final int DNS_MAGICDNS = 4;
 
     public static final String HOST_ADGUARD = "dns.adguard-dns.com";
     public static final String HOST_COMSS = "dns.comss.one";
     public static final String HOST_CLOUDFLARE = "one.one.one.one";
+    public static final String HOST_MAGICDNS = "dns.magicdns.ru";
 
     // Hidden Menu IDs
     public static final int MENU_RADIO_5G = 0;
@@ -255,17 +257,24 @@ public final class OriginOsTweaksEngine {
                 if (h.contains("adguard")) return DNS_ADGUARD;
                 if (h.contains("comss")) return DNS_COMSS;
                 if (h.contains("one.one.one.one") || h.contains("cloudflare")) return DNS_CLOUDFLARE;
+                if (h.contains("magicdns")) return DNS_MAGICDNS;
             }
         } catch (Throwable ignored) {
         }
         return DNS_AUTO;
     }
 
+    public static String getPrivateDnsLabelForPreset(int preset) {
+        if (preset == DNS_ADGUARD) return "AdGuard DNS";
+        if (preset == DNS_COMSS) return "Comss DNS";
+        if (preset == DNS_CLOUDFLARE) return "Cloudflare 1.1.1.1";
+        if (preset == DNS_MAGICDNS) return "MagicDNS (ИИ РФ)";
+        return "Авто";
+    }
+
     public static String getCurrentPrivateDnsLabel(Context context) {
         int p = getCurrentPrivateDnsPreset(context);
-        if (p == DNS_ADGUARD) return "AdGuard DNS";
-        if (p == DNS_COMSS) return "Comss DNS";
-        if (p == DNS_CLOUDFLARE) return "Cloudflare 1.1.1.1";
+        if (p != DNS_AUTO) return getPrivateDnsLabelForPreset(p);
         try {
             String mode = Settings.Global.getString(context.getContentResolver(), "private_dns_mode");
             String host = Settings.Global.getString(context.getContentResolver(), "private_dns_specifier");
@@ -289,6 +298,9 @@ public final class OriginOsTweaksEngine {
         } else if (preset == DNS_CLOUDFLARE) {
             mode = "hostname";
             host = HOST_CLOUDFLARE;
+        } else if (preset == DNS_MAGICDNS) {
+            mode = "hostname";
+            host = HOST_MAGICDNS;
         } else {
             mode = "opportunistic";
             host = null;
@@ -297,10 +309,10 @@ public final class OriginOsTweaksEngine {
         try {
             if (context.checkCallingOrSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
                     == PackageManager.PERMISSION_GRANTED) {
-                Settings.Global.putString(context.getContentResolver(), "private_dns_mode", mode);
                 if (host != null) {
                     Settings.Global.putString(context.getContentResolver(), "private_dns_specifier", host);
                 }
+                Settings.Global.putString(context.getContentResolver(), "private_dns_mode", mode);
                 return true;
             }
         } catch (Throwable ignored) {
@@ -592,6 +604,7 @@ public final class OriginOsTweaksEngine {
             public void run() {
                 final List<PingNodeResult> out = new ArrayList<PingNodeResult>();
                 out.add(probeTcp("KAI Studio (РФ)", "kaistudio.ru", 443));
+                out.add(probeTcp("MagicDNS (ИИ РФ)", HOST_MAGICDNS, 443));
                 out.add(probeTcp("Cloudflare DNS", "1.1.1.1", 443));
                 out.add(probeTcp("Google DNS", "8.8.8.8", 443));
                 out.add(probeTcp("AdGuard DoT", "dns.adguard-dns.com", 443));

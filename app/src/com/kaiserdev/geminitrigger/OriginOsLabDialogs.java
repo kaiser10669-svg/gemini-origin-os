@@ -1943,8 +1943,12 @@ public final class OriginOsLabDialogs {
     // ==================== 10. AI CLOUD REGIONAL & ROUTING DIAGNOSTICS ====================
 
     public static void showAiCloudDiagnosticsDialog(final Activity a) {
+        showAiCloudDiagnosticsDialog(a, null);
+    }
+
+    public static void showAiCloudDiagnosticsDialog(final Activity a, final Runnable onDnsChanged) {
         final Dialog dialog = createBaseDialog(a);
-        LinearLayout card = createModalCard(
+        final LinearLayout card = createModalCard(
                 a,
                 "Диагностика ИИ-облака и региона",
                 "Проверка влияния локальных настроек, DNS, DoH, TLS-хендшейка и региональных ограничений серверов ИИ"
@@ -1977,41 +1981,45 @@ public final class OriginOsLabDialogs {
         detailsBox.setLayoutParams(dLp);
         card.addView(detailsBox);
 
+        LinearLayout dnsBtnBar = new LinearLayout(a);
+        dnsBtnBar.setOrientation(LinearLayout.HORIZONTAL);
+        dnsBtnBar.setPadding(0, dp(a, 12), 0, 0);
+
+        final TextView btnDnsMagic = createPillBtn(a, "DNS → MagicDNS (ИИ РФ)", false);
+        final TextView btnDnsAuto = createPillBtn(a, "DNS → Авто", false);
+        btnDnsMagic.setTextSize(11.5f);
+        btnDnsAuto.setTextSize(11.5f);
+        btnDnsMagic.setPadding(dp(a, 10), dp(a, 9), dp(a, 10), dp(a, 9));
+        btnDnsAuto.setPadding(dp(a, 10), dp(a, 9), dp(a, 10), dp(a, 9));
+        LinearLayout.LayoutParams dmLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.35f);
+        LinearLayout.LayoutParams daLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        daLp.setMargins(dp(a, 8), 0, 0, 0);
+        btnDnsMagic.setLayoutParams(dmLp);
+        btnDnsAuto.setLayoutParams(daLp);
+        dnsBtnBar.addView(btnDnsMagic);
+        dnsBtnBar.addView(btnDnsAuto);
+        card.addView(dnsBtnBar);
+
         LinearLayout btnBar = new LinearLayout(a);
         btnBar.setOrientation(LinearLayout.HORIZONTAL);
         btnBar.setGravity(Gravity.END);
-        btnBar.setPadding(0, dp(a, 14), 0, 0);
+        btnBar.setPadding(0, dp(a, 8), 0, 0);
 
-        final TextView btnDnsAuto = createPillBtn(a, "DNS → Авто", false);
         final TextView btnRetry = createPillBtn(a, "Повторить", false);
         TextView btnClose = createPillBtn(a, "Закрыть", true);
 
-        LinearLayout.LayoutParams m8 = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        );
-        m8.setMargins(dp(a, 6), 0, 0, 0);
-        btnRetry.setLayoutParams(m8);
         LinearLayout.LayoutParams m8b = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
         );
-        m8b.setMargins(dp(a, 6), 0, 0, 0);
+        m8b.setMargins(dp(a, 8), 0, 0, 0);
         btnClose.setLayoutParams(m8b);
 
-        btnDnsAuto.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                GeminiPowerService.performHaptic(a);
-                boolean ok = OriginOsTweaksEngine.applyPrivateDnsPreset(a, OriginOsTweaksEngine.DNS_AUTO);
-                Toast.makeText(a, ok ? "Частный DNS переведён в «Авто»" : "Нужен Shizuku или WRITE_SECURE_SETTINGS", Toast.LENGTH_SHORT).show();
-            }
-        });
         btnClose.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 dialog.dismiss();
             }
         });
-        btnBar.addView(btnDnsAuto);
         btnBar.addView(btnRetry);
         btnBar.addView(btnClose);
         card.addView(btnBar);
@@ -2089,6 +2097,66 @@ public final class OriginOsLabDialogs {
                 });
             }
         };
+
+        btnDnsMagic.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                GeminiPowerService.performHaptic(a);
+                boolean ok = OriginOsTweaksEngine.applyPrivateDnsPreset(a, OriginOsTweaksEngine.DNS_MAGICDNS);
+                if (!ok) {
+                    Toast.makeText(a, "Нужен Shizuku или WRITE_SECURE_SETTINGS", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                Toast.makeText(a, "Включён MagicDNS (dns.magicdns.ru) — перепроверка...", Toast.LENGTH_SHORT).show();
+                if (onDnsChanged != null) {
+                    onDnsChanged.run();
+                }
+                tvVerdictTitle.setText("Переключение на MagicDNS...");
+                tvVerdictTitle.setTextColor(EliteUiComponents.COL_GOLD);
+                tvVerdictBody.setText("Применяем dns.magicdns.ru и заново проверяем доступность Gemini...");
+                card.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (dialog.isShowing() && !a.isFinishing() && !a.isDestroyed()) {
+                            if (onDnsChanged != null) {
+                                onDnsChanged.run();
+                            }
+                            runDiag.run();
+                        }
+                    }
+                }, 700L);
+            }
+        });
+
+        btnDnsAuto.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                GeminiPowerService.performHaptic(a);
+                boolean ok = OriginOsTweaksEngine.applyPrivateDnsPreset(a, OriginOsTweaksEngine.DNS_AUTO);
+                if (!ok) {
+                    Toast.makeText(a, "Нужен Shizuku или WRITE_SECURE_SETTINGS", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                Toast.makeText(a, "Частный DNS переведён в «Авто» — перепроверка...", Toast.LENGTH_SHORT).show();
+                if (onDnsChanged != null) {
+                    onDnsChanged.run();
+                }
+                tvVerdictTitle.setText("Переключение DNS на «Авто»...");
+                tvVerdictTitle.setTextColor(EliteUiComponents.COL_GOLD);
+                tvVerdictBody.setText("Сбрасываем Частный DNS и заново проверяем маршрут...");
+                card.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (dialog.isShowing() && !a.isFinishing() && !a.isDestroyed()) {
+                            if (onDnsChanged != null) {
+                                onDnsChanged.run();
+                            }
+                            runDiag.run();
+                        }
+                    }
+                }, 700L);
+            }
+        });
 
         btnRetry.setOnClickListener(new View.OnClickListener() {
             @Override

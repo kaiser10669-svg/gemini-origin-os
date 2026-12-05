@@ -70,6 +70,8 @@ public class InfoActivity extends Activity {
     private TextView tvLabRamVal;
     private TextView tvLabHzVal;
     private TextView tvBlacklistSub;
+    private TextView tvPrivateDnsCur;
+    private EliteUiComponents.SegmentedChoiceView dnsPresetBar;
 
     // Live Telemetry Controls
     private View headerStatusDot;
@@ -342,7 +344,7 @@ public class InfoActivity extends Activity {
             EliteUiComponents.animateStaggeredEntrance((ViewGroup) activePage, dp);
         }
 
-        // First-launch KAI Studio welcome OR "What's New in v3.9.1" card
+        // First-launch KAI Studio welcome OR "What's New in v3.9.2" card
         if (GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WELCOME_SHOWN_CODE, 0) < 19) {
             shell.postDelayed(new Runnable() {
                 @Override
@@ -352,7 +354,7 @@ public class InfoActivity extends Activity {
                     }
                 }
             }, 260L);
-        } else if (GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WHATS_NEW_SHOWN_CODE, 0) < 29) {
+        } else if (GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WHATS_NEW_SHOWN_CODE, 0) < 30) {
             shell.postDelayed(new Runnable() {
                 @Override
                 public void run() {
@@ -1449,14 +1451,19 @@ public class InfoActivity extends Activity {
                     @Override
                     public void onClick(View v) {
                         GeminiPowerService.performHaptic(InfoActivity.this);
-                        OriginOsLabDialogs.showAiCloudDiagnosticsDialog(InfoActivity.this);
+                        OriginOsLabDialogs.showAiCloudDiagnosticsDialog(InfoActivity.this, new Runnable() {
+                            @Override
+                            public void run() {
+                                refreshLabMiniDashboard();
+                            }
+                        });
                     }
                 }
         ));
         netSheet.addView(createSheetNavRow(
                 EliteUiComponents.ICON_PING_RADAR,
                 "Радар сети и DNS-пинга",
-                "Проверка задержки до kaistudio.ru, 1.1.1.1, 8.8.8.8 и AdGuard",
+                "Проверка задержки до kaistudio.ru, MagicDNS, 1.1.1.1, 8.8.8.8 и AdGuard",
                 true,
                 new View.OnClickListener() {
                     @Override
@@ -1581,8 +1588,15 @@ public class InfoActivity extends Activity {
             int dnsPreset = OriginOsTweaksEngine.getCurrentPrivateDnsPreset(this);
             String dnsTag = (dnsPreset == OriginOsTweaksEngine.DNS_ADGUARD) ? "AdG"
                     : (dnsPreset == OriginOsTweaksEngine.DNS_COMSS ? "Comss"
-                    : (dnsPreset == OriginOsTweaksEngine.DNS_CLOUDFLARE ? "1.1" : "Авто"));
+                    : (dnsPreset == OriginOsTweaksEngine.DNS_CLOUDFLARE ? "1.1"
+                    : (dnsPreset == OriginOsTweaksEngine.DNS_MAGICDNS ? "Magic" : "Авто")));
             tvLabHzVal.setText(s.refreshRateHz + " Гц · " + dnsTag);
+            if (tvPrivateDnsCur != null) {
+                tvPrivateDnsCur.setText("Текущий: " + OriginOsTweaksEngine.getCurrentPrivateDnsLabel(this));
+            }
+            if (dnsPresetBar != null && dnsPresetBar.getSelectedIndex() != dnsPreset) {
+                dnsPresetBar.setSelectedIndex(dnsPreset, true);
+            }
         } catch (Throwable ignored) {
         }
     }
@@ -3477,7 +3491,7 @@ public class InfoActivity extends Activity {
             dialog.getWindow().setDimAmount(0.74f);
         }
 
-        final int verCodeToSave = (int) Math.max(29L, AppUpdateManager.getCurrentVersionCode(this));
+        final int verCodeToSave = (int) Math.max(30L, AppUpdateManager.getCurrentVersionCode(this));
         final Runnable markShown = new Runnable() {
             @Override
             public void run() {
@@ -3664,7 +3678,7 @@ public class InfoActivity extends Activity {
     }
 
     /**
-     * "What's New" changelog modal displayed once after upgrading to v3.9.1
+     * "What's New" changelog modal displayed once after upgrading to v3.9.2
      * and reopenable anytime from System -> Updates. Includes special thanks to Hongmi.
      */
     private void showWhatsNewDialog() {
@@ -3675,7 +3689,7 @@ public class InfoActivity extends Activity {
             dialog.getWindow().setDimAmount(0.76f);
         }
 
-        final int codeToSave = (int) Math.max(29L, AppUpdateManager.getCurrentVersionCode(this));
+        final int codeToSave = (int) Math.max(30L, AppUpdateManager.getCurrentVersionCode(this));
         final Runnable markShown = new Runnable() {
             @Override
             public void run() {
@@ -3712,6 +3726,11 @@ public class InfoActivity extends Activity {
         tvTitle.setPadding(0, 0, 0, dpInt(12));
         card.addView(tvTitle);
 
+        card.addView(createWelcomePillarRow(
+                EliteUiComponents.ICON_DNS_SHIELD,
+                "MagicDNS для Gemini в России",
+                "Добавлен рабочий Private DNS (dns.magicdns.ru) в Лаб, Радар сети и 1-тап переключение в Диагностике ИИ-облака."
+        ));
         card.addView(createWelcomePillarRow(
                 EliteUiComponents.ICON_TERMINAL_BOLT,
                 "Shizuku пунктом №1 без зацикливания",
@@ -4157,13 +4176,14 @@ public class InfoActivity extends Activity {
         txt.setLayoutParams(tLp);
 
         TextView tvT = new TextView(this);
-        tvT.setText("Частный DNS без рекламы (без VPN)");
+        tvT.setText("Частный DNS (реклама и ИИ без VPN)");
         tvT.setTextSize(13.5f);
         tvT.setTypeface(AppTypography.medium());
         tvT.setTextColor(EliteUiComponents.COL_INK);
         txt.addView(tvT);
 
         final TextView tvCur = new TextView(this);
+        tvPrivateDnsCur = tvCur;
         tvCur.setText("Текущий: " + OriginOsTweaksEngine.getCurrentPrivateDnsLabel(this));
         tvCur.setTextSize(11f);
         tvCur.setTextColor(EliteUiComponents.COL_GOLD);
@@ -4174,20 +4194,33 @@ public class InfoActivity extends Activity {
         int curPreset = OriginOsTweaksEngine.getCurrentPrivateDnsPreset(this);
         EliteUiComponents.SegmentedChoiceView dnsBar = new EliteUiComponents.SegmentedChoiceView(
                 this,
-                new String[]{"Авто", "AdGuard", "Comss", "1.1.1.1"},
+                new String[]{"Авто", "AdGuard", "Comss", "1.1.1.1", "MagicDNS"},
                 curPreset
         );
+        dnsPresetBar = dnsBar;
         LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dpInt(36));
         dLp.setMargins(0, dpInt(9), 0, 0);
         dnsBar.setOnChoiceSelectedListener(new EliteUiComponents.SegmentedChoiceView.OnChoiceSelectedListener() {
             @Override
-            public void onChoiceSelected(int index) {
+            public void onChoiceSelected(final int index) {
                 GeminiPowerService.performHaptic(InfoActivity.this);
                 boolean ok = OriginOsTweaksEngine.applyPrivateDnsPreset(InfoActivity.this, index);
                 if (ok) {
-                    tvCur.setText("Текущий: " + OriginOsTweaksEngine.getCurrentPrivateDnsLabel(InfoActivity.this));
+                    tvCur.setText("Текущий: " + OriginOsTweaksEngine.getPrivateDnsLabelForPreset(index));
                     refreshLabMiniDashboard();
+                    tvCur.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (!isFinishing() && !isDestroyed()) {
+                                refreshLabMiniDashboard();
+                            }
+                        }
+                    }, 400L);
                 } else {
+                    int actual = OriginOsTweaksEngine.getCurrentPrivateDnsPreset(InfoActivity.this);
+                    if (dnsPresetBar != null) {
+                        dnsPresetBar.setSelectedIndex(actual, true);
+                    }
                     Toast.makeText(InfoActivity.this, "Нужно право WRITE_SECURE_SETTINGS или активный Shizuku", Toast.LENGTH_LONG).show();
                 }
             }

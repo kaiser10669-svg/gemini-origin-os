@@ -11,13 +11,18 @@
 [![Root](https://img.shields.io/badge/Root-NOT%20REQUIRED-brightgreen?style=for-the-badge)](#)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
 
-[📖 Понятный пошаговый гайд (RU)](docs/GUIDE_RU.md) | [🛠️ Скрипт для ПК (1 клик)](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) | [📥 Скачать APK v3.9.1](releases/Gemini_by_kaiser_v3.9.1.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
+[📖 Понятный пошаговый гайд (RU)](docs/GUIDE_RU.md) | [🛠️ Скрипт для ПК (1 клик)](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) | [📥 Скачать APK v3.9.2](releases/Gemini_by_kaiser_v3.9.2.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
 
 ---
 
 </div>
 
-### 🆕 Что нового в v3.9.1 (Spatial Titanium & Optical Obsidian + Автонастройка Shizuku №1 без зацикливания):
+### 🆕 Что нового в v3.9.2 (MagicDNS для Gemini в РФ + Spatial Titanium):
+- 🌐 **Добавлен рабочий DNS для России для Gemini — `MagicDNS` (`dns.magicdns.ru`):**
+  - Выбирается в 1 тап во вкладке **«Лаб → Частный DNS»** (`Авто` / `AdGuard` / `Comss` / `1.1.1.1` / `MagicDNS`) без VPN и Root;
+  - Добавлена кнопка быстрого переключения **«DNS → MagicDNS (ИИ РФ)»** с авто-перепроверкой прямо в **«Диагностике ИИ-облака»** и узел `dns.magicdns.ru` в **«Радар сети»**.
+
+### Что было в v3.9.1 (Spatial Titanium & Optical Obsidian + Автонастройка Shizuku №1 без зацикливания):
 - ⚡ **Возвращена «Автонастройка через Shizuku» пунктом №1 в Гайде настройки (`Shizuku.bindUserService`):** полное устранение зацикливания на чистой установке благодаря официальному `UserService` AIDL-мосту ([IShizukuShellBridge.java](app/src/com/kaiserdev/geminitrigger/IShizukuShellBridge.java)), 3 ретраям ожидания Binder после возврата из Shizuku на OriginOS, автозапуску сразу после выдачи доступа и автоотметке зависимых шагов (`WRITE_SECURE_SETTINGS`, `AccessibilityService`, Google).
 - 💎 **Ультра-премиальный редизайн Spatial Titanium & Optical Obsidian (`DESIGN.md`):**
   - Кристальный живой космический фон (`Аврора`) включён по умолчанию (без мутного замыливания), поверх — многослойный кинематографичный scrim и процедурное оптическое микро-зерно `64×64` против бандинга OLED (`THEME_STUDIO_MATTE` в 1 клик по кнопке в шапке).
@@ -48,7 +53,7 @@
   - Живой **3D-параллакс от наклона телефона** (`TYPE_GAME_ROTATION_VECTOR`), 2-слойная золотая звёздная пыль, ультра-прозрачный жидкий хрусталь Пульта, **орбитальный блик** по ободку циферблата и **золотая ударная волна** при нажатии. Смена стиля — долгим нажатием по кнопке фона в шапке или в `OriginOS Pro Lab`.
 - **🧪 OriginOS Pro Lab (эксклюзивные функции для китайских Vivo / iQOO на вкладке `Система`)**:
   - **Фикс уведомлений и пушей Vivo (Push Booster):** в 1 клик через Shizuku освобождает установленные мессенджеры, почту и банки (Telegram, WhatsApp, Сбер, Т-Банк, Ozon и др.) от усыпления `Vivo PEM` (`deviceidle whitelist` + `RUN_IN_BACKGROUND` + `active bucket`).
-  - **Частный DNS без рекламы (без VPN):** 1-тап переключение `Авто` / `AdGuard DNS` / `Comss DNS` / `Cloudflare 1.1.1.1` напрямую через `WRITE_SECURE_SETTINGS`.
+  - **Частный DNS (реклама и ИИ без VPN):** 1-тап переключение `Авто` / `AdGuard DNS` / `Comss DNS` / `Cloudflare 1.1.1.1` / `MagicDNS (dns.magicdns.ru)` напрямую через `WRITE_SECURE_SETTINGS`.
   - **Скорость анимаций и 120 Гц:** пресеты `0.5x Молния` / `0.75x Флагман` / `1.0x Штатно` + тумблер приоритета `120 Гц` (`min_refresh_rate`).
 - **⚡ Мульти-действия для Back Tap и Удержания нижней планки**: помимо `Circle to Search`, на каждый жест теперь можно назначить **Голосовой Gemini**, **Перевод экрана (Lens)**, **Аппаратный фонарик**, **Скриншот** или **Блокировку экрана**.
 
