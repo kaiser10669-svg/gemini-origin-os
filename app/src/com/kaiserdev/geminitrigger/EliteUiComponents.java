@@ -118,6 +118,9 @@ public final class EliteUiComponents {
     public static final int ICON_CLIPBOARD_SHIELD = 40;
     public static final int ICON_PALETTE_GLASS = 41;
     public static final int ICON_PING_RADAR = 42;
+    public static final int ICON_GPS_SAT = 43;
+    public static final int ICON_CLOUD_DIAG = 44;
+    public static final int ICON_APP_SHIELD = 45;
 
     public static void attachPressPhysics(final View view, final float minScale) {
         view.setOnTouchListener(new View.OnTouchListener() {
@@ -1213,6 +1216,47 @@ public final class EliteUiComponents {
                 canvas.drawCircle(cx, cy, s * 0.46f, strokePaint);
                 canvas.drawCircle(cx, cy, s * 0.14f, fillPaint);
                 canvas.drawLine(cx, cy, cx + s * 0.62f, cy - s * 0.62f, strokePaint);
+                break;
+            }
+            case ICON_GPS_SAT: {
+                // Precision GNSS crosshair + orbital satellite ring
+                canvas.drawCircle(cx, cy, s * 0.56f, strokePaint);
+                canvas.drawCircle(cx, cy, s * 0.16f, fillPaint);
+                canvas.drawLine(cx, cy - s * 0.94f, cx, cy - s * 0.56f, strokePaint);
+                canvas.drawLine(cx, cy + s * 0.56f, cx, cy + s * 0.94f, strokePaint);
+                canvas.drawLine(cx - s * 0.94f, cy, cx - s * 0.56f, cy, strokePaint);
+                canvas.drawLine(cx + s * 0.56f, cy, cx + s * 0.94f, cy, strokePaint);
+                break;
+            }
+            case ICON_CLOUD_DIAG: {
+                // Cloud silhouette + diagnostic pulse dot
+                path.reset();
+                path.moveTo(cx - s * 0.60f, cy + s * 0.54f);
+                path.lineTo(cx + s * 0.60f, cy + s * 0.54f);
+                path.quadTo(cx + s * 0.96f, cy + s * 0.54f, cx + s * 0.92f, cy + s * 0.10f);
+                path.quadTo(cx + s * 0.88f, cy - s * 0.24f, cx + s * 0.48f, cy - s * 0.24f);
+                path.quadTo(cx + s * 0.36f, cy - s * 0.78f, cx - s * 0.14f, cy - s * 0.68f);
+                path.quadTo(cx - s * 0.62f, cy - s * 0.58f, cx - s * 0.60f, cy - s * 0.12f);
+                path.quadTo(cx - s * 0.96f, cy - s * 0.04f, cx - s * 0.92f, cy + s * 0.28f);
+                path.quadTo(cx - s * 0.88f, cy + s * 0.54f, cx - s * 0.60f, cy + s * 0.54f);
+                path.close();
+                canvas.drawPath(path, strokePaint);
+                canvas.drawCircle(cx, cy + s * 0.12f, s * 0.16f, fillPaint);
+                break;
+            }
+            case ICON_APP_SHIELD: {
+                // Shield with pause bars (auto-pause blacklist)
+                path.reset();
+                path.moveTo(cx, cy - s * 0.92f);
+                path.lineTo(cx + s * 0.78f, cy - s * 0.56f);
+                path.lineTo(cx + s * 0.78f, cy + s * 0.06f);
+                path.quadTo(cx + s * 0.68f, cy + s * 0.72f, cx, cy + s * 0.96f);
+                path.quadTo(cx - s * 0.68f, cy + s * 0.72f, cx - s * 0.78f, cy + s * 0.06f);
+                path.lineTo(cx - s * 0.78f, cy - s * 0.56f);
+                path.close();
+                canvas.drawPath(path, strokePaint);
+                canvas.drawLine(cx - s * 0.22f, cy - s * 0.26f, cx - s * 0.22f, cy + s * 0.32f, strokePaint);
+                canvas.drawLine(cx + s * 0.22f, cy - s * 0.26f, cx + s * 0.22f, cy + s * 0.32f, strokePaint);
                 break;
             }
             default: {

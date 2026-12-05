@@ -45,9 +45,24 @@ if ($LASTEXITCODE -ne 0) { throw "jar pack failed" }
 if ($LASTEXITCODE -ne 0) { throw "R8 optimization failed" }
 if (-not (Test-Path "$outDir\classes.dex")) { throw "classes.dex was not generated" }
 
-Write-Host "5. Packaging..."
+Write-Host "4b. D8 debug DEX..."
+$dbgOut = "$outDir\debug_dex"
+New-Item -ItemType Directory -Force -Path $dbgOut | Out-Null
+& java.exe -cp "$buildTools\lib\d8.jar" com.android.tools.r8.D8 `
+    --debug `
+    --min-api 30 `
+    --lib $androidJar `
+    --output "$dbgOut" `
+    "$outDir\app_classes.jar" "$shizukuJar" "$hiddenApiJar"
+if ($LASTEXITCODE -ne 0) { throw "D8 debug DEX failed" }
+
+Write-Host "5. Packaging release & debug APKs..."
+Copy-Item "$outDir\unsigned.apk" "$outDir\unsigned_debug.apk" -Force
 jar.exe uf "$outDir\unsigned.apk" -C "$outDir" classes.dex
 & "$buildTools\zipalign.exe" -f -p 4 "$outDir\unsigned.apk" "$outDir\aligned.apk"
+
+jar.exe uf "$outDir\unsigned_debug.apk" -C "$dbgOut" classes.dex
+& "$buildTools\zipalign.exe" -f -p 4 "$outDir\unsigned_debug.apk" "$outDir\aligned_debug.apk"
 
 $apkRelease = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.2.apk"
 $apkReleaseV330 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.3.0.apk"
@@ -60,7 +75,10 @@ $apkReleaseV360 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.6.0.apk
 $apkReleaseV361 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.6.1.apk"
 $apkReleaseV362 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.6.2.apk"
 $apkReleaseV370 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.7.0.apk"
+$apkReleaseV380 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.8.0.apk"
+$apkDebugV380 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.8.0_debug.apk"
 & "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkRelease "$outDir\aligned.apk"
+& "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkDebugV380 "$outDir\aligned_debug.apk"
 Copy-Item $apkRelease $apkReleaseV330 -Force
 Copy-Item $apkRelease $apkReleaseV331 -Force
 Copy-Item $apkRelease $apkReleaseV332 -Force
@@ -71,8 +89,9 @@ Copy-Item $apkRelease $apkReleaseV360 -Force
 Copy-Item $apkRelease $apkReleaseV361 -Force
 Copy-Item $apkRelease $apkReleaseV362 -Force
 Copy-Item $apkRelease $apkReleaseV370 -Force
+Copy-Item $apkRelease $apkReleaseV380 -Force
 Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v3.2.apk" -Force
-Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v3.7.0.apk" -Force
+Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v3.8.0.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.2_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.3.0_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.3.1_4PDA.apk" -Force
@@ -84,14 +103,15 @@ Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.6.0_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.6.1_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.6.2_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.7.0_4PDA.apk" -Force
+Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.8.0_4PDA.apk" -Force
 
 # Auto-generate OTA manifest releases/gemini-latest.json with real SHA-256 and exact APK byte size
 $manifestXml = Get-Content "C:\vivo\gemini-origin-os\app\AndroidManifest.xml" -Raw
-$vCode = if ($manifestXml -match 'android:versionCode="(\d+)"') { [int]$matches[1] } else { 24 }
-$vName = if ($manifestXml -match 'android:versionName="([^"]+)"') { $matches[1] } else { "3.7.0-by-kaiser" }
+$vCode = if ($manifestXml -match 'android:versionCode="(\d+)"') { [int]$matches[1] } else { 25 }
+$vName = if ($manifestXml -match 'android:versionName="([^"]+)"') { $matches[1] } else { "3.8.0-by-kaiser" }
 $shortVer = ($vName -split '-')[0]
-$apkBytes = (Get-Item $apkReleaseV370).Length
-$apkSha256 = (Get-FileHash -Path $apkReleaseV370 -Algorithm SHA256).Hash.ToLowerInvariant()
+$apkBytes = (Get-Item $apkReleaseV380).Length
+$apkSha256 = (Get-FileHash -Path $apkReleaseV380 -Algorithm SHA256).Hash.ToLowerInvariant()
 $otaObj = [ordered]@{
     versionCode  = $vCode
     versionName  = $vName
@@ -101,9 +121,11 @@ $otaObj = [ordered]@{
     sha256       = $apkSha256
     releasedAt   = (Get-Date -Format "yyyy-MM-dd")
     changelog    = @(
-        "Новый компактный раздел «Лаб» (OriginOS Pro Lab) в нижней панели — все твики и утилиты собраны аккуратно по категориям и диалогам, а вкладка «Система» стала лёгкой и чистой",
-        "10+ новых флагманских функций для Vivo/iQOO: Живой ваттметр батареи (Вт, мА, °C, циклы, ОЗУ), Скрытые меню 4G/5G (RadioInfo) и Vivo CIT, Радар сети/DNS-пинга, Тюнер DPI + Таймаут + «Не гасить на зарядке», AMOLED-тестер (5% серый тинт/выгорание), Турбо-очистка кэша (Trim Caches) и ART bg-dexopt-job, Студия вибромотора X-Axis",
-        "Настройка плотности дымчатого стекла (Лёгкое / Баланс / Контраст), тумблер 3D-параллакса и 9 действий для Back Tap / нижней планки (добавлены Звук/Вибро, Камера и Очистка буфера обмена)"
+        "Главный переключатель Master Switch в 1 клик + плитка в шторке уведомлений: мгновенно ставит на паузу все перехваты, оверлеи, сенсоры и видео-фон без отзыва прав — и так же быстро восстанавливает прежнюю конфигурацию",
+        "Исправлен баг Vivo VTouch в камере: режим «Сканирование» (QR / документы) больше не выкидывает в «Фото»",
+        "Устранён конфликт с тяжёлыми оффлайн-моделями ИИ (PocketPal, MLC, Termux, BlueLM): убран постоянный поток событий Accessibility, снижена нагрузка на CPU/RAM и добавлен список исключений приложений (авто-пауза)",
+        "Новый модуль «Улучшение GPS и A-GPS» (обновление альманахов XTRA + живой монитор спутников GPS/ГЛОНАСС/Galileo/BeiDou без Shizuku, а также смена SUPL/NTP с проверкой TCP через Shizuku/ADB) и «Диагностика ИИ-облака» (DNS, DoH, TLS, HTTP 403/451/429)",
+        "Отдельное спасибо тестировщику Hongmi за найденные баги и помощь в улучшении приложения!"
     )
 }
 $otaJson = $otaObj | ConvertTo-Json -Depth 4

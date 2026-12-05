@@ -44,6 +44,7 @@ public class InfoActivity extends Activity {
 
     // Header & Stage Views
     private static final String EXTRA_INITIAL_TAB = "extra_initial_tab";
+    private static final int REQ_LOCATION_AGPS = 4091;
     private LinearLayout topBar;
     private FrameLayout stageContainer;
     private View tabCockpitView;
@@ -52,10 +53,17 @@ public class InfoActivity extends Activity {
     private View tabSystemView;
     private EliteUiComponents.SegmentedDockView bottomDock;
 
-    // Lab Mini-Dashboard Live Telemetry
+    // Master 1-Click Switch UI (Top of Cockpit, synced with MasterToggleTileService)
+    private View masterStatusDot;
+    private TextView tvMasterTitle;
+    private TextView tvMasterSub;
+    private EliteUiComponents.PrecisionSwitchView masterSwitch;
+
+    // Lab Mini-Dashboard Live Telemetry & Blacklist Subtitle
     private TextView tvLabBatVal;
     private TextView tvLabRamVal;
     private TextView tvLabHzVal;
+    private TextView tvBlacklistSub;
 
     // Live Telemetry Controls
     private View headerStatusDot;
@@ -169,7 +177,8 @@ public class InfoActivity extends Activity {
         videoBgView.setBackgroundTheme(bgTheme);
         boolean gyroOn = GeminiPowerService.isPrefEnabled(this, GeminiPowerService.PREF_GYRO_PARALLAX, true);
         videoBgView.setGyroParallaxEnabled(gyroOn);
-        boolean liveBgEnabled = GeminiPowerService.isPrefEnabled(this, GeminiPowerService.PREF_LIVE_VIDEO_BG, true);
+        boolean masterOnInit = GeminiPowerService.isMasterEnabled(this);
+        boolean liveBgEnabled = masterOnInit && GeminiPowerService.isPrefEnabled(this, GeminiPowerService.PREF_LIVE_VIDEO_BG, true);
         videoBgView.setLiveVideoEnabled(liveBgEnabled);
         shell.addView(videoBgView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -269,7 +278,7 @@ public class InfoActivity extends Activity {
         refreshLabMiniDashboard();
         checkUpdatesAndApplyUi(false);
 
-        // First-launch KAI Studio welcome presentation for v3.5.x release branch
+        // First-launch KAI Studio welcome OR "What's New in v3.8.0" card (with credit to tester Hongmi)
         if (GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WELCOME_SHOWN_CODE, 0) < 19) {
             shell.postDelayed(new Runnable() {
                 @Override
@@ -279,6 +288,15 @@ public class InfoActivity extends Activity {
                     }
                 }
             }, 260L);
+        } else if (GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WHATS_NEW_SHOWN_CODE, 0) < 25) {
+            shell.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (!isFinishing() && !isDestroyed()) {
+                        showWhatsNewDialog();
+                    }
+                }
+            }, 300L);
         }
     }
 
@@ -524,6 +542,92 @@ public class InfoActivity extends Activity {
         });
         cockpitUpdateBanner = updBanner;
         page.addView(updBanner);
+
+        // 1-Click Master Switch Card (Pauses/resumes all interceptions, overlays, sensors & live video)
+        LinearLayout masterCard = new LinearLayout(this);
+        masterCard.setOrientation(LinearLayout.HORIZONTAL);
+        masterCard.setGravity(Gravity.CENTER_VERTICAL);
+        masterCard.setPadding(dpInt(14), dpInt(13), dpInt(14), dpInt(13));
+        masterCard.setBackground(new EliteUiComponents.MachinedGlassDrawable(dp, 20f, true));
+        LinearLayout.LayoutParams mcLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        mcLp.setMargins(0, dpInt(2), 0, dpInt(10));
+        masterCard.setLayoutParams(mcLp);
+
+        masterStatusDot = createLedDot(EliteUiComponents.COL_LED_GREEN);
+        LinearLayout.LayoutParams mdLp = new LinearLayout.LayoutParams(dpInt(9), dpInt(9));
+        mdLp.setMargins(0, 0, dpInt(11), 0);
+        masterStatusDot.setLayoutParams(mdLp);
+        masterCard.addView(masterStatusDot);
+
+        LinearLayout mCol = new LinearLayout(this);
+        mCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams mColLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        mColLp.setMargins(0, 0, dpInt(8), 0);
+        mCol.setLayoutParams(mColLp);
+
+        tvMasterTitle = new TextView(this);
+        tvMasterTitle.setText("Приложение активно");
+        tvMasterTitle.setTextSize(14f);
+        tvMasterTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvMasterTitle.setTextColor(EliteUiComponents.COL_INK);
+        tvMasterTitle.setShadowLayer(3f, 0f, 1f, 0xCC000000);
+        mCol.addView(tvMasterTitle);
+
+        tvMasterSub = new TextView(this);
+        tvMasterSub.setText("Вкл / Пауза всего в 1 клик (для оффлайн-ИИ и камеры)");
+        tvMasterSub.setTextSize(11f);
+        tvMasterSub.setTextColor(EliteUiComponents.COL_SECONDARY);
+        tvMasterSub.setPadding(0, dpInt(2), 0, 0);
+        mCol.addView(tvMasterSub);
+        masterCard.addView(mCol);
+
+        TextView btnTilePin = new TextView(this);
+        btnTilePin.setText("Плитка");
+        btnTilePin.setTextSize(10.5f);
+        btnTilePin.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        btnTilePin.setTextColor(EliteUiComponents.COL_GOLD);
+        btnTilePin.setPadding(dpInt(9), dpInt(5), dpInt(9), dpInt(5));
+        btnTilePin.setBackground(new EliteUiComponents.MachinedGlassDrawable(
+                dp, 999f, EliteUiComponents.COL_WELL, 0xD40A0D16,
+                0x52F3D48E, 0x1EFFFFFF, 0x08FFFFFF
+        ));
+        LinearLayout.LayoutParams tpLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        tpLp.setMargins(0, 0, dpInt(8), 0);
+        btnTilePin.setLayoutParams(tpLp);
+        btnTilePin.setClickable(true);
+        EliteUiComponents.attachPressPhysics(btnTilePin, 0.94f);
+        btnTilePin.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                GeminiPowerService.performHaptic(InfoActivity.this);
+                requestAddTile(MasterToggleTileService.class, "Gemini · Пауза");
+            }
+        });
+        masterCard.addView(btnTilePin);
+
+        masterSwitch = new EliteUiComponents.PrecisionSwitchView(this, GeminiPowerService.isMasterEnabled(this));
+        masterSwitch.setOnToggleListener(new EliteUiComponents.PrecisionSwitchView.OnToggleListener() {
+            @Override
+            public void onToggle(boolean checked) {
+                applyMasterSwitchFromUi(checked);
+            }
+        });
+        masterCard.addView(masterSwitch);
+        masterCard.setClickable(true);
+        masterCard.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                boolean next = !masterSwitch.isChecked();
+                masterSwitch.setChecked(next, true);
+                applyMasterSwitchFromUi(next);
+            }
+        });
+        page.addView(masterCard);
 
         // Focal Instrument Card (Ultra-Clear Floating Crystal Showcase over Live 3D Backdrop)
         LinearLayout heroCard = new LinearLayout(this);
@@ -831,7 +935,7 @@ public class InfoActivity extends Activity {
         sheetSwitches.addView(createSwitchRow(
                 EliteUiComponents.ICON_VIEWFINDER,
                 "Перехват Vivo VTouch",
-                "Глобальный поиск вместо китайского распознавания",
+                "Глобальный поиск вместо китайского (режим «Сканирование» в камере защищён)",
                 GeminiPowerService.PREF_VTOUCH_CTS,
                 true,
                 true
@@ -873,11 +977,22 @@ public class InfoActivity extends Activity {
         sheetTiles.addView(createTileAdderRow(
                 "Circle to Search",
                 "Мгновенный поиск по содержимому экрана",
-                false,
+                true,
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
                         requestAddTile(CircleTileService.class, "Circle to Search");
+                    }
+                }
+        ));
+        sheetTiles.addView(createTileAdderRow(
+                "Пауза / Вкл всего (1 клик)",
+                "Мгновенная остановка перехватов, сенсоров и оверлеев из шторки",
+                false,
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        requestAddTile(MasterToggleTileService.class, "Gemini · Пауза");
                     }
                 }
         ));
@@ -1322,6 +1437,32 @@ public class InfoActivity extends Activity {
         netSheet.addView(createPrivateDnsRow());
         netSheet.addView(createRowDivider(dpInt(62)));
         netSheet.addView(createSheetNavRow(
+                EliteUiComponents.ICON_GPS_SAT,
+                "Улучшение GPS и A-GPS (XTRA + SUPL)",
+                "Обновление альманахов без Shizuku, живой монитор спутников и смена SUPL",
+                true,
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        GeminiPowerService.performHaptic(InfoActivity.this);
+                        openAgpsDialogWithPermission();
+                    }
+                }
+        ));
+        netSheet.addView(createSheetNavRow(
+                EliteUiComponents.ICON_CLOUD_DIAG,
+                "Диагностика ИИ-облака и региона",
+                "Аудит DNS / DoH / TLS / HTTP 403/451/429 и проверка маршрута Gemini",
+                true,
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        GeminiPowerService.performHaptic(InfoActivity.this);
+                        OriginOsLabDialogs.showAiCloudDiagnosticsDialog(InfoActivity.this);
+                    }
+                }
+        ));
+        netSheet.addView(createSheetNavRow(
                 EliteUiComponents.ICON_PING_RADAR,
                 "Радар сети и DNS-пинга",
                 "Проверка задержки до kaistudio.ru, 1.1.1.1, 8.8.8.8 и AdGuard",
@@ -1353,6 +1494,9 @@ public class InfoActivity extends Activity {
         page.addView(createSectionCaption("ЭКРАН, ЖЕЛЕЗО И УСКОРЕНИЕ"));
 
         LinearLayout hwSheet = createMachinedSheet();
+        tvBlacklistSub = new TextView(this);
+        hwSheet.addView(createBlacklistNavRow());
+        hwSheet.addView(createRowDivider(dpInt(62)));
         hwSheet.addView(createSheetNavRow(
                 EliteUiComponents.ICON_SPEED_120,
                 "Тюнер экрана, 120 Гц, DPI и таймаута",
@@ -1510,6 +1654,20 @@ public class InfoActivity extends Activity {
         updateSheet.addView(createUpdateCheckRow());
         updateSheet.addView(createRowDivider(dpInt(62)));
         updateSheet.addView(createAutoUpdateToggleRow());
+        updateSheet.addView(createRowDivider(dpInt(62)));
+        updateSheet.addView(createSheetNavRow(
+                EliteUiComponents.ICON_INFO_STUDIO,
+                "Что нового в v3.8.0",
+                "Полный список изменений и благодарности релиза",
+                false,
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        GeminiPowerService.performHaptic(InfoActivity.this);
+                        showWhatsNewDialog();
+                    }
+                }
+        ));
         page.addView(updateSheet);
 
         page.addView(createSectionCaption("РАЗРЕШЕНИЯ ORIGINOS 7"));
@@ -2105,11 +2263,118 @@ public class InfoActivity extends Activity {
         }
     }
 
+    private void applyMasterSwitchFromUi(boolean enabled) {
+        if (enabled) {
+            GeminiPowerService.performHaptic(this);
+        }
+        GeminiPowerService.setMasterEnabled(this, enabled);
+        if (videoBgView != null) {
+            boolean wantVideo = enabled && GeminiPowerService.isPrefEnabled(this, GeminiPowerService.PREF_LIVE_VIDEO_BG, true);
+            videoBgView.setLiveVideoEnabled(wantVideo);
+            if (btnVideoToggle != null) {
+                btnVideoToggle.setIconState(
+                        wantVideo ? EliteUiComponents.ICON_PAUSE : EliteUiComponents.ICON_PLAY,
+                        wantVideo
+                );
+            }
+        }
+        if (!enabled) {
+            // Hint GC when pausing so RAM is freed immediately for heavy offline AI models
+            Runtime.getRuntime().gc();
+        }
+        updateStatusIndicators();
+        Toast.makeText(
+                this,
+                enabled ? "Приложение активно — все функции восстановлены" : "Пауза: перехваты, оверлеи, сенсоры и видео остановлены",
+                Toast.LENGTH_SHORT
+        ).show();
+    }
+
+    private LinearLayout createBlacklistNavRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dpInt(15), dpInt(13), dpInt(15), dpInt(13));
+        row.setClickable(true);
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                GeminiPowerService.performHaptic(InfoActivity.this);
+                OriginOsLabDialogs.showAppBlacklistDialog(InfoActivity.this, new Runnable() {
+                    @Override
+                    public void run() {
+                        updateStatusIndicators();
+                    }
+                });
+            }
+        });
+
+        row.addView(new EliteUiComponents.MonochromeIconWell(this, EliteUiComponents.ICON_APP_SHIELD, 34, true));
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        colLp.setMargins(dpInt(13), 0, dpInt(8), 0);
+        col.setLayoutParams(colLp);
+
+        TextView tvT = new TextView(this);
+        tvT.setText("Исключения приложений (Оффлайн-ИИ)");
+        tvT.setTextSize(14f);
+        tvT.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tvT.setTextColor(EliteUiComponents.COL_INK);
+        col.addView(tvT);
+
+        int count = GeminiPowerService.getExcludedPackages(this).size();
+        tvBlacklistSub.setText("Авто-пауза перехватов и сенсоров (" + count + " в списке)");
+        tvBlacklistSub.setTextSize(11.5f);
+        tvBlacklistSub.setTextColor(EliteUiComponents.COL_GOLD);
+        tvBlacklistSub.setPadding(0, dpInt(2), 0, 0);
+        col.addView(tvBlacklistSub);
+        row.addView(col);
+
+        TextView chev = new TextView(this);
+        chev.setText("›");
+        chev.setTextSize(20f);
+        chev.setTextColor(EliteUiComponents.COL_GOLD);
+        row.addView(chev);
+        return row;
+    }
+
+    private void openAgpsDialogWithPermission() {
+        OriginOsLabDialogs.showAgpsDialog(this, new Runnable() {
+            @Override
+            public void run() {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    requestPermissions(new String[]{
+                            "android.permission.ACCESS_FINE_LOCATION",
+                            "android.permission.ACCESS_COARSE_LOCATION"
+                    }, REQ_LOCATION_AGPS);
+                }
+            }
+        });
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_LOCATION_AGPS) {
+            boolean granted = grantResults != null && grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            if (granted) {
+                openAgpsDialogWithPermission();
+            } else {
+                Toast.makeText(this, "Без доступа к геолокации монитор спутников и XTRA недоступны", Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
     private void updateStatusIndicators() {
         if (headerStatusText == null) {
             return;
         }
+        boolean masterOn = GeminiPowerService.isMasterEnabled(this);
         boolean a11yActive = GeminiPowerService.instance != null;
+        boolean effectiveActive = masterOn && a11yActive;
         boolean shizukuInstalled = ShizukuHelper.isShizukuInstalled(this);
         boolean shizukuRunning = GeminiPowerService.isShizukuRunning(this);
         boolean shizukuPerm = ShizukuHelper.hasPermission();
@@ -2117,22 +2382,59 @@ public class InfoActivity extends Activity {
                 == PackageManager.PERMISSION_GRANTED;
         int triggers = GeminiPowerService.getTriggerCount();
 
+        // Sync 1-Click Master Switch Card & Video Background with QS Tile / Prefs
+        if (masterSwitch != null && masterSwitch.isChecked() != masterOn) {
+            masterSwitch.setChecked(masterOn, false);
+        }
+        if (masterStatusDot != null) {
+            setLedColor(masterStatusDot, masterOn ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_LED_AMBER);
+        }
+        if (tvMasterTitle != null) {
+            tvMasterTitle.setText(masterOn ? "Приложение активно" : "На паузе · 0% нагрузки");
+            tvMasterTitle.setTextColor(masterOn ? EliteUiComponents.COL_INK : EliteUiComponents.COL_GOLD);
+        }
+        if (tvMasterSub != null) {
+            tvMasterSub.setText(masterOn
+                    ? "Вкл / Пауза всего в 1 клик (для оффлайн-ИИ и камеры)"
+                    : "Перехваты, сенсоры, оверлеи и видео-фон остановлены");
+        }
+        if (videoBgView != null) {
+            boolean wantVideo = masterOn && GeminiPowerService.isPrefEnabled(this, GeminiPowerService.PREF_LIVE_VIDEO_BG, true);
+            if (videoBgView.isLiveVideoEnabled() != wantVideo) {
+                videoBgView.setLiveVideoEnabled(wantVideo);
+            }
+            if (btnVideoToggle != null) {
+                btnVideoToggle.setIconState(
+                        wantVideo ? EliteUiComponents.ICON_PAUSE : EliteUiComponents.ICON_PLAY,
+                        wantVideo
+                );
+            }
+        }
+        if (tvBlacklistSub != null) {
+            int blkCount = GeminiPowerService.getExcludedPackages(this).size();
+            tvBlacklistSub.setText("Авто-пауза перехватов и сенсоров (" + blkCount + " в списке)");
+        }
+
         // Top Bar Status Pill
-        setLedColor(headerStatusDot, a11yActive ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_LED_AMBER);
-        headerStatusText.setText(a11yActive ? "Активен" : "Ожидание");
-        headerStatusText.setTextColor(a11yActive ? EliteUiComponents.COL_PLATINUM : EliteUiComponents.COL_GOLD);
+        setLedColor(headerStatusDot, effectiveActive ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_LED_AMBER);
+        headerStatusText.setText(!masterOn ? "На паузе" : (a11yActive ? "Активен" : "Ожидание"));
+        headerStatusText.setTextColor(effectiveActive ? EliteUiComponents.COL_PLATINUM : EliteUiComponents.COL_GOLD);
 
         // Cockpit Dial & Readout
         if (triggerDial != null) {
-            triggerDial.setServiceActive(a11yActive);
+            triggerDial.setServiceActive(effectiveActive);
         }
         if (tvCockpitHeadline != null) {
-            tvCockpitHeadline.setText(a11yActive ? "Голосовой мост готов" : "Служба перехвата выключена");
+            tvCockpitHeadline.setText(!masterOn
+                    ? "Режим полной паузы"
+                    : (a11yActive ? "Голосовой мост готов" : "Служба перехвата выключена"));
         }
         if (tvCockpitSubline != null) {
-            tvCockpitSubline.setText(a11yActive
-                    ? "Удержание питания 0,5 с  ·  Нажмите диск для проверки"
-                    : "Откройте вкладку «Система» для включения перехвата");
+            tvCockpitSubline.setText(!masterOn
+                    ? "Включите главный тумблер сверху или плитку в шторке"
+                    : (a11yActive
+                            ? "Удержание питания 0,5 с  ·  Нажмите диск для проверки"
+                            : "Откройте вкладку «Система» для включения перехвата"));
         }
 
         // Cockpit Telemetry Bar
@@ -2376,7 +2678,9 @@ public class InfoActivity extends Activity {
                     ComponentName comp = new ComponentName(this, tileServiceClass);
                     int tileIconRes = CircleTileService.class.equals(tileServiceClass)
                             ? R.drawable.ic_qs_circle
-                            : R.drawable.ic_qs_gemini;
+                            : (MasterToggleTileService.class.equals(tileServiceClass)
+                                    ? R.drawable.ic_qs_power
+                                    : R.drawable.ic_qs_gemini);
                     sbm.requestAddTileService(
                             comp,
                             tileLabel,
@@ -3327,6 +3631,15 @@ public class InfoActivity extends Activity {
         });
         card.addView(btnContinue);
 
+        TextView tvHongmi = new TextView(this);
+        tvHongmi.setText("Особая благодарность тестировщику Hongmi за поиск багов и вклад в этот релиз.");
+        tvHongmi.setTextSize(11.3f);
+        tvHongmi.setLineSpacing(dpInt(2), 1f);
+        tvHongmi.setGravity(Gravity.CENTER);
+        tvHongmi.setTextColor(EliteUiComponents.COL_GOLD);
+        tvHongmi.setPadding(dpInt(4), dpInt(13), dpInt(4), dpInt(2));
+        card.addView(tvHongmi);
+
         outer.addView(card);
         scrollOuter.addView(outer);
         dialog.setContentView(scrollOuter);
@@ -3335,6 +3648,127 @@ public class InfoActivity extends Activity {
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
             );
+        }
+        dialog.show();
+    }
+
+    /**
+     * "What's New" changelog modal displayed once after upgrading to v3.8.0
+     * and reopenable anytime from System -> Updates. Includes special thanks to Hongmi.
+     */
+    private void showWhatsNewDialog() {
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            dialog.getWindow().setDimAmount(0.76f);
+        }
+
+        final int codeToSave = (int) Math.max(25L, AppUpdateManager.getCurrentVersionCode(this));
+        final Runnable markShown = new Runnable() {
+            @Override
+            public void run() {
+                GeminiPowerService.setPrefInt(InfoActivity.this, GeminiPowerService.PREF_WHATS_NEW_SHOWN_CODE, codeToSave);
+            }
+        };
+        dialog.setOnCancelListener(new android.content.DialogInterface.OnCancelListener() {
+            @Override
+            public void onCancel(android.content.DialogInterface d) {
+                markShown.run();
+            }
+        });
+
+        ScrollView scrollOuter = new ScrollView(this);
+        scrollOuter.setVerticalScrollBarEnabled(false);
+
+        LinearLayout outer = new LinearLayout(this);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setPadding(dpInt(16), dpInt(18), dpInt(16), dpInt(18));
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dpInt(20), dpInt(20), dpInt(20), dpInt(18));
+        card.setBackground(new EliteUiComponents.MachinedGlassDrawable(
+                dp, 24f,
+                EliteUiComponents.COL_SOLID_SURFACE_TOP, EliteUiComponents.COL_SOLID_SURFACE_BOT,
+                0x66F3D48E, 0x24FFFFFF, 0x0CFFFFFF
+        ));
+
+        TextView tvEyebrow = new TextView(this);
+        tvEyebrow.setText("ЧТО НОВОГО  ·  V" + AppUpdateManager.getShortCurrentVersion(this));
+        tvEyebrow.setTextSize(10.5f);
+        tvEyebrow.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvEyebrow.setLetterSpacing(0.16f);
+        tvEyebrow.setTextColor(EliteUiComponents.COL_GOLD);
+        card.addView(tvEyebrow);
+
+        TextView tvTitle = new TextView(this);
+        tvTitle.setText("Пакет исправлений и инженерных модулей");
+        tvTitle.setTextSize(18f);
+        tvTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvTitle.setTextColor(EliteUiComponents.COL_INK);
+        tvTitle.setPadding(0, dpInt(8), 0, dpInt(12));
+        card.addView(tvTitle);
+
+        card.addView(createWelcomePillarRow(
+                EliteUiComponents.ICON_POWER,
+                "Master Switch + плитка в шторке (1 клик)",
+                "Мгновенная пауза всех перехватов, сенсоров, оверлеев и видео-фона без отзыва прав — и такое же быстрое восстановление."
+        ));
+        card.addView(createWelcomePillarRow(
+                EliteUiComponents.ICON_CAMERA_APERTURE,
+                "Фикс Vivo VTouch в камере",
+                "Режим «Сканирование» (QR / документы) в стоковой камере Vivo больше не выбрасывает обратно в «Фото»."
+        ));
+        card.addView(createWelcomePillarRow(
+                EliteUiComponents.ICON_APP_SHIELD,
+                "Стабильная работа оффлайн-моделей ИИ",
+                "Убран лишний поток событий Accessibility, снижена нагрузка на CPU/RAM и добавлены исключения приложений (PocketPal, MLC, Termux, BlueLM)."
+        ));
+        card.addView(createWelcomePillarRow(
+                EliteUiComponents.ICON_GPS_SAT,
+                "Модуль A-GPS и диагностика ИИ-облака",
+                "Обновление альманахов XTRA + живой монитор спутников (без Shizuku), смена SUPL/NTP с TCP-проверкой и аудит DNS/TLS/региона Gemini."
+        ));
+
+        TextView tvThanks = new TextView(this);
+        tvThanks.setText("Особая благодарность тестировщику Hongmi за поиск багов и вклад в этот релиз.");
+        tvThanks.setTextSize(11.8f);
+        tvThanks.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tvThanks.setLineSpacing(dpInt(2), 1f);
+        tvThanks.setGravity(Gravity.CENTER);
+        tvThanks.setTextColor(EliteUiComponents.COL_GOLD);
+        tvThanks.setPadding(dpInt(10), dpInt(10), dpInt(10), dpInt(10));
+        LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        thLp.setMargins(0, dpInt(6), 0, dpInt(12));
+        tvThanks.setLayoutParams(thLp);
+        tvThanks.setBackground(new EliteUiComponents.MachinedGlassDrawable(
+                dp, 12f, EliteUiComponents.COL_WELL, 0xD40A0D16,
+                0x4AF3D48E, 0x18FFFFFF, 0x08FFFFFF
+        ));
+        card.addView(tvThanks);
+
+        TextView btnOk = createDialogPillButton("Отлично", true);
+        btnOk.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ));
+        btnOk.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                GeminiPowerService.performHaptic(InfoActivity.this);
+                markShown.run();
+                dialog.dismiss();
+            }
+        });
+        card.addView(btnOk);
+
+        outer.addView(card);
+        scrollOuter.addView(outer);
+        dialog.setContentView(scrollOuter);
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setLayout(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         }
         dialog.show();
     }

@@ -166,10 +166,11 @@ public final class BackTapDetector implements SensorEventListener {
         }
         resetState();
         try {
-            boolean ok = sensorManager.registerListener(this, accelSensor, SensorManager.SENSOR_DELAY_GAME);
+            // 25ms (40 Hz) keeps double-tap crisp while cutting sensor IPC wakeups & CPU load for offline AI models
+            boolean ok = sensorManager.registerListener(this, accelSensor, 25000);
             if (ok) {
                 if (gyroSensor != null) {
-                    sensorManager.registerListener(this, gyroSensor, SensorManager.SENSOR_DELAY_GAME);
+                    sensorManager.registerListener(this, gyroSensor, 33000);
                 }
                 registered = true;
             }

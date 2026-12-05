@@ -1,12 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.kaiserdev.geminitrigger"
-    android:versionCode="24"
-    android:versionName="3.7.0-by-kaiser">
+    android:versionCode="25"
+    android:versionName="3.8.0-by-kaiser">
 
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="34" />
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_LOCATION_EXTRA_COMMANDS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
@@ -133,6 +137,10 @@
         <intent>
             <action android:name="android.view.InputMethod" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
     </queries>
 
     <application
@@ -257,6 +265,18 @@
             android:name=".CircleTileService"
             android:label="@string/cts_tile_name"
             android:icon="@drawable/ic_qs_circle"
+            android:directBootAware="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".MasterToggleTileService"
+            android:label="@string/master_tile_name"
+            android:icon="@drawable/ic_qs_power"
             android:directBootAware="true"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
             android:exported="true">

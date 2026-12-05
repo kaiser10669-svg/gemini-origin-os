@@ -11,13 +11,20 @@
 [![Root](https://img.shields.io/badge/Root-NOT%20REQUIRED-brightgreen?style=for-the-badge)](#)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
 
-[📖 Понятный пошаговый гайд (RU)](docs/GUIDE_RU.md) | [🛠️ Скрипт для ПК (1 клик)](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) | [📥 Скачать APK v3.7.0](releases/Gemini_by_kaiser_v3.7.0.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
+[📖 Понятный пошаговый гайд (RU)](docs/GUIDE_RU.md) | [🛠️ Скрипт для ПК (1 клик)](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) | [📥 Скачать APK v3.8.0](releases/Gemini_by_kaiser_v3.8.0.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
 
 ---
 
 </div>
 
-### 🆕 Что нового в v3.7.0 (Dedicated OriginOS Pro Lab Tab & Full Hardware Toolkit):
+### 🆕 Что нового в v3.8.0 (Master Switch, Camera VTouch Fix, Offline AI Safety, A-GPS & Cloud Diagnostics):
+- ⏻ **Master Switch в 1 клик + плитка в шторке:** мгновенная пауза всех перехватов, оверлеев, сенсоров и видео-фона без отзыва прав — и такое же быстрое восстановление.
+- 📸 **Фикс Vivo VTouch в камере:** режим «Сканирование» (QR / документы) в стоковой камере Vivo полностью защищён и больше не выкидывает в «Фото».
+- 🧠 **Ноль конфликтов с оффлайн-моделями ИИ (PocketPal, MLC, Termux, BlueLM):** убран фоновый спам `TYPE_WINDOW_CONTENT_CHANGED`, снижена нагрузка на CPU/RAM и добавлен настраиваемый список исключений приложений.
+- 🛰️ **Улучшение GPS / A-GPS и Диагностика ИИ-облака:** обновление альманахов XTRA + живой монитор спутников без Shizuku, смена SUPL/NTP с проверкой TCP и аудит DNS / DoH / TLS / региональных ограничений ИИ.
+- 🙏 *Особая благодарность тестировщику **Hongmi** за найденные баги и вклад в этот релиз!*
+
+### Что было добавлено в v3.7.0 (Dedicated OriginOS Pro Lab Tab & Full Hardware Toolkit):
 - 🧪 **Выделенный компактный раздел «Лаб»** в 4-вкладочной нижней панели — всё структурировано по аккуратным карточкам и диалогам, без громоздкого скролла.
 - 🔋 **Живой ваттметр батареи и железа:** реальный ток (мА), мощность (Вт), температура (°C), циклы зарядки (Android 14+), ОЗУ, хранилище и SoC в реальном времени.
 - 📡 **Радар сети / DNS-пинга и скрытые инженерные меню Vivo:** 1 клик в RadioInfo 4G/5G (NR/LTE Only), Vivo CIT, менеджер фонового питания и TCP-пинг серверов.

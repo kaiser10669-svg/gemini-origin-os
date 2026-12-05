@@ -30,10 +30,47 @@ public class TriggerActivity extends Activity {
         final Context appCtx = context.getApplicationContext() != null
                 ? context.getApplicationContext()
                 : context;
+        if (!GeminiPowerService.isMasterEnabled(appCtx)) {
+            return;
+        }
         SETTINGS_EXECUTOR.execute(new Runnable() {
             @Override
             public void run() {
                 applySystemSettingsSync(appCtx);
+            }
+        });
+    }
+
+    /**
+     * Temporarily restores neutral stock power-button / wakeup flags when Master Switch is paused,
+     * so Vivo native behavior works undisturbed without revoking Accessibility permissions.
+     */
+    public static void pauseSystemSettingsIfPermitted(final Context context) {
+        if (context == null) {
+            return;
+        }
+        final Context appCtx = context.getApplicationContext() != null
+                ? context.getApplicationContext()
+                : context;
+        SETTINGS_EXECUTOR.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if (appCtx.checkCallingOrSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
+                            != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        return;
+                    }
+                    ContentResolver cr = appCtx.getContentResolver();
+                    putSecureIntIfChanged(cr, "vivo_jovi_power_wakeup_switch", 0);
+                    putGlobalIntIfChanged(cr, "power_button_long_press", 1);
+                    try {
+                        if (Settings.System.canWrite(appCtx)) {
+                            putSystemIntIfChanged(cr, "vivo_jovi_power_wakeup_switch", 0);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                } catch (Throwable ignored) {
+                }
             }
         });
     }

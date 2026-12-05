@@ -1,6 +1,7 @@
 package com.kaiserdev.geminitrigger;
 
 import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.accessibilityservice.GestureDescription;
 import android.content.BroadcastReceiver;
 import android.content.ClipData;
@@ -28,6 +29,7 @@ import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.provider.Settings;
 import android.view.Display;
+import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
@@ -35,8 +37,12 @@ import java.io.File;
 import java.io.FileDescriptor;
 import java.io.FileOutputStream;
 import java.io.PrintWriter;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.Executor;
 
 public class GeminiPowerService extends AccessibilityService {
@@ -83,6 +89,34 @@ public class GeminiPowerService extends AccessibilityService {
     public static final String PREF_GLASS_PRESET = "pref_glass_preset";
     public static final String PREF_GYRO_PARALLAX = "pref_gyro_parallax";
     public static final String PREF_WELCOME_SHOWN_CODE = "pref_welcome_shown_code";
+    public static final String PREF_WHATS_NEW_SHOWN_CODE = "pref_whats_new_shown_code";
+
+    // v3.8.0: 1-Click Master Switch & App Exclusion Blacklist (for offline AI models & camera)
+    public static final String PREF_MASTER_ENABLED = "pref_master_enabled";
+    public static final String PREF_EXCLUDED_PACKAGES = "pref_excluded_packages";
+    public static final String PREF_EXCLUDED_INITIALIZED = "pref_excluded_initialized";
+
+    public static final List<String> DEFAULT_EXCLUDED_PACKAGES = Collections.unmodifiableList(Arrays.asList(
+            "com.pocketpalai",
+            "ai.mlc.mlcchat",
+            "com.termux",
+            "com.layla",
+            "com.chatterui",
+            "com.danemadsen.maid",
+            "com.ollamachat",
+            "com.vivo.aiengine",
+            "com.vivo.bluelm"
+    ));
+
+    private static volatile boolean masterEnabledCache = true;
+    private static volatile boolean masterCacheLoaded = false;
+    private static volatile Set<String> excludedPackagesCache = null;
+
+    // Active foreground tracking (for Camera-safe VTouch & Blacklist auto-pause)
+    private String lastForegroundAppPkg = "";
+    private long lastCameraVisibleTimeMs = 0L;
+    private boolean foregroundAppBlacklisted = false;
+    private boolean voiceContentEventsEnabled = false;
 
     // v3.6.0 / v3.7.0: Configurable multi-action triggers (Back Tap / Bottom Pill)
     public static final String PREF_BACK_TAP_ACTION = "pref_back_tap_action";
@@ -175,6 +209,177 @@ public class GeminiPowerService extends AccessibilityService {
         }
     }
 
+    public static boolean isMasterEnabled(Context context) {
+        if (!masterCacheLoaded && context != null) {
+            masterEnabledCache = isPrefEnabled(context, PREF_MASTER_ENABLED, true);
+            masterCacheLoaded = true;
+        }
+        return masterEnabledCache;
+    }
+
+    public static void setMasterEnabled(Context context, boolean enabled) {
+        masterEnabledCache = enabled;
+        masterCacheLoaded = true;
+        if (context != null) {
+            setPrefEnabled(context, PREF_MASTER_ENABLED, enabled);
+        }
+        final GeminiPowerService svc = instance;
+        if (svc != null) {
+            svc.handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    svc.applyMasterSwitchStateInternal(masterEnabledCache);
+                }
+            });
+        } else if (context != null) {
+            if (enabled) {
+                TriggerActivity.ensureSystemSettingsIfPermitted(context);
+            } else {
+                TriggerActivity.pauseSystemSettingsIfPermitted(context);
+            }
+        }
+        if (context != null) {
+            MasterToggleTileService.requestSync(context);
+        }
+        final Runnable l = statusListener;
+        if (l != null) {
+            new Handler(Looper.getMainLooper()).post(l);
+        }
+    }
+
+    public static Set<String> getExcludedPackages(Context context) {
+        Set<String> cached = excludedPackagesCache;
+        if (cached != null) {
+            return new HashSet<String>(cached);
+        }
+        if (context == null) {
+            return new HashSet<String>(DEFAULT_EXCLUDED_PACKAGES);
+        }
+        try {
+            SharedPreferences sp = getPrefs(context);
+            if (!sp.getBoolean(PREF_EXCLUDED_INITIALIZED, false)) {
+                Set<String> initial = new HashSet<String>(DEFAULT_EXCLUDED_PACKAGES);
+                sp.edit()
+                        .putBoolean(PREF_EXCLUDED_INITIALIZED, true)
+                        .putStringSet(PREF_EXCLUDED_PACKAGES, initial)
+                        .apply();
+                excludedPackagesCache = Collections.unmodifiableSet(new HashSet<String>(initial));
+                return initial;
+            }
+            Set<String> saved = sp.getStringSet(PREF_EXCLUDED_PACKAGES, Collections.<String>emptySet());
+            Set<String> copy = new HashSet<String>(saved != null ? saved : Collections.<String>emptySet());
+            excludedPackagesCache = Collections.unmodifiableSet(new HashSet<String>(copy));
+            return copy;
+        } catch (Throwable ignored) {
+            return new HashSet<String>(DEFAULT_EXCLUDED_PACKAGES);
+        }
+    }
+
+    public static void setExcludedPackages(Context context, Set<String> packages) {
+        Set<String> copy = new HashSet<String>(packages != null ? packages : Collections.<String>emptySet());
+        excludedPackagesCache = Collections.unmodifiableSet(new HashSet<String>(copy));
+        if (context != null) {
+            try {
+                getPrefs(context).edit()
+                        .putBoolean(PREF_EXCLUDED_INITIALIZED, true)
+                        .putStringSet(PREF_EXCLUDED_PACKAGES, copy)
+                        .apply();
+            } catch (Throwable ignored) {
+            }
+        }
+        reloadTriggerConfigs();
+    }
+
+    public static boolean isPackageExcluded(Context context, String pkg) {
+        if (pkg == null || pkg.isEmpty()) {
+            return false;
+        }
+        Set<String> cached = excludedPackagesCache;
+        if (cached == null) {
+            getExcludedPackages(context);
+            cached = excludedPackagesCache;
+        }
+        return cached != null && cached.contains(pkg);
+    }
+
+    private static boolean isCameraPackage(String pkg) {
+        if (pkg == null || pkg.isEmpty()) {
+            return false;
+        }
+        String p = pkg.toLowerCase(Locale.ROOT);
+        return "com.android.camera".equals(p)
+                || "com.vivo.alphacamera".equals(p)
+                || "com.vivo.camera".equals(p)
+                || "com.iqoo.camera".equals(p)
+                || "com.vivo.camerascan".equals(p)
+                || "com.vivo.scanner".equals(p)
+                || "com.android.camera2".equals(p)
+                || p.contains(".camera");
+    }
+
+    private static boolean isVtouchScannerOrIgnoredClass(String cls) {
+        if (cls == null || cls.isEmpty()) {
+            return false;
+        }
+        String c = cls.toLowerCase(Locale.ROOT);
+        return c.contains("scan")
+                || c.contains("camera")
+                || c.contains("qr")
+                || c.contains("barcode")
+                || c.contains("code")
+                || c.contains("doc")
+                || c.contains("ocr")
+                || c.contains("card")
+                || c.contains("translate")
+                || c.contains("photo")
+                || c.contains("gallery")
+                || c.contains("album")
+                || c.contains("lens")
+                || c.contains("identify")
+                || c.contains("vision")
+                || c.contains("shoot")
+                || c.contains("capture")
+                || c.contains("picker")
+                || c.contains("setting")
+                || c.contains("faq")
+                || c.contains("pref")
+                || c.contains("perm")
+                || c.contains("dialog")
+                || c.contains("toast");
+    }
+
+    private static boolean isCopilotOfflineOrSettingsClass(String cls) {
+        if (cls == null || cls.isEmpty()) {
+            return false;
+        }
+        String c = cls.toLowerCase(Locale.ROOT);
+        return c.contains("setting")
+                || c.contains("preference")
+                || c.contains("bluelm")
+                || c.contains("offline")
+                || c.contains("localmodel")
+                || c.contains("model")
+                || c.contains("download")
+                || c.contains("manager")
+                || c.contains("chatactivity")
+                || c.contains("conversation");
+    }
+
+    private static boolean isSystemOrOverlayPackage(String pkg) {
+        if (pkg == null || pkg.isEmpty()) {
+            return true;
+        }
+        return "com.android.systemui".equals(pkg)
+                || "com.vivo.vtouch".equals(pkg)
+                || "com.vivo.wallet".equals(pkg)
+                || pkg.startsWith("com.vivo.wallet.")
+                || "com.vivo.quickpay".equals(pkg)
+                || isVivoCopilotPackage(pkg)
+                || "com.vivo.upslide".equals(pkg)
+                || "com.vivo.frameworkui".equals(pkg)
+                || "com.kaiserdev.geminitrigger".equals(pkg);
+    }
+
     public static void performHaptic(Context context) {
         if (!isPrefEnabled(context, PREF_HAPTIC, true)) {
             return;
@@ -206,13 +411,16 @@ public class GeminiPowerService extends AccessibilityService {
     private void setupAudioRecordingMonitor() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             try {
+                if (recordingCallback != null) {
+                    return;
+                }
                 audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
                 if (audioManager != null) {
                     recordingCallback = new AudioManager.AudioRecordingCallback() {
                         @Override
                         public void onRecordingConfigChanged(List<AudioRecordingConfiguration> configs) {
                             super.onRecordingConfigChanged(configs);
-                            if (voiceSessionStartTime != 0L && !micConfirmedActive) {
+                            if (masterEnabledCache && voiceSessionStartTime != 0L && !micConfirmedActive) {
                                 if (isGeminiVoiceRecordingActive(configs)) {
                                     micConfirmedActive = true;
                                     lastPlaybackStatus = "mic_listening_hardware";
@@ -226,6 +434,16 @@ public class GeminiPowerService extends AccessibilityService {
             } catch (Throwable ignored) {
             }
         }
+    }
+
+    private void unregisterAudioRecordingMonitor() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && audioManager != null && recordingCallback != null) {
+            try {
+                audioManager.unregisterAudioRecordingCallback(recordingCallback);
+            } catch (Throwable ignored) {
+            }
+        }
+        recordingCallback = null;
     }
 
     private boolean checkIfRecordingActive() {
@@ -347,18 +565,21 @@ public class GeminiPowerService extends AccessibilityService {
                     lastPlaybackStatus = "timed_out";
                 }
                 voiceSessionStartTime = 0L;
+                applyDynamicAccessibilityProfile(masterEnabledCache, false);
                 return;
             }
             checkVoiceSessionProgress(elapsed);
             if (voiceSessionStartTime != 0L && !playbackAutoClicked) {
                 handler.postDelayed(this, 800L);
+            } else {
+                applyDynamicAccessibilityProfile(masterEnabledCache, false);
             }
         }
     };
 
     public static void notifyGeminiSessionStarted() {
         final GeminiPowerService svc = instance;
-        if (svc == null) {
+        if (svc == null || !masterEnabledCache) {
             return;
         }
         svc.voiceSessionStartTime = SystemClock.elapsedRealtime();
@@ -369,6 +590,16 @@ public class GeminiPowerService extends AccessibilityService {
         svc.playbackAutoClicked = false;
         svc.lastPlaybackStatus = "waiting_for_google_window";
         svc.lastPlaybackDescription = "";
+
+        // Temporarily allow TYPE_WINDOW_CONTENT_CHANGED only during active Gemini voice session
+        if (isPrefEnabled(svc, PREF_AUTO_TTS, true)) {
+            svc.handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    svc.applyDynamicAccessibilityProfile(masterEnabledCache, true);
+                }
+            });
+        }
 
         svc.handler.removeCallbacks(svc.micActivationRunnable);
         svc.handler.postDelayed(svc.micActivationRunnable, 220L);
@@ -596,6 +827,7 @@ public class GeminiPowerService extends AccessibilityService {
             if (hasVisibleNodeWithId(root, ID_PLAYBACK_ICON)) {
                 playbackAutoClicked = true;
                 voiceSessionStartTime = 0L;
+                applyDynamicAccessibilityProfile(masterEnabledCache, false);
                 handler.postDelayed(new Runnable() {
                     @Override
                     public void run() {
@@ -851,7 +1083,8 @@ public class GeminiPowerService extends AccessibilityService {
             backTapDetector = new BackTapDetector(this, new BackTapDetector.Listener() {
                 @Override
                 public void onBackDoubleTap() {
-                    if (isPrefEnabled(GeminiPowerService.this, PREF_BACK_TAP_CTS, false)) {
+                    if (masterEnabledCache && !foregroundAppBlacklisted
+                            && isPrefEnabled(GeminiPowerService.this, PREF_BACK_TAP_CTS, false)) {
                         backTapTriggerCount++;
                         int act = getPrefInt(GeminiPowerService.this, PREF_BACK_TAP_ACTION, ACTION_CTS);
                         executeConfiguredTriggerAction(GeminiPowerService.this, act, "back_tap");
@@ -863,7 +1096,8 @@ public class GeminiPowerService extends AccessibilityService {
             bottomPillController = new BottomPillOverlayController(this, new BottomPillOverlayController.Listener() {
                 @Override
                 public void onBottomPillLongPress() {
-                    if (isPrefEnabled(GeminiPowerService.this, PREF_BOTTOM_PILL_CTS, false)) {
+                    if (masterEnabledCache && !foregroundAppBlacklisted
+                            && isPrefEnabled(GeminiPowerService.this, PREF_BOTTOM_PILL_CTS, false)) {
                         bottomPillTriggerCount++;
                         int act = getPrefInt(GeminiPowerService.this, PREF_BOTTOM_PILL_ACTION, ACTION_CTS);
                         executeConfiguredTriggerAction(GeminiPowerService.this, act, "bottom_pill_overlay");
@@ -876,19 +1110,102 @@ public class GeminiPowerService extends AccessibilityService {
     }
 
     private void applyTriggerConfigsInternal() {
-        boolean interactive = isScreenInteractiveNow();
+        boolean activeAndAllowed = masterEnabledCache && !foregroundAppBlacklisted;
+        boolean interactive = activeAndAllowed && isScreenInteractiveNow();
         if (backTapDetector != null) {
-            boolean backTapOn = isPrefEnabled(this, PREF_BACK_TAP_CTS, false);
+            boolean backTapOn = activeAndAllowed && isPrefEnabled(this, PREF_BACK_TAP_CTS, false);
             int sensitivity = getPrefInt(this, PREF_BACK_TAP_SENSITIVITY, BackTapDetector.SENSITIVITY_MEDIUM);
             backTapDetector.configure(backTapOn, sensitivity, interactive);
         }
         if (bottomPillController != null) {
-            boolean pillOn = isPrefEnabled(this, PREF_BOTTOM_PILL_CTS, false);
+            boolean pillOn = activeAndAllowed && isPrefEnabled(this, PREF_BOTTOM_PILL_CTS, false);
             int holdMs = getPrefInt(this, PREF_BOTTOM_PILL_HOLD_MS, BottomPillOverlayController.DEFAULT_HOLD_MS);
             int widthDp = getPrefInt(this, PREF_BOTTOM_PILL_WIDTH_DP, BottomPillOverlayController.DEFAULT_WIDTH_DP);
             int heightDp = getPrefInt(this, PREF_BOTTOM_PILL_HEIGHT_DP, BottomPillOverlayController.DEFAULT_HEIGHT_DP);
             boolean highlight = isPrefEnabled(this, PREF_BOTTOM_PILL_HIGHLIGHT, false);
             bottomPillController.configure(pillOn, holdMs, widthDp, heightDp, highlight, interactive);
+        }
+    }
+
+    /**
+     * Dynamically tunes AccessibilityServiceInfo so Android stops waking our process over Binder IPC:
+     * - Master PAUSED: eventTypes = 0, flags = 0 (zero CPU/RAM pressure while running offline AI models)
+     * - Idle ACTIVE: only TYPE_WINDOW_STATE_CHANGED | TYPE_WINDOWS_CHANGED (no content-change spam when LLMs stream tokens!)
+     * - Active Gemini Voice Session: temporarily adds TYPE_WINDOW_CONTENT_CHANGED strictly for Auto-TTS
+     */
+    private void applyDynamicAccessibilityProfile(boolean masterOn, boolean voiceContentOn) {
+        try {
+            AccessibilityServiceInfo info = getServiceInfo();
+            if (info == null) {
+                return;
+            }
+            if (!masterOn) {
+                info.eventTypes = 0;
+                info.flags = 0;
+                info.notificationTimeout = 1000L;
+                voiceContentEventsEnabled = false;
+            } else if (voiceContentOn) {
+                info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                        | AccessibilityEvent.TYPE_WINDOWS_CHANGED
+                        | AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED;
+                info.flags = AccessibilityServiceInfo.DEFAULT
+                        | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                        | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
+                info.notificationTimeout = 100L;
+                voiceContentEventsEnabled = true;
+            } else {
+                info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                        | AccessibilityEvent.TYPE_WINDOWS_CHANGED;
+                info.flags = AccessibilityServiceInfo.DEFAULT
+                        | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                        | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
+                info.notificationTimeout = 100L;
+                voiceContentEventsEnabled = false;
+            }
+            setServiceInfo(info);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void applyMasterSwitchStateInternal(boolean enabled) {
+        if (!enabled) {
+            handler.removeCallbacksAndMessages(null);
+            pendingCtsMatcher = null;
+            voiceSessionStartTime = 0L;
+            floatyVisibleSinceTime = 0L;
+            foregroundAppBlacklisted = false;
+            unregisterAudioRecordingMonitor();
+            unregisterScreenStateReceiver();
+            if (backTapDetector != null) {
+                backTapDetector.configure(false, BackTapDetector.SENSITIVITY_MEDIUM, false);
+            }
+            if (bottomPillController != null) {
+                bottomPillController.configure(false,
+                        BottomPillOverlayController.DEFAULT_HOLD_MS,
+                        BottomPillOverlayController.DEFAULT_WIDTH_DP,
+                        BottomPillOverlayController.DEFAULT_HEIGHT_DP,
+                        false, false);
+            }
+            applyDynamicAccessibilityProfile(false, false);
+            TriggerActivity.pauseSystemSettingsIfPermitted(this);
+            // Release any temporary screenshot file to keep RAM/storage footprint minimal
+            try {
+                File tmpShot = ScreenshotProvider.getScreenshotFile(this);
+                if (tmpShot != null && tmpShot.exists()) {
+                    tmpShot.delete();
+                }
+            } catch (Throwable ignored) {
+            }
+        } else {
+            applyDynamicAccessibilityProfile(true, false);
+            setupAudioRecordingMonitor();
+            initCtsTriggerModules();
+            TriggerActivity.ensureSystemSettingsIfPermitted(this);
+        }
+        MasterToggleTileService.requestSync(this);
+        Runnable l = statusListener;
+        if (l != null) {
+            handler.post(l);
         }
     }
 
@@ -911,7 +1228,8 @@ public class GeminiPowerService extends AccessibilityService {
                         bottomPillController.setScreenInteractive(false);
                     }
                 } else if (Intent.ACTION_SCREEN_ON.equals(action) || Intent.ACTION_USER_PRESENT.equals(action)) {
-                    boolean interactive = isScreenInteractiveNow();
+                    boolean activeAndAllowed = masterEnabledCache && !foregroundAppBlacklisted;
+                    boolean interactive = activeAndAllowed && isScreenInteractiveNow();
                     if (backTapDetector != null) {
                         backTapDetector.setScreenInteractive(interactive);
                     }
@@ -1029,14 +1347,10 @@ public class GeminiPowerService extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
+        boolean masterOn = isMasterEnabled(this);
+        getExcludedPackages(this);
         VoiceAssistInvoker.warmUp();
-        setupAudioRecordingMonitor();
-        initCtsTriggerModules();
-        TriggerActivity.ensureSystemSettingsIfPermitted(this);
-        Runnable l = statusListener;
-        if (l != null) {
-            handler.post(l);
-        }
+        applyMasterSwitchStateInternal(masterOn);
     }
 
     @Override
@@ -1054,12 +1368,7 @@ public class GeminiPowerService extends AccessibilityService {
             bottomPillController.destroy();
             bottomPillController = null;
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && audioManager != null && recordingCallback != null) {
-            try {
-                audioManager.unregisterAudioRecordingCallback(recordingCallback);
-            } catch (Throwable ignored) {
-            }
-        }
+        unregisterAudioRecordingMonitor();
         if (instance == this) {
             instance = null;
         }
@@ -1071,8 +1380,45 @@ public class GeminiPowerService extends AccessibilityService {
     }
 
     @Override
+    protected boolean onKeyEvent(KeyEvent event) {
+        if (!masterEnabledCache || foregroundAppBlacklisted) {
+            return false;
+        }
+        return super.onKeyEvent(event);
+    }
+
+    private boolean isCameraContextActive() {
+        if (isCameraPackage(lastForegroundAppPkg)) {
+            return true;
+        }
+        if (lastCameraVisibleTimeMs != 0L && (SystemClock.elapsedRealtime() - lastCameraVisibleTimeMs) < 3500L) {
+            return true;
+        }
+        try {
+            List<AccessibilityWindowInfo> windows = getWindows();
+            if (windows != null) {
+                for (AccessibilityWindowInfo w : windows) {
+                    if (w == null) continue;
+                    AccessibilityNodeInfo root = w.getRoot();
+                    if (root != null) {
+                        CharSequence p = root.getPackageName();
+                        boolean cam = p != null && isCameraPackage(p.toString());
+                        root.recycle();
+                        if (cam) {
+                            lastCameraVisibleTimeMs = SystemClock.elapsedRealtime();
+                            return true;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event == null) {
+        if (event == null || !masterEnabledCache) {
             return;
         }
 
@@ -1080,6 +1426,25 @@ public class GeminiPowerService extends AccessibilityService {
         String pkg = pkgCs != null ? pkgCs.toString() : "";
         CharSequence clsCs = event.getClassName();
         String cls = clsCs != null ? clsCs.toString() : "";
+        int evType = event.getEventType();
+
+        // Track foreground application context for Camera-safe VTouch & Blacklist auto-pause
+        if (evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !pkg.isEmpty() && !isSystemOrOverlayPackage(pkg)) {
+            lastForegroundAppPkg = pkg;
+            if (isCameraPackage(pkg)) {
+                lastCameraVisibleTimeMs = SystemClock.elapsedRealtime();
+            }
+            boolean nowBlacklisted = isPackageExcluded(this, pkg);
+            if (nowBlacklisted != foregroundAppBlacklisted) {
+                foregroundAppBlacklisted = nowBlacklisted;
+                applyTriggerConfigsInternal();
+            }
+        }
+
+        // Inside any excluded/offline-AI app: completely pause all interceptions
+        if (foregroundAppBlacklisted) {
+            return;
+        }
 
         // Monitor Google FloatyActivity during active voice session for auto-TTS playback (throttled)
         if (GSA_PKG.equals(pkg) && voiceSessionStartTime != 0L) {
@@ -1098,8 +1463,8 @@ public class GeminiPowerService extends AccessibilityService {
                 handleOverlayForCircleToSearch(matcher, pkg, cls);
                 return;
             }
-            if (pkg.isEmpty() && (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                    || event.getEventType() == AccessibilityEvent.TYPE_WINDOWS_CHANGED)) {
+            if (pkg.isEmpty() && (evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                    || evType == AccessibilityEvent.TYPE_WINDOWS_CHANGED)) {
                 if (isMatchingOverlayVisible("com.vivo.wallet")) {
                     handleOverlayForCircleToSearch("com.vivo.wallet", "com.vivo.wallet", cls);
                     return;
@@ -1112,22 +1477,24 @@ public class GeminiPowerService extends AccessibilityService {
         }
 
         // Intercept Vivo's Chinese VTouch screen recognition -> Global Circle to Search
-        if (isPrefEnabled(this, PREF_VTOUCH_CTS, true)
-                && "com.vivo.vtouch".equals(pkg)
-                && !cls.contains("Setting")
-                && !cls.contains("FAQ")) {
+        // CAMERA-SAFE FIX: never touch com.vivo.vtouch when stock Vivo Camera is active or when
+        // opening built-in Camera Scan / QR / Document / OCR / Lens modes inside com.vivo.vtouch!
+        if (isPrefEnabled(this, PREF_VTOUCH_CTS, true) && "com.vivo.vtouch".equals(pkg)) {
+            if (isCameraContextActive() || isVtouchScannerOrIgnoredClass(cls)) {
+                return;
+            }
             handleOverlayForCircleToSearch("com.vivo.vtouch", pkg, cls);
             return;
         }
 
-        boolean matched = isVivoCopilotPackage(pkg) && !cls.contains("Setting") && !cls.contains("Preference");
+        boolean matched = isVivoCopilotPackage(pkg) && !isCopilotOfflineOrSettingsClass(cls);
 
-        if (!matched && pkg.isEmpty() && event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+        if (!matched && pkg.isEmpty() && evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             try {
                 AccessibilityNodeInfo root = getRootInActiveWindow();
                 if (root != null) {
                     CharSequence rootPkg = root.getPackageName();
-                    if (rootPkg != null && isVivoCopilotPackage(rootPkg.toString())) {
+                    if (rootPkg != null && isVivoCopilotPackage(rootPkg.toString()) && !isCopilotOfflineOrSettingsClass(cls)) {
                         matched = true;
                     }
                     root.recycle();
@@ -1346,7 +1713,12 @@ public class GeminiPowerService extends AccessibilityService {
 
     @Override
     protected void dump(FileDescriptor fd, PrintWriter writer, String[] args) {
-        writer.println("Gemini by kaiser v3.6.0 Official");
+        writer.println("Gemini by kaiser v3.8.0 Official");
+        writer.println("masterEnabled=" + masterEnabledCache);
+        writer.println("voiceContentEventsEnabled=" + voiceContentEventsEnabled);
+        writer.println("lastForegroundAppPkg=" + lastForegroundAppPkg);
+        writer.println("foregroundAppBlacklisted=" + foregroundAppBlacklisted);
+        writer.println("excludedPackagesCount=" + getExcludedPackages(this).size());
         writer.println("assistantTriggerCount=" + assistantTriggerCount);
         writer.println("lastAssistantEvent=" + lastAssistantEvent);
         writer.println("lastCtsEvent=" + lastCtsEvent);

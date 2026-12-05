@@ -26,6 +26,9 @@ public class KaiserAssistSession extends VoiceInteractionSession {
         // Close our transparent session window immediately so screenshot / CTS captures the real app underneath
         hide();
         finish();
+        if (!GeminiPowerService.isMasterEnabled(appCtx)) {
+            return;
+        }
         mainHandler.postDelayed(new Runnable() {
             @Override
             public void run() {

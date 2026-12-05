@@ -4,6 +4,7 @@
     <string name="cts_name">Circle to Search</string>
     <string name="tile_name">Gemini Оверлей</string>
     <string name="cts_tile_name">Circle to Search</string>
+    <string name="master_tile_name">Gemini · Пауза</string>
     <string name="process_text_label">Спросить у Gemini</string>
     <string name="share_label">Отправить в Gemini</string>
     <string name="a11y_name">Gemini &amp; Circle to Search by kaiser</string>

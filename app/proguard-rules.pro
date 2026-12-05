@@ -37,6 +37,19 @@
 -keep class com.kaiserdev.geminitrigger.SetupGuideDialog$* { *; }
 -keep class com.kaiserdev.geminitrigger.OriginOsTweaksEngine { *; }
 -keep class com.kaiserdev.geminitrigger.OriginOsTweaksEngine$* { *; }
+-keep class com.kaiserdev.geminitrigger.OriginOsLabDialogs { *; }
+-keep class com.kaiserdev.geminitrigger.OriginOsLabDialogs$* { *; }
+-keep class com.kaiserdev.geminitrigger.AgpsManager { *; }
+-keep class com.kaiserdev.geminitrigger.AgpsManager$* { *; }
+-keep class com.kaiserdev.geminitrigger.AiCloudDiagnosticsEngine { *; }
+-keep class com.kaiserdev.geminitrigger.AiCloudDiagnosticsEngine$* { *; }
+-keep class com.kaiserdev.geminitrigger.MasterToggleTileService { *; }
+-keep class * extends android.location.GnssStatus$Callback {
+    public *;
+}
+-keepclassmembers class * implements android.location.LocationListener {
+    public *;
+}
 -keep class com.kaiserdev.geminitrigger.BackTapDetector { *; }
 -keep class com.kaiserdev.geminitrigger.BottomPillOverlayController { *; }
 -keep class com.kaiserdev.geminitrigger.BottomPillOverlayController$* { *; }
