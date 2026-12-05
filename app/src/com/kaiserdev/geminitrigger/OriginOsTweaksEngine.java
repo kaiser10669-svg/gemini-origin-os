@@ -59,6 +59,7 @@ public final class OriginOsTweaksEngine {
     public static final int DNS_COMSS = 2;
     public static final int DNS_CLOUDFLARE = 3;
     public static final int DNS_MAGICDNS = 4;
+    public static final int DNS_CUSTOM = 5;
 
     public static final String HOST_ADGUARD = "dns.adguard-dns.com";
     public static final String HOST_COMSS = "dns.comss.one";
@@ -147,12 +148,20 @@ public final class OriginOsTweaksEngine {
     public static final class PingNodeResult {
         public final String label;
         public final String host;
-        public final long rttMs; // -1 if unreachable
+        public final long rttMs;    // TCP 443 RTT (-1 if unreachable)
+        public final long dotRttMs; // TCP 853 (Android Private DNS DoT) RTT (-1 if blocked/unreachable)
+        public final boolean hasDotCheck;
 
         public PingNodeResult(String label, String host, long rttMs) {
+            this(label, host, rttMs, -1L, false);
+        }
+
+        public PingNodeResult(String label, String host, long rttMs, long dotRttMs, boolean hasDotCheck) {
             this.label = label;
             this.host = host;
             this.rttMs = rttMs;
+            this.dotRttMs = dotRttMs;
+            this.hasDotCheck = hasDotCheck;
         }
     }
 
@@ -258,10 +267,20 @@ public final class OriginOsTweaksEngine {
                 if (h.contains("comss")) return DNS_COMSS;
                 if (h.contains("one.one.one.one") || h.contains("cloudflare")) return DNS_CLOUDFLARE;
                 if (h.contains("magicdns")) return DNS_MAGICDNS;
+                if (!h.isEmpty()) return DNS_CUSTOM;
             }
         } catch (Throwable ignored) {
         }
         return DNS_AUTO;
+    }
+
+    public static String getCustomPrivateDnsHost(Context context) {
+        try {
+            String host = Settings.Global.getString(context.getContentResolver(), "private_dns_specifier");
+            return host != null ? host.trim() : "";
+        } catch (Throwable ignored) {
+            return "";
+        }
     }
 
     public static String getPrivateDnsLabelForPreset(int preset) {
@@ -269,12 +288,13 @@ public final class OriginOsTweaksEngine {
         if (preset == DNS_COMSS) return "Comss DNS";
         if (preset == DNS_CLOUDFLARE) return "Cloudflare 1.1.1.1";
         if (preset == DNS_MAGICDNS) return "MagicDNS (ИИ РФ)";
+        if (preset == DNS_CUSTOM) return "Свой DNS";
         return "Авто";
     }
 
     public static String getCurrentPrivateDnsLabel(Context context) {
         int p = getCurrentPrivateDnsPreset(context);
-        if (p != DNS_AUTO) return getPrivateDnsLabelForPreset(p);
+        if (p != DNS_AUTO && p != DNS_CUSTOM) return getPrivateDnsLabelForPreset(p);
         try {
             String mode = Settings.Global.getString(context.getContentResolver(), "private_dns_mode");
             String host = Settings.Global.getString(context.getContentResolver(), "private_dns_specifier");
@@ -284,6 +304,19 @@ public final class OriginOsTweaksEngine {
         } catch (Throwable ignored) {
         }
         return "Авто";
+    }
+
+    public static boolean applyCustomPrivateDns(Context context, String rawHost) {
+        if (rawHost == null) return false;
+        String clean = rawHost.trim()
+                .replace("https://", "")
+                .replace("http://", "")
+                .replaceAll("/.*$", "")
+                .replaceAll("\\s+", "");
+        if (clean.isEmpty() || !clean.contains(".") || clean.length() > 120) {
+            return false;
+        }
+        return writePrivateDnsSettings(context, "hostname", clean);
     }
 
     public static boolean applyPrivateDnsPreset(Context context, int preset) {
@@ -305,7 +338,10 @@ public final class OriginOsTweaksEngine {
             mode = "opportunistic";
             host = null;
         }
+        return writePrivateDnsSettings(context, mode, host);
+    }
 
+    private static boolean writePrivateDnsSettings(final Context context, final String mode, final String host) {
         try {
             if (context.checkCallingOrSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
                     == PackageManager.PERMISSION_GRANTED) {
@@ -313,6 +349,7 @@ public final class OriginOsTweaksEngine {
                     Settings.Global.putString(context.getContentResolver(), "private_dns_specifier", host);
                 }
                 Settings.Global.putString(context.getContentResolver(), "private_dns_mode", mode);
+                DnsToggleTileService.requestSync(context);
                 return true;
             }
         } catch (Throwable ignored) {
@@ -323,11 +360,13 @@ public final class OriginOsTweaksEngine {
                 @Override
                 public void run() {
                     if (host != null) {
-                        ShizukuHelper.exec("settings put global private_dns_specifier " + host
-                                + " && settings put global private_dns_mode hostname");
+                        String safeHost = host.replace("'", "").replace(";", "").replace("&", "");
+                        ShizukuHelper.exec("settings put global private_dns_specifier '" + safeHost
+                                + "' && settings put global private_dns_mode hostname");
                     } else {
                         ShizukuHelper.exec("settings put global private_dns_mode opportunistic");
                     }
+                    DnsToggleTileService.requestSync(context);
                 }
             });
             return true;
@@ -603,11 +642,12 @@ public final class OriginOsTweaksEngine {
             @Override
             public void run() {
                 final List<PingNodeResult> out = new ArrayList<PingNodeResult>();
-                out.add(probeTcp("KAI Studio (РФ)", "kaistudio.ru", 443));
-                out.add(probeTcp("MagicDNS (ИИ РФ)", HOST_MAGICDNS, 443));
-                out.add(probeTcp("Cloudflare DNS", "1.1.1.1", 443));
-                out.add(probeTcp("Google DNS", "8.8.8.8", 443));
-                out.add(probeTcp("AdGuard DoT", "dns.adguard-dns.com", 443));
+                out.add(probeHost("KAI Studio (РФ)", "kaistudio.ru", false));
+                out.add(probeHost("MagicDNS (ИИ РФ)", HOST_MAGICDNS, true));
+                out.add(probeHost("Comss DoT", HOST_COMSS, true));
+                out.add(probeHost("AdGuard DoT", HOST_ADGUARD, true));
+                out.add(probeHost("Cloudflare 1.1.1.1", "1.1.1.1", true));
+                out.add(probeHost("Google DNS", "8.8.8.8", false));
                 final String dnsLabel = getCurrentPrivateDnsLabel(context);
                 MAIN.post(new Runnable() {
                     @Override
@@ -621,16 +661,21 @@ public final class OriginOsTweaksEngine {
         });
     }
 
-    private static PingNodeResult probeTcp(String label, String host, int port) {
+    private static PingNodeResult probeHost(String label, String host, boolean checkDot853) {
+        long rtt443 = probeTcpPort(host, 443, 2400);
+        long rtt853 = checkDot853 ? probeTcpPort(host, 853, 2400) : -1L;
+        return new PingNodeResult(label, host, rtt443, rtt853, checkDot853);
+    }
+
+    private static long probeTcpPort(String host, int port, int timeoutMs) {
         Socket socket = null;
         try {
             long t0 = android.os.SystemClock.elapsedRealtime();
             socket = new Socket();
-            socket.connect(new InetSocketAddress(host, port), 2600);
-            long dt = Math.max(1L, android.os.SystemClock.elapsedRealtime() - t0);
-            return new PingNodeResult(label, host, dt);
+            socket.connect(new InetSocketAddress(host, port), timeoutMs);
+            return Math.max(1L, android.os.SystemClock.elapsedRealtime() - t0);
         } catch (Throwable ignored) {
-            return new PingNodeResult(label, host, -1L);
+            return -1L;
         } finally {
             if (socket != null) {
                 try {

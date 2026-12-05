@@ -1,0 +1,214 @@
+package com.kaiserdev.geminitrigger;
+
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.provider.Settings;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/**
+ * Privacy-safe 4PDA Diagnostics Report generator & JSON profile backup/restore helper.
+ */
+public final class SettingsBackupHelper {
+
+    private static final String PREFS_CHARGE = "gemini_charge_monitor_prefs";
+
+    private SettingsBackupHelper() {
+    }
+
+    public static String buildDiagnosticsReport(Context context) {
+        StringBuilder sb = new StringBuilder();
+        String ver = AppUpdateManager.getCurrentVersionName(context);
+        long code = AppUpdateManager.getCurrentVersionCode(context);
+        OriginOsTweaksEngine.HardwareSnapshot hw = OriginOsTweaksEngine.readHardwareSnapshot(context);
+
+        boolean a11y = GeminiPowerService.instance != null;
+        boolean writeSecure = context.checkCallingOrSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
+                == PackageManager.PERMISSION_GRANTED;
+        boolean writeSys = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.System.canWrite(context);
+        ShizukuHelper.State shizuku = ShizukuHelper.getState(context);
+        boolean master = GeminiPowerService.isMasterEnabled(context);
+
+        sb.append("=== Gemini by kaiser · Диагностика ===\n");
+        sb.append("Версия APK: ").append(ver).append(" (code=").append(code).append(")\n");
+        sb.append("Устройство: ").append(hw.deviceModel).append(" · SoC: ").append(hw.socName).append("\n");
+        sb.append("Прошивка: ").append(hw.osDisplayId).append(" (Android ").append(Build.VERSION.RELEASE)
+                .append(" / API ").append(Build.VERSION.SDK_INT).append(")\n");
+        sb.append("Экран / ОЗУ: ").append(hw.refreshRateHz).append(" Гц · ").append(hw.densityDpi)
+                .append(" dpi · ").append(String.format(Locale.US, "%.1f/%.1f ГБ", hw.ramFreeGb, hw.ramTotalGb)).append("\n");
+        sb.append("Master Switch: ").append(master ? "ON" : "PAUSED").append("\n");
+        sb.append("Accessibility: ").append(a11y ? "ACTIVE" : "OFF")
+                .append(" (listed=").append(ShizukuHelper.isAccessibilityServiceListed(context)).append(")\n");
+        sb.append("WRITE_SECURE_SETTINGS: ").append(writeSecure ? "GRANTED" : "DENIED")
+                .append(" · WRITE_SETTINGS: ").append(writeSys ? "YES" : "NO").append("\n");
+        sb.append("Shizuku: ").append(shizuku.name()).append("\n");
+        sb.append("Частный DNS: ").append(OriginOsTweaksEngine.getCurrentPrivateDnsLabel(context)).append("\n");
+        sb.append("Триггеры: ")
+                .append("PowerWallet=").append(GeminiPowerService.isPrefEnabled(context, GeminiPowerService.PREF_WALLET_CTS, true))
+                .append(", VTouch=").append(GeminiPowerService.isPrefEnabled(context, GeminiPowerService.PREF_VTOUCH_CTS, true))
+                .append(", BackTap=").append(GeminiPowerService.isPrefEnabled(context, GeminiPowerService.PREF_BACK_TAP_CTS, false))
+                .append(", BottomPill=").append(GeminiPowerService.isPrefEnabled(context, GeminiPowerService.PREF_BOTTOM_PILL_CTS, false))
+                .append(", AutoTTS=").append(GeminiPowerService.isPrefEnabled(context, GeminiPowerService.PREF_AUTO_TTS, true))
+                .append("\n");
+        sb.append("Исключения ИИ: ").append(GeminiPowerService.getExcludedPackages(context).size()).append(" пакетов\n");
+        sb.append("Вызовов за сессию: ").append(GeminiPowerService.getTriggerCount()).append("\n");
+        return sb.toString();
+    }
+
+    public static boolean copyToClipboard(Context context, String label, String text) {
+        try {
+            ClipboardManager cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm == null) return false;
+            cm.setPrimaryClip(ClipData.newPlainText(label, text));
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static String readFromClipboard(Context context) {
+        try {
+            ClipboardManager cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm == null || !cm.hasPrimaryClip()) return "";
+            ClipData clip = cm.getPrimaryClip();
+            if (clip != null && clip.getItemCount() > 0 && clip.getItemAt(0).getText() != null) {
+                return clip.getItemAt(0).getText().toString().trim();
+            }
+        } catch (Throwable ignored) {
+        }
+        return "";
+    }
+
+    public static String exportProfileJson(Context context) throws Exception {
+        JSONObject root = new JSONObject();
+        root.put("schema", "gemini_by_kaiser_profile_v1");
+        root.put("appVersion", AppUpdateManager.getShortCurrentVersion(context));
+        root.put("exportedAt", System.currentTimeMillis());
+
+        SharedPreferences trigSp = GeminiPowerService.getPrefs(context);
+        JSONObject trigJson = serializePrefs(trigSp);
+        root.put("triggerPrefs", trigJson);
+
+        SharedPreferences chargeSp = context.getSharedPreferences(PREFS_CHARGE, Context.MODE_PRIVATE);
+        root.put("chargePrefs", serializePrefs(chargeSp));
+
+        root.put("dnsPreset", OriginOsTweaksEngine.getCurrentPrivateDnsPreset(context));
+        root.put("dnsCustomHost", OriginOsTweaksEngine.getCustomPrivateDnsHost(context));
+        return root.toString(2);
+    }
+
+    public static String importProfileJson(Context context, String rawJson) throws Exception {
+        if (rawJson == null || rawJson.trim().isEmpty()) {
+            throw new IllegalArgumentException("Пустой JSON профиля");
+        }
+        JSONObject root = new JSONObject(rawJson.trim());
+        String schema = root.optString("schema", "");
+        if (!"gemini_by_kaiser_profile_v1".equals(schema)) {
+            throw new IllegalArgumentException("Неподдерживаемый формат профиля");
+        }
+
+        int restoredKeys = 0;
+        JSONObject trigObj = root.optJSONObject("triggerPrefs");
+        if (trigObj != null) {
+            restoredKeys += deserializePrefs(GeminiPowerService.getPrefs(context), trigObj);
+            // Reset cached excluded packages set if present
+            if (trigObj.has(GeminiPowerService.PREF_EXCLUDED_PACKAGES)) {
+                JSONArray arr = trigObj.optJSONArray(GeminiPowerService.PREF_EXCLUDED_PACKAGES);
+                if (arr != null) {
+                    Set<String> pkgs = new HashSet<String>();
+                    for (int i = 0; i < arr.length(); i++) {
+                        String p = arr.optString(i, "").trim();
+                        if (!p.isEmpty()) pkgs.add(p);
+                    }
+                    GeminiPowerService.setExcludedPackages(context, pkgs);
+                }
+            }
+        }
+
+        JSONObject chargeObj = root.optJSONObject("chargePrefs");
+        if (chargeObj != null) {
+            restoredKeys += deserializePrefs(context.getSharedPreferences(PREFS_CHARGE, Context.MODE_PRIVATE), chargeObj);
+        }
+
+        String customHost = root.optString("dnsCustomHost", "").trim();
+        int dnsPreset = root.optInt("dnsPreset", OriginOsTweaksEngine.DNS_AUTO);
+        if (dnsPreset == OriginOsTweaksEngine.DNS_CUSTOM && !customHost.isEmpty()) {
+            OriginOsTweaksEngine.applyCustomPrivateDns(context, customHost);
+        } else if (dnsPreset >= 0 && dnsPreset <= OriginOsTweaksEngine.DNS_MAGICDNS) {
+            OriginOsTweaksEngine.applyPrivateDnsPreset(context, dnsPreset);
+        }
+
+        GeminiPowerService.reloadTriggerConfigs();
+        return "Восстановлено параметров: " + restoredKeys;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static JSONObject serializePrefs(SharedPreferences sp) throws Exception {
+        JSONObject obj = new JSONObject();
+        Map<String, ?> all = sp.getAll();
+        for (Map.Entry<String, ?> e : all.entrySet()) {
+            String k = e.getKey();
+            Object v = e.getValue();
+            if (v instanceof Boolean || v instanceof Integer || v instanceof Long || v instanceof String) {
+                obj.put(k, v);
+            } else if (v instanceof Float) {
+                obj.put(k, ((Float) v).doubleValue());
+            } else if (v instanceof Set<?>) {
+                JSONArray arr = new JSONArray();
+                for (Object item : (Set<?>) v) {
+                    if (item != null) arr.put(item.toString());
+                }
+                obj.put(k, arr);
+            }
+        }
+        return obj;
+    }
+
+    private static int deserializePrefs(SharedPreferences sp, JSONObject obj) throws Exception {
+        SharedPreferences.Editor ed = sp.edit();
+        int count = 0;
+        Iterator<String> keys = obj.keys();
+        while (keys.hasNext()) {
+            String k = keys.next();
+            Object v = obj.get(k);
+            if (v instanceof Boolean) {
+                ed.putBoolean(k, (Boolean) v);
+                count++;
+            } else if (v instanceof Integer) {
+                ed.putInt(k, (Integer) v);
+                count++;
+            } else if (v instanceof Long) {
+                ed.putLong(k, (Long) v);
+                count++;
+            } else if (v instanceof Double) {
+                ed.putFloat(k, ((Double) v).floatValue());
+                count++;
+            } else if (v instanceof String) {
+                ed.putString(k, (String) v);
+                count++;
+            } else if (v instanceof JSONArray) {
+                JSONArray arr = (JSONArray) v;
+                Set<String> set = new HashSet<String>();
+                for (int i = 0; i < arr.length(); i++) {
+                    String s = arr.optString(i, "").trim();
+                    if (!s.isEmpty()) set.add(s);
+                }
+                ed.putStringSet(k, set);
+                count++;
+            }
+        }
+        ed.apply();
+        return count;
+    }
+}

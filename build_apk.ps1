@@ -81,9 +81,10 @@ $apkReleaseV382 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.8.2.apk
 $apkReleaseV390 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.9.0.apk"
 $apkReleaseV391 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.9.1.apk"
 $apkReleaseV392 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.9.2.apk"
-$apkDebugV392 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.9.2_debug.apk"
+$apkReleaseV400 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v4.0.0.apk"
+$apkDebugV400 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v4.0.0_debug.apk"
 & "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkRelease "$outDir\aligned.apk"
-& "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkDebugV392 "$outDir\aligned_debug.apk"
+& "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkDebugV400 "$outDir\aligned_debug.apk"
 Copy-Item $apkRelease $apkReleaseV330 -Force
 Copy-Item $apkRelease $apkReleaseV331 -Force
 Copy-Item $apkRelease $apkReleaseV332 -Force
@@ -100,9 +101,10 @@ Copy-Item $apkRelease $apkReleaseV382 -Force
 Copy-Item $apkRelease $apkReleaseV390 -Force
 Copy-Item $apkRelease $apkReleaseV391 -Force
 Copy-Item $apkRelease $apkReleaseV392 -Force
+Copy-Item $apkRelease $apkReleaseV400 -Force
 Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v3.2.apk" -Force
-Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v3.9.1.apk" -Force
 Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v3.9.2.apk" -Force
+Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v4.0.0.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.2_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.3.0_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.3.1_4PDA.apk" -Force
@@ -120,14 +122,15 @@ Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.8.2_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.9.0_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.9.1_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.9.2_4PDA.apk" -Force
+Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v4.0.0_4PDA.apk" -Force
 
 # Auto-generate OTA manifest releases/gemini-latest.json with real SHA-256 and exact APK byte size
 $manifestXml = Get-Content "C:\vivo\gemini-origin-os\app\AndroidManifest.xml" -Raw
-$vCode = if ($manifestXml -match 'android:versionCode="(\d+)"') { [int]$matches[1] } else { 30 }
-$vName = if ($manifestXml -match 'android:versionName="([^"]+)"') { $matches[1] } else { "3.9.2-by-kaiser" }
+$vCode = if ($manifestXml -match 'android:versionCode="(\d+)"') { [int]$matches[1] } else { 31 }
+$vName = if ($manifestXml -match 'android:versionName="([^"]+)"') { $matches[1] } else { "4.0.0-by-kaiser" }
 $shortVer = ($vName -split '-')[0]
-$apkBytes = (Get-Item $apkReleaseV392).Length
-$apkSha256 = (Get-FileHash -Path $apkReleaseV392 -Algorithm SHA256).Hash.ToLowerInvariant()
+$apkBytes = (Get-Item $apkReleaseV400).Length
+$apkSha256 = (Get-FileHash -Path $apkReleaseV400 -Algorithm SHA256).Hash.ToLowerInvariant()
 $otaObj = [ordered]@{
     versionCode  = $vCode
     versionName  = $vName
@@ -137,10 +140,10 @@ $otaObj = [ordered]@{
     sha256       = $apkSha256
     releasedAt   = (Get-Date -Format "yyyy-MM-dd")
     changelog    = @(
-        "Добавлен рабочий DNS для России для Gemini — MagicDNS (dns.magicdns.ru) в Частный DNS (вкладка Лаб), Радар сети и 1-тап переключение прямо в Диагностике ИИ-облака (без VPN)",
-        "Автоподгонка шрифта в SegmentedChoiceView — все 5 DNS-профилей (Авто / AdGuard / Comss / 1.1.1.1 / MagicDNS) аккуратно помещаются даже на узких экранах",
-        "Включает все обновления v3.9.1: «Автонастройка через Shizuku» пунктом №1 без зацикливания (UserService AIDL), Spatial Titanium & Optical Obsidian, PrecisionPowerArc и HapticEngine",
-        "Отдельное спасибо тестировщику Hongmi за найденные баги и помощь в улучшении приложения!"
+        "Компактный секционный UI во всех 4 вкладках: 2×3 панель «Быстрые действия и утилиты» на Пульте (включая «Спросить Gemini про экран», фонарик, сброс буфера и звук/вибро), 2×2 сетки плиток, инструментов и прав, сворачиваемые секции настроек",
+        "Новое действие №10 («Спросить Gemini про экран») + 4-я плитка шторки (MagicDNS / Авто) + ручной ввод своего Private DNS (DoT) и замер порта DoT 853 в Радаре сети",
+        "Автоскрытие нижней планки при открытой клавиатуре, живой калибратор силы постукивания крышки (Live-шкала), график кривой зарядки (пик Вт и макс °C) и выборочное вкл/откл китайских пакетов OriginOS",
+        "Обезличенный отчёт диагностики для 4PDA в 1 клик + JSON бэкап/восстановление профиля настроек (включает все обновления v3.9.2 + MagicDNS)"
     )
 }
 $otaJson = $otaObj | ConvertTo-Json -Depth 4

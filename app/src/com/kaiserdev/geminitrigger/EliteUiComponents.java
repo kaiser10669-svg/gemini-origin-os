@@ -147,6 +147,9 @@ public final class EliteUiComponents {
     public static final int ICON_GPS_SAT = 43;
     public static final int ICON_CLOUD_DIAG = 44;
     public static final int ICON_APP_SHIELD = 45;
+    public static final int ICON_SCREEN_ASK = 46;
+    public static final int ICON_EXPORT = 47;
+    public static final int ICON_CHART_CURVE = 48;
 
     /**
      * Tactile spring press physics (scale down to minScale on press -> overshoot spring rebound on release).
@@ -1915,7 +1918,7 @@ public final class EliteUiComponents {
             super(context);
             this.dp = context.getResources().getDisplayMetrics().density;
             this.labels = labels;
-            this.selectedIndex = Math.max(0, Math.min(labels.length - 1, initialIndex));
+            this.selectedIndex = (initialIndex < 0 || initialIndex >= labels.length) ? -1 : initialIndex;
             this.indicatorPos = this.selectedIndex;
 
             trackFill.setStyle(Paint.Style.FILL);
@@ -1950,15 +1953,16 @@ public final class EliteUiComponents {
         }
 
         public void setSelectedIndex(int idx, boolean animate) {
-            int clamped = Math.max(0, Math.min(labels.length - 1, idx));
+            int clamped = (idx < 0 || idx >= labels.length) ? -1 : idx;
             if (clamped == selectedIndex && animate) {
                 return;
             }
+            boolean jump = !animate || clamped < 0 || indicatorPos < -0.5f;
             selectedIndex = clamped;
             if (anim != null) {
                 anim.cancel();
             }
-            if (!animate) {
+            if (jump) {
                 indicatorPos = clamped;
                 invalidate();
                 return;
@@ -2017,11 +2021,13 @@ public final class EliteUiComponents {
 
             float pad = 3f * dp;
             float segW = (w - pad * 2f) / labels.length;
-            float pillLeft = pad + segW * indicatorPos;
-            pillRect.set(pillLeft, pad, pillLeft + segW, h - pad);
-            float pillR = 8.5f * dp;
-            canvas.drawRoundRect(pillRect, pillR, pillR, activeFill);
-            canvas.drawRoundRect(pillRect, pillR, pillR, activeRim);
+            if (indicatorPos >= -0.45f) {
+                float pillLeft = pad + segW * indicatorPos;
+                pillRect.set(pillLeft, pad, pillLeft + segW, h - pad);
+                float pillR = 8.5f * dp;
+                canvas.drawRoundRect(pillRect, pillR, pillR, activeFill);
+                canvas.drawRoundRect(pillRect, pillR, pillR, activeRim);
+            }
 
             float maxAllowedW = Math.max(24f * dp, segW - 6f * dp);
             float fitSize = baseTextSize;
@@ -2037,7 +2043,7 @@ public final class EliteUiComponents {
             Paint.FontMetrics fm = textPaint.getFontMetrics();
             float baselineY = h * 0.5f - (fm.ascent + fm.descent) * 0.5f;
             for (int i = 0; i < labels.length; i++) {
-                boolean active = Math.abs(indicatorPos - i) < 0.45f;
+                boolean active = indicatorPos >= -0.45f && Math.abs(indicatorPos - i) < 0.45f;
                 textPaint.setColor(active ? COL_INK : COL_SECONDARY);
                 canvas.drawText(labels[i], pad + segW * (i + 0.5f), baselineY, textPaint);
             }
@@ -2648,6 +2654,44 @@ public final class EliteUiComponents {
                 canvas.drawLine(cx + s * 0.22f, cy - s * 0.26f, cx + s * 0.22f, cy + s * 0.32f, strokePaint);
                 break;
             }
+            case ICON_SCREEN_ASK: {
+                rect.set(cx - s * 0.84f, cy - s * 0.74f, cx + s * 0.84f, cy + s * 0.74f);
+                canvas.drawRoundRect(rect, s * 0.24f, s * 0.24f, strokePaint);
+                path.reset();
+                path.moveTo(cx, cy - s * 0.46f);
+                path.lineTo(cx + s * 0.13f, cy - s * 0.13f);
+                path.lineTo(cx + s * 0.46f, cy);
+                path.lineTo(cx + s * 0.13f, cy + s * 0.13f);
+                path.lineTo(cx, cy + s * 0.46f);
+                path.lineTo(cx - s * 0.13f, cy + s * 0.13f);
+                path.lineTo(cx - s * 0.46f, cy);
+                path.lineTo(cx - s * 0.13f, cy - s * 0.13f);
+                path.close();
+                canvas.drawPath(path, fillPaint);
+                break;
+            }
+            case ICON_EXPORT: {
+                canvas.drawLine(cx, cy - s * 0.88f, cx, cy + s * 0.28f, strokePaint);
+                canvas.drawLine(cx, cy - s * 0.88f, cx - s * 0.34f, cy - s * 0.48f, strokePaint);
+                canvas.drawLine(cx, cy - s * 0.88f, cx + s * 0.34f, cy - s * 0.48f, strokePaint);
+                path.reset();
+                path.moveTo(cx - s * 0.76f, cy + s * 0.18f);
+                path.lineTo(cx - s * 0.76f, cy + s * 0.78f);
+                path.lineTo(cx + s * 0.76f, cy + s * 0.78f);
+                path.lineTo(cx + s * 0.76f, cy + s * 0.18f);
+                canvas.drawPath(path, strokePaint);
+                break;
+            }
+            case ICON_CHART_CURVE: {
+                path.reset();
+                path.moveTo(cx - s * 0.86f, cy + s * 0.56f);
+                path.lineTo(cx - s * 0.32f, cy + s * 0.06f);
+                path.lineTo(cx + s * 0.14f, cy + s * 0.28f);
+                path.lineTo(cx + s * 0.84f, cy - s * 0.58f);
+                canvas.drawPath(path, strokePaint);
+                canvas.drawCircle(cx + s * 0.84f, cy - s * 0.58f, s * 0.16f, fillPaint);
+                break;
+            }
             default: {
                 canvas.drawLine(cx - s * 0.85f, cy - s * 0.5f, cx + s * 0.85f, cy - s * 0.5f, strokePaint);
                 canvas.drawLine(cx - s * 0.85f, cy, cx + s * 0.85f, cy, strokePaint);
@@ -2677,5 +2721,174 @@ public final class EliteUiComponents {
     private static int applyAlpha(int color, float factor) {
         int a = Math.round(((color >>> 24) & 0xFF) * Math.max(0f, Math.min(1f, factor)));
         return (a << 24) | (color & 0x00FFFFFF);
+    }
+
+    /**
+     * Compact live telemetry graph plotting charging power (W) and battery temperature (C) over the session.
+     */
+    public static final class ChargingCurveView extends View {
+        private final float dp;
+        private final Paint cardFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint cardRim = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint gridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint areaPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint powerLine = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint tempLine = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF bounds = new RectF();
+        private final Path linePath = new Path();
+        private final Path fillPath = new Path();
+        private final Path tempPath = new Path();
+
+        private List<ChargingMonitorEngine.ChargePoint> points = new ArrayList<ChargingMonitorEngine.ChargePoint>();
+        private float peakPowerW = 0f;
+        private float maxTempC = 0f;
+
+        public ChargingCurveView(Context context) {
+            super(context);
+            this.dp = context.getResources().getDisplayMetrics().density;
+            float sd = context.getResources().getDisplayMetrics().scaledDensity;
+
+            cardFill.setStyle(Paint.Style.FILL);
+            cardFill.setColor(0x900A0E17);
+
+            cardRim.setStyle(Paint.Style.STROKE);
+            cardRim.setStrokeWidth(0.9f * dp);
+            cardRim.setColor(0x22FFFFFF);
+
+            gridPaint.setStyle(Paint.Style.STROKE);
+            gridPaint.setStrokeWidth(0.7f * dp);
+            gridPaint.setColor(0x16FFFFFF);
+
+            areaPaint.setStyle(Paint.Style.FILL);
+
+            powerLine.setStyle(Paint.Style.STROKE);
+            powerLine.setStrokeWidth(2.2f * dp);
+            powerLine.setStrokeCap(Paint.Cap.ROUND);
+            powerLine.setStrokeJoin(Paint.Join.ROUND);
+            powerLine.setColor(COL_LED_GREEN);
+
+            tempLine.setStyle(Paint.Style.STROKE);
+            tempLine.setStrokeWidth(1.3f * dp);
+            tempLine.setStrokeCap(Paint.Cap.ROUND);
+            tempLine.setColor(applyAlpha(COL_LED_AMBER, 0.78f));
+
+            dotPaint.setStyle(Paint.Style.FILL);
+            dotPaint.setColor(COL_CYAN_ICE);
+
+            labelPaint.setTypeface(AppTypography.monoSemiBold(context));
+            labelPaint.setTextSize(10.0f * sd);
+            labelPaint.setColor(COL_SECONDARY);
+        }
+
+        public void setPoints(List<ChargingMonitorEngine.ChargePoint> pts, float peakW, float maxTempC) {
+            this.points = pts != null ? new ArrayList<ChargingMonitorEngine.ChargePoint>(pts) : new ArrayList<ChargingMonitorEngine.ChargePoint>();
+            this.peakPowerW = peakW;
+            this.maxTempC = maxTempC;
+            invalidate();
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int w = MeasureSpec.getSize(widthMeasureSpec);
+            int h = (int) (104f * dp + 0.5f);
+            setMeasuredDimension(w, h);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0f || h <= 0f) return;
+
+            float rad = 14f * dp;
+            bounds.set(0.5f * dp, 0.5f * dp, w - 0.5f * dp, h - 0.5f * dp);
+            canvas.drawRoundRect(bounds, rad, rad, cardFill);
+            canvas.drawRoundRect(bounds, rad, rad, cardRim);
+
+            float padL = 12f * dp;
+            float padR = 12f * dp;
+            float padT = 22f * dp;
+            float padB = 12f * dp;
+            float chartW = Math.max(20f * dp, w - padL - padR);
+            float chartH = Math.max(20f * dp, h - padT - padB);
+
+            for (int g = 0; g <= 2; g++) {
+                float gy = padT + (chartH * g) / 2f;
+                canvas.drawLine(padL, gy, w - padR, gy, gridPaint);
+            }
+
+            labelPaint.setTextAlign(Paint.Align.LEFT);
+            labelPaint.setColor(COL_SECONDARY);
+            String leftLbl = peakPowerW > 0.1f
+                    ? String.format(java.util.Locale.US, "ПИК %.1f Вт", peakPowerW)
+                    : "ГРАФИК СЕССИИ";
+            canvas.drawText(leftLbl, padL, 14f * dp, labelPaint);
+
+            labelPaint.setTextAlign(Paint.Align.RIGHT);
+            labelPaint.setColor(maxTempC >= 42f ? COL_LED_RED : COL_LED_AMBER);
+            String rightLbl = maxTempC > 0f
+                    ? String.format(java.util.Locale.US, "MAX %.1f °C", maxTempC)
+                    : "";
+            if (!rightLbl.isEmpty()) {
+                canvas.drawText(rightLbl, w - padR, 14f * dp, labelPaint);
+            }
+
+            if (points.size() < 2) {
+                labelPaint.setTextAlign(Paint.Align.CENTER);
+                labelPaint.setColor(COL_TERTIARY);
+                canvas.drawText("Сбор точек кривой зарядки...", w * 0.5f, padT + chartH * 0.55f, labelPaint);
+                return;
+            }
+
+            float maxW = Math.max(15f, peakPowerW * 1.15f);
+            for (ChargingMonitorEngine.ChargePoint p : points) {
+                if (p.powerW * 1.15f > maxW) maxW = p.powerW * 1.15f;
+            }
+
+            linePath.reset();
+            fillPath.reset();
+            tempPath.reset();
+
+            int n = points.size();
+            float lastX = padL;
+            float lastY = padT + chartH;
+            for (int i = 0; i < n; i++) {
+                ChargingMonitorEngine.ChargePoint p = points.get(i);
+                float x = padL + (chartW * i) / (n - 1);
+                float normP = Math.max(0f, Math.min(1f, p.powerW / maxW));
+                float y = padT + chartH * (1f - normP);
+                float normT = Math.max(0f, Math.min(1f, (p.tempC - 20f) / 30f));
+                float ty = padT + chartH * (1f - normT);
+
+                if (i == 0) {
+                    linePath.moveTo(x, y);
+                    fillPath.moveTo(x, padT + chartH);
+                    fillPath.lineTo(x, y);
+                    tempPath.moveTo(x, ty);
+                } else {
+                    linePath.lineTo(x, y);
+                    fillPath.lineTo(x, y);
+                    tempPath.lineTo(x, ty);
+                }
+                lastX = x;
+                lastY = y;
+            }
+            fillPath.lineTo(lastX, padT + chartH);
+            fillPath.close();
+
+            areaPaint.setShader(new LinearGradient(
+                    0f, padT, 0f, padT + chartH,
+                    applyAlpha(COL_LED_GREEN, 0.34f),
+                    0x04000000,
+                    Shader.TileMode.CLAMP
+            ));
+            canvas.drawPath(fillPath, areaPaint);
+            canvas.drawPath(tempPath, tempLine);
+            canvas.drawPath(linePath, powerLine);
+            canvas.drawCircle(lastX, lastY, 3.2f * dp, dotPaint);
+        }
     }
 }

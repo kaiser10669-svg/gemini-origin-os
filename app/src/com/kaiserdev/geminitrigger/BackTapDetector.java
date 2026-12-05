@@ -28,6 +28,10 @@ public final class BackTapDetector implements SensorEventListener {
         void onBackDoubleTap();
     }
 
+    public interface TapPulseListener {
+        void onTapPulse(float strengthRatio, String statusText, boolean accepted);
+    }
+
     private static final long MIN_TAP_GAP_MS = 120L;
     private static final long MAX_TAP_GAP_MS = 500L;
     private static final long QUIET_CONFIRM_MS = 65L;
@@ -39,6 +43,7 @@ public final class BackTapDetector implements SensorEventListener {
     private final boolean usingRawAccelerometer;
     private final Sensor gyroSensor;
     private final Listener listener;
+    private volatile TapPulseListener pulseListener;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     private boolean enabled = false;
@@ -100,6 +105,23 @@ public final class BackTapDetector implements SensorEventListener {
         }
         this.gyroSensor = sensorManager != null ? sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE) : null;
         applySensitivityThresholds(SENSITIVITY_MEDIUM);
+    }
+
+    public void setTapPulseListener(TapPulseListener l) {
+        this.pulseListener = l;
+    }
+
+    private void emitTapPulse(final float ratio, final String status, final boolean accepted) {
+        final TapPulseListener pl = this.pulseListener;
+        if (pl == null) {
+            return;
+        }
+        handler.post(new Runnable() {
+            @Override
+            public void run() {
+                pl.onTapPulse(ratio, status, accepted);
+            }
+        });
     }
 
     public boolean isHardwareSupported() {
@@ -266,11 +288,15 @@ public final class BackTapDetector implements SensorEventListener {
 
         float xyMag = (float) Math.hypot(ax, ay);
         float adaptiveAccelFloor = Math.max(minZAccel, ambientZ * 2.5f);
+        float strengthRatio = adaptiveAccelFloor > 0f ? Math.min(1.6f, absZ / adaptiveAccelFloor) : 0f;
         boolean sharpZImpulse = absZ >= adaptiveAccelFloor
                 && jerkZ >= minZJerk
                 && absZ >= xyMag * 0.80f;
 
         if (!sharpZImpulse) {
+            if (pulseListener != null && absZ >= minZAccel * 0.45f && jerkZ >= minZJerk * 0.5f && absZ >= xyMag * 0.7f) {
+                emitTapPulse(strengthRatio, "Слабо (" + Math.round(strengthRatio * 100f) + "%)", false);
+            }
             if (firstTapTimeMs != 0L && !awaitingQuietConfirm && (nowMs - firstTapTimeMs) > MAX_TAP_GAP_MS) {
                 firstTapTimeMs = 0L;
             }
@@ -279,6 +305,7 @@ public final class BackTapDetector implements SensorEventListener {
 
         // Reject tap impulses while the phone is actively rotating/swinging (walking / picking up)
         if (nowMs - lastHighGyroTimeMs < GYRO_QUIET_WINDOW_MS || recentGyroPeak > maxGyroRadSec * 1.15f) {
+            emitTapPulse(strengthRatio, "Поворот (защита)", false);
             firstTapTimeMs = 0L;
             cancelPendingConfirm();
             return;
@@ -292,6 +319,7 @@ public final class BackTapDetector implements SensorEventListener {
 
         // If a 3rd strong impulse hits during quiet confirm -> shake burst, abort
         if (awaitingQuietConfirm) {
+            emitTapPulse(strengthRatio, "Тряска (отмена)", false);
             cancelPendingConfirm();
             firstTapTimeMs = 0L;
             return;
@@ -299,11 +327,13 @@ public final class BackTapDetector implements SensorEventListener {
 
         if (firstTapTimeMs == 0L || (nowMs - firstTapTimeMs) > MAX_TAP_GAP_MS) {
             firstTapTimeMs = nowMs;
+            emitTapPulse(strengthRatio, "1-й тап (" + Math.round(strengthRatio * 100f) + "%)", true);
             return;
         }
 
         long gap = nowMs - firstTapTimeMs;
         if (gap >= MIN_TAP_GAP_MS && gap <= MAX_TAP_GAP_MS) {
+            emitTapPulse(strengthRatio, "Двойной тап! (" + Math.round(strengthRatio * 100f) + "%)", true);
             awaitingQuietConfirm = true;
             handler.removeCallbacks(confirmDoubleTapRunnable);
             handler.postDelayed(confirmDoubleTapRunnable, QUIET_CONFIRM_MS);

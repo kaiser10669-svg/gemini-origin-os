@@ -58,6 +58,8 @@ public final class BottomPillOverlayController {
 
     private boolean enabled = false;
     private boolean screenInteractive = true;
+    private boolean imeVisible = false;
+    private boolean imeAutoHide = true;
     private int holdDelayMs = DEFAULT_HOLD_MS;
     private int widthDp = DEFAULT_WIDTH_DP;
     private int heightDp = DEFAULT_HEIGHT_DP;
@@ -78,12 +80,26 @@ public final class BottomPillOverlayController {
 
     public void configure(boolean enabled, int holdDelayMs, int widthDp, int heightDp,
                           boolean highlightPreview, boolean interactive) {
+        configure(enabled, holdDelayMs, widthDp, heightDp, highlightPreview, true, interactive);
+    }
+
+    public void configure(boolean enabled, int holdDelayMs, int widthDp, int heightDp,
+                          boolean highlightPreview, boolean imeAutoHide, boolean interactive) {
         this.enabled = enabled;
         this.holdDelayMs = clamp(holdDelayMs, MIN_HOLD_MS, MAX_HOLD_MS);
         this.widthDp = clamp(widthDp, MIN_WIDTH_DP, MAX_WIDTH_DP);
         this.heightDp = clamp(heightDp, MIN_HEIGHT_DP, MAX_HEIGHT_DP);
         this.highlightPreview = highlightPreview;
+        this.imeAutoHide = imeAutoHide;
         this.screenInteractive = interactive;
+        syncOverlayState();
+    }
+
+    public void setImeVisible(boolean visible) {
+        if (this.imeVisible == visible) {
+            return;
+        }
+        this.imeVisible = visible;
         syncOverlayState();
     }
 
@@ -101,7 +117,8 @@ public final class BottomPillOverlayController {
     }
 
     private void syncOverlayState() {
-        if (!enabled || !screenInteractive || windowManager == null) {
+        boolean hiddenByIme = imeAutoHide && imeVisible;
+        if (!enabled || !screenInteractive || hiddenByIme || windowManager == null) {
             removeOverlay();
             return;
         }

@@ -258,6 +258,161 @@ public final class OriginOsDebloatEngine {
         void onComplete(boolean success, String summaryMessage);
     }
 
+    public static final class DebloatPackageItem {
+        public final String pkg;
+        public final String label;
+        public final int level;
+        public final boolean bgMuteOnly;
+        public final boolean installed;
+        public final boolean enabled;
+        public final boolean mutedInPrefs;
+
+        public DebloatPackageItem(String pkg, String label, int level, boolean bgMuteOnly,
+                                  boolean installed, boolean enabled, boolean mutedInPrefs) {
+            this.pkg = pkg;
+            this.label = label;
+            this.level = level;
+            this.bgMuteOnly = bgMuteOnly;
+            this.installed = installed;
+            this.enabled = enabled;
+            this.mutedInPrefs = mutedInPrefs;
+        }
+    }
+
+    private static final Map<String, String> PACKAGE_LABELS = new LinkedHashMap<>();
+    static {
+        PACKAGE_LABELS.put("com.vivo.are", "Vivo AR-сервис");
+        PACKAGE_LABELS.put("com.vivo.nps", "Опросник Vivo NPS");
+        PACKAGE_LABELS.put("com.vivo.hybrid", "Быстрые приложения (Quick Apps)");
+        PACKAGE_LABELS.put("com.vivo.hiboard", "Лента HiBoard / Origin лента");
+        PACKAGE_LABELS.put("com.vivo.puresearch", "Китайский поиск PureSearch");
+        PACKAGE_LABELS.put("com.vivo.cardstore", "Магазин карточек и виджетов");
+        PACKAGE_LABELS.put("com.vivo.walkietalkie", "Рация Vivo");
+        PACKAGE_LABELS.put("com.vivo.remoteassistant", "Удалённый помощник Vivo");
+        PACKAGE_LABELS.put("com.vivo.smartoffice", "Vivo Smart Office");
+        PACKAGE_LABELS.put("com.vivo.smartLife", "Умный дом Vivo (CN)");
+        PACKAGE_LABELS.put("com.vivo.lifeservice", "Сервисы жизни Vivo");
+        PACKAGE_LABELS.put("com.vivo.vhome", "Умный дом VHome");
+        PACKAGE_LABELS.put("com.vivo.vhomeguide", "Гид VHome");
+        PACKAGE_LABELS.put("com.vivo.widget.vhome", "Виджет VHome");
+        PACKAGE_LABELS.put("com.vivo.widget.iot", "IoT-виджет OriginOS");
+        PACKAGE_LABELS.put("com.vivo.desktopstickers", "Наклейки рабочего стола");
+        PACKAGE_LABELS.put("com.vivo.pcsuite", "ПК-сьют Vivo");
+        PACKAGE_LABELS.put("com.vivo.email", "Встроенная почта Vivo");
+        PACKAGE_LABELS.put("com.vivo.musicwidgetmix", "Музыкальный микс-виджет");
+        PACKAGE_LABELS.put("com.vivo.browser.novel.widget", "Виджет новелл браузера");
+        PACKAGE_LABELS.put("com.vivo.healthcode", "Код здоровья (CN)");
+        PACKAGE_LABELS.put("com.xtc.originwidget", "Виджет XTC Origin");
+        PACKAGE_LABELS.put("com.vivo.sosappwidget", "Виджет SOS (CN)");
+        PACKAGE_LABELS.put("com.vivo.familycare.widget", "Виджет «Забота о семье»");
+        PACKAGE_LABELS.put("com.vivo.wallet.appwidget", "Виджет Vivo Wallet");
+        PACKAGE_LABELS.put("com.vivo.ese.widget", "Виджет карт eSE");
+        PACKAGE_LABELS.put("com.vivo.video.widget", "Видео-виджет Vivo");
+        PACKAGE_LABELS.put("com.vivo.pay", "Vivo Pay (CN)");
+        PACKAGE_LABELS.put("com.vivo.quickpay", "Быстрая оплата (CN)");
+        PACKAGE_LABELS.put("com.unionpay.tsmservice", "UnionPay TSM");
+        PACKAGE_LABELS.put("com.rongcard.eid", "RongCard eID (CN)");
+        PACKAGE_LABELS.put("com.vivo.game", "Игровой центр Vivo (CN)");
+        PACKAGE_LABELS.put("com.vivo.gametrain", "Игровой тренинг Vivo");
+        PACKAGE_LABELS.put("com.vivo.countdownwidget", "Виджет обратного отсчёта");
+        PACKAGE_LABELS.put("com.vivo.card", "Системные карточки Vivo");
+        PACKAGE_LABELS.put("com.vivo.ai.widget.component", "AI-виджет компонентов");
+        PACKAGE_LABELS.put("com.vivo.ai.widget.generate", "AI-генератор виджетов");
+
+        PACKAGE_LABELS.put("com.vivo.magazine", "Журнал экрана блокировки");
+        PACKAGE_LABELS.put("com.vivo.sdkplugin", "Фоновый SDK-плагин");
+        PACKAGE_LABELS.put("com.vivo.familycare.local", "Локальный сервис FamilyCare");
+        PACKAGE_LABELS.put("com.vivo.Tips", "Советы OriginOS");
+        PACKAGE_LABELS.put("com.vivo.space", "Пространство Vivo Space");
+
+        PACKAGE_LABELS.put("com.vivo.browser", "Браузер Vivo (китайский)");
+        PACKAGE_LABELS.put("com.baidu.input_vivo", "Клавиатура Baidu Vivo");
+        PACKAGE_LABELS.put("com.vivo.ai.ime.nex", "Клавиатура Vivo AI IME");
+        PACKAGE_LABELS.put("com.bbk.appstore", "Магазин Vivo App Store");
+
+        PACKAGE_LABELS.put("com.sohu.sohuvideo", "Sohu Video");
+        PACKAGE_LABELS.put("com.tencent.qqlive", "Tencent Video");
+        PACKAGE_LABELS.put("com.ss.android.ugc.aweme", "Douyin (TikTok CN)");
+        PACKAGE_LABELS.put("com.ss.android.ugc.livelite", "Douyin Lite");
+        PACKAGE_LABELS.put("com.ss.android.yumme.video", "Yumme Video");
+        PACKAGE_LABELS.put("com.kaixinkan.ugc.video.atom", "Kaixinkan Video");
+        PACKAGE_LABELS.put("com.kuaishou.nebula", "Kuaishou Nebula");
+        PACKAGE_LABELS.put("com.smile.gifmaker", "Kuaishou");
+        PACKAGE_LABELS.put("com.kwai.hisense", "Kwai Hisense");
+        PACKAGE_LABELS.put("com.kwai.theater", "Kwai Theater");
+        PACKAGE_LABELS.put("com.kwai.videoeditor", "Kwai Editor");
+        PACKAGE_LABELS.put("com.chaozh.iReader", "iReader (CN)");
+        PACKAGE_LABELS.put("com.dragon.read", "Dragon Read (CN)");
+        PACKAGE_LABELS.put("com.kylin.read", "Kylin Read (CN)");
+        PACKAGE_LABELS.put("com.phoenix.read", "Phoenix Read (CN)");
+        PACKAGE_LABELS.put("com.xs.fm", "Fanqie FM");
+        PACKAGE_LABELS.put("com.xs.fm.lite", "Fanqie FM Lite");
+        PACKAGE_LABELS.put("com.luna.music", "Qishui Music");
+        PACKAGE_LABELS.put("com.sankuai.meituan", "Meituan");
+        PACKAGE_LABELS.put("com.baidu.homework", "Zuoyebang");
+        PACKAGE_LABELS.put("com.kuaiduizuoye.scan", "Kuaidui Scan");
+        PACKAGE_LABELS.put("com.aitutor.hippo", "Hippo AI Tutor");
+    }
+
+    public static String getPackageLabel(PackageManager pm, String pkg) {
+        String preset = PACKAGE_LABELS.get(pkg);
+        if (preset != null) {
+            return preset;
+        }
+        try {
+            PackageInfo pi = getPkgInfo(pm, pkg);
+            if (pi != null && pi.applicationInfo != null) {
+                CharSequence lbl = pi.applicationInfo.loadLabel(pm);
+                if (!TextUtils.isEmpty(lbl)) {
+                    return lbl.toString();
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return pkg;
+    }
+
+    /** Returns detailed per-package states for selective management (installed candidates only). */
+    public static List<DebloatPackageItem> scanDetailedPackages(Context context) {
+        List<DebloatPackageItem> items = new ArrayList<>();
+        PackageManager pm = context.getPackageManager();
+        SharedPreferences sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        Set<String> mutedHist = sp.getStringSet(KEY_MUTED_HISTORY, Collections.<String>emptySet());
+        Set<String> seen = new HashSet<>();
+
+        for (String pkg : LEVEL1_ISOLATED_BLOAT) {
+            addDetailedItem(pm, pkg, 1, false, mutedHist, seen, items);
+        }
+        for (String pkg : BACKGROUND_MUTE_PACKAGES) {
+            addDetailedItem(pm, pkg, 1, true, mutedHist, seen, items);
+        }
+        for (String pkg : Arrays.asList("com.vivo.browser", "com.baidu.input_vivo", "com.vivo.ai.ime.nex", "com.bbk.appstore")) {
+            addDetailedItem(pm, pkg, 2, false, mutedHist, seen, items);
+        }
+        for (String pkg : LEVEL3_CHINESE_MEDIA) {
+            addDetailedItem(pm, pkg, 3, false, mutedHist, seen, items);
+        }
+        return items;
+    }
+
+    private static void addDetailedItem(PackageManager pm, String pkg, int level, boolean forceBgMuteOnly,
+                                        Set<String> mutedHist, Set<String> seen, List<DebloatPackageItem> out) {
+        if (!seen.add(pkg)) {
+            return;
+        }
+        if (!forceBgMuteOnly && PROTECTED_PACKAGES.contains(pkg)) {
+            return;
+        }
+        PackageInfo pi = getPkgInfo(pm, pkg);
+        if (pi == null || pi.applicationInfo == null) {
+            return;
+        }
+        boolean bgOnly = forceBgMuteOnly || isSystemBound(pi);
+        boolean enabled = pi.applicationInfo.enabled;
+        boolean muted = mutedHist.contains(pkg);
+        out.add(new DebloatPackageItem(pkg, getPackageLabel(pm, pkg), level, bgOnly, true, enabled, muted));
+    }
+
     private OriginOsDebloatEngine() {
     }
 
@@ -481,19 +636,7 @@ public final class OriginOsDebloatEngine {
                             postProgress(callback, "Отключение китайских служб (" + end + "/" + total + ")...");
                             StringBuilder cmd = new StringBuilder();
                             for (int i = start; i < end; i++) {
-                                String pkg = verifiedTargets.get(i);
-                                cmd.append("OUT=$(timeout 5 pm disable-user --user 0 ").append(pkg).append(" 2>&1); ")
-                                   .append("case \"$OUT\" in ")
-                                   .append("*disabled-user*|*'new state'*) echo \"DIS:").append(pkg).append("\" ;; ")
-                                   .append("*'no root'*|*'Cannot disable'*|*SecurityException*|*'only root'*) ")
-                                   .append("cmd appops set ").append(pkg).append(" RUN_ANY_IN_BACKGROUND ignore >/dev/null 2>&1; ")
-                                   .append("cmd appops set ").append(pkg).append(" RUN_IN_BACKGROUND ignore >/dev/null 2>&1; ")
-                                   .append("cmd appops set ").append(pkg).append(" POST_NOTIFICATION ignore >/dev/null 2>&1; ")
-                                   .append("am set-standby-bucket ").append(pkg).append(" restricted >/dev/null 2>&1; ")
-                                   .append("am force-stop ").append(pkg).append(" >/dev/null 2>&1; ")
-                                   .append("echo \"MUTE:").append(pkg).append("\" ;; ")
-                                   .append("*) echo \"SKIP:").append(pkg).append("\" ;; ")
-                                   .append("esac; ");
+                                cmd.append(buildDisableOrMuteSnippet(verifiedTargets.get(i)));
                             }
                             ShizukuHelper.ExecResult res = ShizukuHelper.exec(cmd.toString());
                             parseBatchOutput(res.stdout, newlyDisabled, newlyMuted);
@@ -505,12 +648,7 @@ public final class OriginOsDebloatEngine {
                         postProgress(callback, "Фоновое ограничение системных лент (0% риска)...");
                         StringBuilder muteCmd = new StringBuilder();
                         for (String pkg : report.bgMuteActive) {
-                            muteCmd.append("cmd appops set ").append(pkg).append(" RUN_ANY_IN_BACKGROUND ignore >/dev/null 2>&1; ")
-                                   .append("cmd appops set ").append(pkg).append(" RUN_IN_BACKGROUND ignore >/dev/null 2>&1; ")
-                                   .append("cmd appops set ").append(pkg).append(" POST_NOTIFICATION ignore >/dev/null 2>&1; ")
-                                   .append("am set-standby-bucket ").append(pkg).append(" restricted >/dev/null 2>&1; ")
-                                   .append("am force-stop ").append(pkg).append(" >/dev/null 2>&1; ")
-                                   .append("echo \"MUTE:").append(pkg).append("\"; ");
+                            muteCmd.append(buildMuteSnippet(pkg));
                         }
                         ShizukuHelper.ExecResult mRes = ShizukuHelper.exec(muteCmd.toString());
                         parseBatchOutput(mRes.stdout, newlyDisabled, newlyMuted);
@@ -565,10 +703,7 @@ public final class OriginOsDebloatEngine {
                             postProgress(callback, "Восстановление пакетов (" + end + "/" + list.size() + ")...");
                             StringBuilder cmd = new StringBuilder();
                             for (int i = start; i < end; i++) {
-                                String pkg = list.get(i);
-                                cmd.append("cmd package install-existing ").append(pkg).append(" >/dev/null 2>&1; ")
-                                   .append("OUT=$(timeout 5 pm enable ").append(pkg).append(" 2>&1); ")
-                                   .append("case \"$OUT\" in *enabled*) echo \"EN:").append(pkg).append("\" ;; esac; ");
+                                cmd.append(buildEnableSnippet(list.get(i)));
                             }
                             ShizukuHelper.ExecResult res = ShizukuHelper.exec(cmd.toString());
                             if (res.stdout != null) {
@@ -586,10 +721,7 @@ public final class OriginOsDebloatEngine {
                         postProgress(callback, "Сброс фоновых ограничений...");
                         StringBuilder cmd = new StringBuilder();
                         for (String pkg : mutedSet) {
-                            cmd.append("cmd appops set ").append(pkg).append(" RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1; ")
-                               .append("cmd appops set ").append(pkg).append(" RUN_IN_BACKGROUND allow >/dev/null 2>&1; ")
-                               .append("cmd appops set ").append(pkg).append(" POST_NOTIFICATION allow >/dev/null 2>&1; ")
-                               .append("am set-standby-bucket ").append(pkg).append(" active >/dev/null 2>&1; ");
+                            cmd.append(buildUnmuteSnippet(pkg));
                             unmutedCount++;
                         }
                         ShizukuHelper.exec(cmd.toString());
@@ -608,6 +740,133 @@ public final class OriginOsDebloatEngine {
                 }
             }
         });
+    }
+
+    /** Toggles a single known package (disable/mute vs restore) with full anti-brick guards. */
+    public static void toggleSinglePackage(final Context context, final String pkg, final boolean restoreEnable,
+                                           final DebloatCallback callback) {
+        EXECUTOR.execute(new Runnable() {
+            @Override
+            public void run() {
+                if (!ShizukuHelper.isBinderAlive() || !ShizukuHelper.hasPermission()) {
+                    postComplete(callback, false, "Сначала запустите Shizuku и выдайте разрешение приложению.");
+                    return;
+                }
+                boolean isBgMuteOnly = BACKGROUND_MUTE_PACKAGES.contains(pkg);
+                if (!isBgMuteOnly && PROTECTED_PACKAGES.contains(pkg)) {
+                    postComplete(callback, false, "Пакет защищён от изменения: " + pkg);
+                    return;
+                }
+                try {
+                    PackageManager pm = context.getPackageManager();
+                    PackageInfo pi = getPkgInfo(pm, pkg);
+                    if (pi == null) {
+                        postComplete(callback, false, "Пакет не найден на устройстве.");
+                        return;
+                    }
+                    String label = getPackageLabel(pm, pkg);
+                    if (restoreEnable) {
+                        postProgress(callback, "Включение «" + label + "»...");
+                        StringBuilder cmd = new StringBuilder();
+                        if (!isBgMuteOnly && !isSystemBound(pi)) {
+                            cmd.append(buildEnableSnippet(pkg));
+                        }
+                        cmd.append(buildUnmuteSnippet(pkg));
+                        ShizukuHelper.exec(cmd.toString());
+                        removeFromHistory(context, pkg);
+                        postComplete(callback, true, "Восстановлено: " + label);
+                        return;
+                    }
+
+                    // Safety guards for Level 2 replaceable core UX apps
+                    if ("com.baidu.input_vivo".equals(pkg) || "com.vivo.ai.ime.nex".equals(pkg)) {
+                        AuditReport audit = scanSystem(context);
+                        if (audit.altImeId == null) {
+                            postComplete(callback, false, "Сначала включите запасную клавиатуру (например, Gboard), чтобы не остаться без ввода текста.");
+                            return;
+                        }
+                        String safeIme = audit.altImeId.replace("'", "");
+                        ShizukuHelper.exec("ime enable '" + safeIme + "'; ime set '" + safeIme + "'");
+                    } else if ("com.vivo.browser".equals(pkg)) {
+                        AuditReport audit = scanSystem(context);
+                        if (audit.altBrowserLabel == null) {
+                            postComplete(callback, false, "Сначала установите запасной браузер (Chrome, Firefox и т.д.).");
+                            return;
+                        }
+                    } else if ("com.bbk.appstore".equals(pkg)) {
+                        AuditReport audit = scanSystem(context);
+                        if (audit.altStoreLabel == null) {
+                            postComplete(callback, false, "Сначала установите Google Play или RuStore.");
+                            return;
+                        }
+                    }
+
+                    boolean muteOnly = isBgMuteOnly || isSystemBound(pi);
+                    postProgress(callback, (muteOnly ? "Заморозка «" : "Отключение «") + label + "»...");
+                    String snippet = muteOnly ? buildMuteSnippet(pkg) : buildDisableOrMuteSnippet(pkg);
+                    ShizukuHelper.ExecResult res = ShizukuHelper.exec(snippet);
+                    Set<String> dis = new LinkedHashSet<>();
+                    Set<String> mute = new LinkedHashSet<>();
+                    parseBatchOutput(res.stdout, dis, mute);
+                    saveHistory(context, dis, mute);
+                    if (!dis.isEmpty()) {
+                        postComplete(callback, true, "Отключено: " + label);
+                    } else if (!mute.isEmpty()) {
+                        postComplete(callback, true, "Заморожено в фоне: " + label);
+                    } else {
+                        postComplete(callback, false, "Система запретила менять состояние: " + label);
+                    }
+                } catch (Throwable t) {
+                    postComplete(callback, false, "Ошибка операции: " + t.getMessage());
+                }
+            }
+        });
+    }
+
+    private static String buildDisableOrMuteSnippet(String pkg) {
+        return "OUT=$(timeout 5 pm disable-user --user 0 " + pkg + " 2>&1); "
+                + "case \"$OUT\" in "
+                + "*disabled-user*|*'new state'*) echo \"DIS:" + pkg + "\" ;; "
+                + "*'no root'*|*'Cannot disable'*|*SecurityException*|*'only root'*) "
+                + buildMuteSnippet(pkg)
+                + ";; "
+                + "*) echo \"SKIP:" + pkg + "\" ;; "
+                + "esac; ";
+    }
+
+    private static String buildMuteSnippet(String pkg) {
+        return "cmd appops set " + pkg + " RUN_ANY_IN_BACKGROUND ignore >/dev/null 2>&1; "
+                + "cmd appops set " + pkg + " RUN_IN_BACKGROUND ignore >/dev/null 2>&1; "
+                + "cmd appops set " + pkg + " POST_NOTIFICATION ignore >/dev/null 2>&1; "
+                + "am set-standby-bucket " + pkg + " restricted >/dev/null 2>&1; "
+                + "am force-stop " + pkg + " >/dev/null 2>&1; "
+                + "echo \"MUTE:" + pkg + "\"; ";
+    }
+
+    private static String buildEnableSnippet(String pkg) {
+        return "cmd package install-existing " + pkg + " >/dev/null 2>&1; "
+                + "OUT=$(timeout 5 pm enable " + pkg + " 2>&1); "
+                + "case \"$OUT\" in *enabled*) echo \"EN:" + pkg + "\" ;; esac; ";
+    }
+
+    private static String buildUnmuteSnippet(String pkg) {
+        return "cmd appops set " + pkg + " RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1; "
+                + "cmd appops set " + pkg + " RUN_IN_BACKGROUND allow >/dev/null 2>&1; "
+                + "cmd appops set " + pkg + " POST_NOTIFICATION allow >/dev/null 2>&1; "
+                + "am set-standby-bucket " + pkg + " active >/dev/null 2>&1; ";
+    }
+
+    private static void removeFromHistory(Context context, String pkg) {
+        SharedPreferences sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        Set<String> prevDis = new HashSet<>(sp.getStringSet(KEY_DISABLED_HISTORY, Collections.<String>emptySet()));
+        Set<String> prevMute = new HashSet<>(sp.getStringSet(KEY_MUTED_HISTORY, Collections.<String>emptySet()));
+        boolean changed = prevDis.remove(pkg) | prevMute.remove(pkg);
+        if (changed) {
+            sp.edit()
+                    .putStringSet(KEY_DISABLED_HISTORY, prevDis)
+                    .putStringSet(KEY_MUTED_HISTORY, prevMute)
+                    .apply();
+        }
     }
 
     private static void parseBatchOutput(String stdout, Set<String> disabledOut, Set<String> mutedOut) {

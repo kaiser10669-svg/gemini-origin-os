@@ -72,6 +72,20 @@ public final class ChargingMonitorEngine {
         public float currentDivisor;
     }
 
+    public static final class ChargePoint {
+        public final long timestampMs;
+        public final float powerW;
+        public final float tempC;
+        public final int level;
+
+        public ChargePoint(long timestampMs, float powerW, float tempC, int level) {
+            this.timestampMs = timestampMs;
+            this.powerW = powerW;
+            this.tempC = tempC;
+            this.level = level;
+        }
+    }
+
     public static final class ChargingSnapshot {
         // Real USB-C / Charger Input (from sysfs or live dumpsys charger fields)
         public boolean usbTelemetryAvailable;
@@ -82,6 +96,12 @@ public final class ChargingMonitorEngine {
         public float usbVoltageV;
         public float usbCurrentA;
         public float usbPowerW;
+
+        // Session peak & curve telemetry
+        public float sessionPeakPowerW;
+        public float sessionMaxTempC;
+        public int sessionSampleCount;
+        public List<ChargePoint> sessionPoints;
 
         // Negotiated adapter capability from dumpsys (informational when live sysfs unavailable)
         public float adapterMaxVoltageV;
@@ -468,6 +488,12 @@ public final class ChargingMonitorEngine {
         private volatile boolean shizukuSysfsReadable = false;
         private volatile boolean useDumpsysFallback = false;
         private final List<String> detectedUsbNodes = new ArrayList<String>();
+        private static final int MAX_SESSION_POINTS = 90;
+        private static final long SESSION_SAMPLE_MIN_GAP_MS = 1800L;
+        private final List<ChargePoint> sessionHistory = new ArrayList<ChargePoint>();
+        private float sessionPeakPowerW = 0f;
+        private float sessionMaxTempC = 0f;
+        private long lastHistoryRecordMs = 0L;
 
         private BroadcastReceiver powerAndScreenReceiver;
         private boolean receiverRegistered = false;
@@ -514,6 +540,19 @@ public final class ChargingMonitorEngine {
         public void forceRefreshNow() {
             if (!running) return;
             triggerAsyncSample();
+        }
+
+        /** Clears accumulated session peak metrics and curve points, then immediately samples again. */
+        public void resetSessionStats() {
+            synchronized (sessionHistory) {
+                sessionHistory.clear();
+                sessionPeakPowerW = 0f;
+                sessionMaxTempC = 0f;
+                lastHistoryRecordMs = 0L;
+            }
+            if (running) {
+                triggerAsyncSample();
+            }
         }
 
         public void stop() {
@@ -695,7 +734,7 @@ public final class ChargingMonitorEngine {
             // 1. If cable is physically unplugged -> guarantee instant zeroing of all USB readings!
             if (!s.cablePlugged) {
                 clearUnpluggedUsbState(s, (directSysfsReadable || shizukuSysfsReadable), s.shizukuReady);
-                return s;
+                return finalizeSnapshot(s);
             }
 
             // 2. Cable IS plugged -> read real USB-C input telemetry (direct sysfs -> Shizuku sysfs -> dumpsys battery)
@@ -741,6 +780,36 @@ public final class ChargingMonitorEngine {
 
                 // 3. Optional Calibration / Wall Estimate (OFF by default, ONLY when charging & cable plugged!)
                 applyCalibrationEstimate(s, loadCalibration(appCtx));
+            }
+            return finalizeSnapshot(s);
+        }
+
+        private ChargingSnapshot finalizeSnapshot(ChargingSnapshot s) {
+            float effectiveChargeW = s.usbTelemetryAvailable
+                    ? s.usbPowerW
+                    : (s.estimateActive ? s.estPowerW : Math.max(0f, s.batteryPowerW));
+            float curvePowerW = (s.cablePlugged && s.charging)
+                    ? effectiveChargeW
+                    : Math.max(0f, s.batteryPowerW);
+            long now = System.currentTimeMillis();
+            synchronized (sessionHistory) {
+                if (s.cablePlugged && s.charging && effectiveChargeW > sessionPeakPowerW) {
+                    sessionPeakPowerW = effectiveChargeW;
+                }
+                if (s.batteryTempC > 0f && s.batteryTempC > sessionMaxTempC) {
+                    sessionMaxTempC = s.batteryTempC;
+                }
+                if (sessionHistory.isEmpty() || (now - lastHistoryRecordMs) >= SESSION_SAMPLE_MIN_GAP_MS) {
+                    if (sessionHistory.size() >= MAX_SESSION_POINTS) {
+                        sessionHistory.remove(0);
+                    }
+                    sessionHistory.add(new ChargePoint(now, curvePowerW, s.batteryTempC, s.batteryLevel));
+                    lastHistoryRecordMs = now;
+                }
+                s.sessionPeakPowerW = sessionPeakPowerW;
+                s.sessionMaxTempC = sessionMaxTempC;
+                s.sessionSampleCount = sessionHistory.size();
+                s.sessionPoints = new ArrayList<ChargePoint>(sessionHistory);
             }
             return s;
         }

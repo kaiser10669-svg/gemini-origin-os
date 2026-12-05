@@ -16,6 +16,8 @@ public class BootReceiver extends BroadcastReceiver {
             UpdateNotificationHelper.cancelUpdateNotification(context);
         }
         TriggerActivity.ensureSystemSettingsIfPermitted(context);
+        MasterToggleTileService.requestSync(context);
+        DnsToggleTileService.requestSync(context);
         UpdateNotificationHelper.schedulePeriodicAlarm(context);
         if (!Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
             UpdateNotificationHelper.checkAndNotifyInBackground(context, false);

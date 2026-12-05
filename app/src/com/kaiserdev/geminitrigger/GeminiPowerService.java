@@ -84,6 +84,7 @@ public class GeminiPowerService extends AccessibilityService {
     public static final String PREF_BOTTOM_PILL_WIDTH_DP = "pref_bottom_pill_width_dp";
     public static final String PREF_BOTTOM_PILL_HEIGHT_DP = "pref_bottom_pill_height_dp";
     public static final String PREF_BOTTOM_PILL_HIGHLIGHT = "pref_bottom_pill_highlight";
+    public static final String PREF_BOTTOM_PILL_IME_HIDE = "pref_bottom_pill_ime_hide";
     public static final String PREF_LIVE_VIDEO_BG = "pref_live_video_bg";
     public static final String PREF_BG_THEME = "pref_bg_theme";
     public static final String PREF_BG_STYLE_V39 = "pref_bg_style_v39";
@@ -133,6 +134,7 @@ public class GeminiPowerService extends AccessibilityService {
     public static final int ACTION_TOGGLE_RINGER = 6;
     public static final int ACTION_OPEN_CAMERA = 7;
     public static final int ACTION_CLEAR_CLIPBOARD = 8;
+    public static final int ACTION_ASK_GEMINI_SCREEN = 9;
 
     public static final String[] TRIGGER_ACTION_LABELS = new String[]{
             "Circle to Search",
@@ -143,7 +145,8 @@ public class GeminiPowerService extends AccessibilityService {
             "Блокировка экрана",
             "Звук / Вибрация",
             "Мгновенная камера",
-            "Очистить буфер обмена"
+            "Очистить буфер обмена",
+            "Спросить Gemini про экран"
     };
 
     // Unified CTS cross-trigger debounce & trigger module instances
@@ -1060,6 +1063,11 @@ public class GeminiPowerService extends AccessibilityService {
                 });
                 break;
             }
+            case ACTION_ASK_GEMINI_SCREEN: {
+                performHaptic(context);
+                triggerGeminiScreenAsk(context);
+                break;
+            }
             case ACTION_CTS:
             default: {
                 triggerCircleToSearchUnified(context, source);
@@ -1113,8 +1121,36 @@ public class GeminiPowerService extends AccessibilityService {
             int widthDp = getPrefInt(this, PREF_BOTTOM_PILL_WIDTH_DP, BottomPillOverlayController.DEFAULT_WIDTH_DP);
             int heightDp = getPrefInt(this, PREF_BOTTOM_PILL_HEIGHT_DP, BottomPillOverlayController.DEFAULT_HEIGHT_DP);
             boolean highlight = isPrefEnabled(this, PREF_BOTTOM_PILL_HIGHLIGHT, false);
-            bottomPillController.configure(pillOn, holdMs, widthDp, heightDp, highlight, interactive);
+            boolean imeHide = isPrefEnabled(this, PREF_BOTTOM_PILL_IME_HIDE, true);
+            bottomPillController.configure(pillOn, holdMs, widthDp, heightDp, highlight, imeHide, interactive);
         }
+    }
+
+    public static void setBackTapPulseListener(BackTapDetector.TapPulseListener listener) {
+        GeminiPowerService svc = instance;
+        if (svc != null && svc.backTapDetector != null) {
+            svc.backTapDetector.setTapPulseListener(listener);
+        }
+    }
+
+    private void syncBottomPillImeState() {
+        if (bottomPillController == null || !isPrefEnabled(this, PREF_BOTTOM_PILL_CTS, false)) {
+            return;
+        }
+        boolean imeShown = false;
+        try {
+            List<AccessibilityWindowInfo> windows = getWindows();
+            if (windows != null) {
+                for (AccessibilityWindowInfo w : windows) {
+                    if (w != null && w.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+                        imeShown = true;
+                        break;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        bottomPillController.setImeVisible(imeShown);
     }
 
     /**
@@ -1276,6 +1312,14 @@ public class GeminiPowerService extends AccessibilityService {
     }
 
     public static void triggerLensScreenSearch(final Context context) {
+        captureScreenshotAndDispatch(context, false);
+    }
+
+    public static void triggerGeminiScreenAsk(final Context context) {
+        captureScreenshotAndDispatch(context, true);
+    }
+
+    private static void captureScreenshotAndDispatch(final Context context, final boolean toGeminiChat) {
         final GeminiPowerService svc = instance;
         if (svc != null) {
             try {
@@ -1320,23 +1364,43 @@ public class GeminiPowerService extends AccessibilityService {
                             intent.setType("image/jpeg");
                             intent.putExtra(Intent.EXTRA_STREAM, imageUri);
                             intent.setClipData(ClipData.newRawUri("screenshot", imageUri));
-                            intent.setComponent(new ComponentName(
-                                    GSA_PKG,
-                                    "com.google.android.apps.search.lens.LensShareEntryPointActivity"
-                            ));
+                            if (toGeminiChat) {
+                                intent.setComponent(new ComponentName(
+                                        "com.google.android.apps.bard",
+                                        "com.google.android.apps.bard.shellapp.BardEntryPointActivity"
+                                ));
+                            } else {
+                                intent.setComponent(new ComponentName(
+                                        GSA_PKG,
+                                        "com.google.android.apps.search.lens.LensShareEntryPointActivity"
+                                ));
+                            }
                             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
                             try {
                                 context.startActivity(intent);
                             } catch (Throwable t) {
-                                Intent generic = new Intent(Intent.ACTION_SEND);
-                                generic.setType("image/jpeg");
-                                generic.putExtra(Intent.EXTRA_STREAM, imageUri);
-                                generic.setClipData(ClipData.newRawUri("screenshot", imageUri));
-                                generic.setPackage(GSA_PKG);
-                                generic.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                                Intent fallback = new Intent(Intent.ACTION_SEND);
+                                fallback.setType("image/jpeg");
+                                fallback.putExtra(Intent.EXTRA_STREAM, imageUri);
+                                fallback.setClipData(ClipData.newRawUri("screenshot", imageUri));
+                                fallback.setComponent(new ComponentName(
+                                        GSA_PKG,
+                                        "com.google.android.apps.search.lens.LensShareEntryPointActivity"
+                                ));
+                                fallback.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
                                 try {
-                                    context.startActivity(generic);
+                                    context.startActivity(fallback);
                                 } catch (Throwable ignored2) {
+                                    Intent generic = new Intent(Intent.ACTION_SEND);
+                                    generic.setType("image/jpeg");
+                                    generic.putExtra(Intent.EXTRA_STREAM, imageUri);
+                                    generic.setClipData(ClipData.newRawUri("screenshot", imageUri));
+                                    generic.setPackage(GSA_PKG);
+                                    generic.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                                    try {
+                                        context.startActivity(generic);
+                                    } catch (Throwable ignored3) {
+                                    }
                                 }
                             }
                         } catch (Throwable ignored) {
@@ -1438,6 +1502,9 @@ public class GeminiPowerService extends AccessibilityService {
         int evType = event.getEventType();
 
         // Track foreground application context for Camera-safe VTouch & Blacklist auto-pause
+        if (evType == AccessibilityEvent.TYPE_WINDOWS_CHANGED || evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            syncBottomPillImeState();
+        }
         if (evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !pkg.isEmpty() && !isSystemOrOverlayPackage(pkg)) {
             lastForegroundAppPkg = pkg;
             if (isCameraPackage(pkg)) {

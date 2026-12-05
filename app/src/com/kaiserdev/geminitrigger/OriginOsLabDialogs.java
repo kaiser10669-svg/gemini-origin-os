@@ -334,6 +334,15 @@ public final class OriginOsLabDialogs {
 
         card.addView(batSecondaryCard);
 
+        // --- CARD 2B: LIVE SESSION CHARGING CURVE ---
+        final EliteUiComponents.ChargingCurveView curveView = new EliteUiComponents.ChargingCurveView(a);
+        LinearLayout.LayoutParams curveLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(a, 104)
+        );
+        curveLp.setMargins(0, dp(a, 7), 0, 0);
+        curveView.setLayoutParams(curveLp);
+        card.addView(curveView);
+
         // --- CARD 3: OPTIONAL CALIBRATION (for mode without USB-C sysfs telemetry, OFF by default) ---
         final ChargingMonitorEngine.CalibrationConfig calState = ChargingMonitorEngine.loadCalibration(a);
 
@@ -519,6 +528,14 @@ public final class OriginOsLabDialogs {
         final TextView btnRefresh = createPillBtn(a, "Обновить", false);
         btnBar.addView(btnRefresh);
 
+        final TextView btnResetPeak = createPillBtn(a, "Сброс пика", false);
+        LinearLayout.LayoutParams rpLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        rpLp.setMargins(dp(a, 7), 0, 0, 0);
+        btnResetPeak.setLayoutParams(rpLp);
+        btnBar.addView(btnResetPeak);
+
         View spacer = new View(a);
         spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
         btnBar.addView(spacer);
@@ -640,6 +657,7 @@ public final class OriginOsLabDialogs {
                             tvAdapterRow.setVisibility(View.GONE);
                         }
                         tvDiagNote.setText(s.diagnosticNote != null ? s.diagnosticNote : "");
+                        curveView.setPoints(s.sessionPoints, s.sessionPeakPowerW, s.sessionMaxTempC);
 
                         // 3. Hardware Table
                         tvTemp.setText(String.format(Locale.US, "%.1f °C", s.batteryTempC));
@@ -723,6 +741,15 @@ public final class OriginOsLabDialogs {
             @Override
             public void onClick(View v) {
                 session.forceRefreshNow();
+            }
+        });
+
+        btnResetPeak.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                GeminiPowerService.performHaptic(a);
+                session.resetSessionStats();
+                Toast.makeText(a, "Пик и график сессии сброшены", Toast.LENGTH_SHORT).show();
             }
         });
 
@@ -828,7 +855,7 @@ public final class OriginOsLabDialogs {
                 btnRetry.setEnabled(false);
                 listBox.removeAllViews();
                 TextView wait = new TextView(a);
-                wait.setText("Измеряем отклик узлов (TCP 443)...");
+                wait.setText("Измеряем отклик узлов (TCP 443 + DoT 853)...");
                 wait.setTextSize(12f);
                 wait.setTextColor(EliteUiComponents.COL_SECONDARY);
                 wait.setPadding(dp(a, 12), dp(a, 14), dp(a, 12), dp(a, 14));
@@ -845,14 +872,23 @@ public final class OriginOsLabDialogs {
                             if (i > 0) listBox.addView(createThinDivider(a));
                             OriginOsTweaksEngine.PingNodeResult r = results.get(i);
                             TextView val = new TextView(a);
-                            if (r.rttMs < 0) {
+                            StringBuilder sb = new StringBuilder();
+                            sb.append(r.rttMs < 0 ? "443 ×" : (r.rttMs + " мс"));
+                            if (r.hasDotCheck) {
+                                sb.append(r.dotRttMs < 0 ? " · DoT ×" : (" · DoT " + r.dotRttMs + " мс"));
+                            }
+                            if (r.rttMs < 0 && (!r.hasDotCheck || r.dotRttMs < 0)) {
                                 val.setText("Нет ответа");
                                 val.setTextColor(EliteUiComponents.COL_LED_RED);
                             } else {
-                                val.setText(r.rttMs + " мс");
-                                if (r.rttMs <= 70) val.setTextColor(EliteUiComponents.COL_LED_GREEN);
-                                else if (r.rttMs <= 160) val.setTextColor(EliteUiComponents.COL_GOLD);
-                                else val.setTextColor(EliteUiComponents.COL_LED_AMBER);
+                                val.setText(sb.toString());
+                                if (r.rttMs >= 0 && r.rttMs <= 70 && (!r.hasDotCheck || r.dotRttMs > 0)) {
+                                    val.setTextColor(EliteUiComponents.COL_LED_GREEN);
+                                } else if (r.rttMs >= 0 && r.rttMs <= 160 && (!r.hasDotCheck || r.dotRttMs > 0)) {
+                                    val.setTextColor(EliteUiComponents.COL_GOLD);
+                                } else {
+                                    val.setTextColor(EliteUiComponents.COL_LED_AMBER);
+                                }
                             }
                             listBox.addView(createMetricRow(a, r.label + " (" + r.host + ")", val));
                         }
@@ -2346,6 +2382,262 @@ public final class OriginOsLabDialogs {
         );
         cLp.setMargins(dp(a, 8), 0, 0, 0);
         btnClose.setLayoutParams(cLp);
+        btnClose.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dialog.dismiss();
+            }
+        });
+        btnBar.addView(btnClose);
+        card.addView(btnBar);
+
+        finalizeDialog(dialog, wrapOuter(a, card));
+    }
+
+    /** Custom Private DNS (DoT hostname) editor dialog. */
+    public static void showCustomDnsDialog(final Activity a, final Runnable onApplied) {
+        final Dialog dialog = createBaseDialog(a);
+        LinearLayout card = createModalCard(
+                a,
+                "Свой Private DNS (DoT)",
+                "Укажите домен DoT-сервера без https:// (например dns.magicdns.ru или p2.freedns.controld.com)"
+        );
+
+        TextView tvCur = new TextView(a);
+        tvCur.setText("Сейчас: " + OriginOsTweaksEngine.getCurrentPrivateDnsLabel(a));
+        tvCur.setTextSize(11.5f);
+        tvCur.setTypeface(AppTypography.semiBold(a));
+        tvCur.setTextColor(EliteUiComponents.COL_GOLD);
+        tvCur.setPadding(0, 0, 0, dp(a, 10));
+        card.addView(tvCur);
+
+        final EditText etHost = new EditText(a);
+        String existing = OriginOsTweaksEngine.getCustomPrivateDnsHost(a);
+        etHost.setText(existing);
+        etHost.setSelection(existing.length());
+        etHost.setHint("Например: dns.magicdns.ru");
+        etHost.setHintTextColor(0xFF7D8699);
+        etHost.setTextSize(13f);
+        etHost.setTextColor(EliteUiComponents.COL_INK);
+        etHost.setSingleLine(true);
+        etHost.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        etHost.setPadding(dp(a, 12), dp(a, 10), dp(a, 12), dp(a, 10));
+        etHost.setBackground(new EliteUiComponents.MachinedGlassDrawable(
+                density(a), 12f, EliteUiComponents.COL_WELL, 0xD40A0D16,
+                0x368AB4F8, 0x16FFFFFF, 0x06FFFFFF
+        ));
+        card.addView(etHost);
+
+        LinearLayout chipRow = new LinearLayout(a);
+        chipRow.setOrientation(LinearLayout.HORIZONTAL);
+        chipRow.setPadding(0, dp(a, 8), 0, 0);
+        String[] quickHosts = new String[]{"dns.magicdns.ru", "dns.adguard-dns.com", "one.one.one.one"};
+        for (int i = 0; i < quickHosts.length; i++) {
+            final String qh = quickHosts[i];
+            TextView chip = new TextView(a);
+            chip.setText(qh.replace("dns.", "").replace(".com", ""));
+            chip.setTextSize(10.5f);
+            chip.setTypeface(AppTypography.semiBold(a));
+            chip.setTextColor(EliteUiComponents.COL_SECONDARY);
+            chip.setPadding(dp(a, 9), dp(a, 5), dp(a, 9), dp(a, 5));
+            chip.setBackground(new EliteUiComponents.MachinedGlassDrawable(
+                    density(a), 999f, EliteUiComponents.COL_WELL, EliteUiComponents.COL_WELL,
+                    0x22FFFFFF, 0x12FFFFFF, 0x06FFFFFF
+            ));
+            LinearLayout.LayoutParams chLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            );
+            if (i > 0) chLp.setMargins(dp(a, 6), 0, 0, 0);
+            chip.setLayoutParams(chLp);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    GeminiPowerService.performHaptic(a);
+                    etHost.setText(qh);
+                    etHost.setSelection(qh.length());
+                }
+            });
+            chipRow.addView(chip);
+        }
+        card.addView(chipRow);
+
+        LinearLayout btnBar = new LinearLayout(a);
+        btnBar.setOrientation(LinearLayout.HORIZONTAL);
+        btnBar.setGravity(Gravity.END);
+        btnBar.setPadding(0, dp(a, 14), 0, 0);
+
+        TextView btnAuto = createPillBtn(a, "Сбросить (Авто)", false);
+        btnAuto.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                GeminiPowerService.performHaptic(a);
+                if (OriginOsTweaksEngine.applyPrivateDnsPreset(a, OriginOsTweaksEngine.DNS_AUTO)) {
+                    Toast.makeText(a, "Private DNS переключён на Авто", Toast.LENGTH_SHORT).show();
+                    if (onApplied != null) {
+                        onApplied.run();
+                        new Handler(Looper.getMainLooper()).postDelayed(onApplied, 500L);
+                    }
+                    dialog.dismiss();
+                } else {
+                    Toast.makeText(a, "Нужен Shizuku или WRITE_SECURE_SETTINGS", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+        btnBar.addView(btnAuto);
+
+        TextView btnSave = createPillBtn(a, "Применить", true);
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        sLp.setMargins(dp(a, 8), 0, 0, 0);
+        btnSave.setLayoutParams(sLp);
+        btnSave.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                GeminiPowerService.performHaptic(a);
+                String raw = etHost.getText() != null ? etHost.getText().toString().trim() : "";
+                if (raw.isEmpty() || !raw.contains(".")) {
+                    Toast.makeText(a, "Введите корректный DoT-домен (с точкой)", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (OriginOsTweaksEngine.applyCustomPrivateDns(a, raw)) {
+                    Toast.makeText(a, "Применён Private DNS: " + raw, Toast.LENGTH_SHORT).show();
+                    if (onApplied != null) {
+                        onApplied.run();
+                        new Handler(Looper.getMainLooper()).postDelayed(onApplied, 500L);
+                    }
+                    dialog.dismiss();
+                } else {
+                    Toast.makeText(a, "Нужен Shizuku или WRITE_SECURE_SETTINGS", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+        btnBar.addView(btnSave);
+        card.addView(btnBar);
+
+        finalizeDialog(dialog, wrapOuter(a, card));
+    }
+
+    /** 1-tap privacy-safe 4PDA Diagnostics Report + JSON Profile Export/Import modal. */
+    public static void showBackupRestoreDialog(final Activity a, final Runnable onRestored) {
+        final Dialog dialog = createBaseDialog(a);
+        LinearLayout card = createModalCard(
+                a,
+                "Отчёт 4PDA и профиль",
+                "Копирование обезличенной сводки для 4PDA или бэкап всех жестов и настроек в буфер (JSON)"
+        );
+
+        final String report = SettingsBackupHelper.buildDiagnosticsReport(a);
+        LinearLayout reportWell = createWellBox(a);
+        ScrollView rScroll = new ScrollView(a);
+        rScroll.setVerticalScrollBarEnabled(false);
+        rScroll.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(a, 165)
+        ));
+        final TextView tvReport = new TextView(a);
+        tvReport.setText(report);
+        AppTypography.applyMonoData(tvReport, 10.5f, false);
+        tvReport.setTextColor(EliteUiComponents.COL_PLATINUM);
+        tvReport.setPadding(dp(a, 12), dp(a, 10), dp(a, 12), dp(a, 10));
+        rScroll.addView(tvReport);
+        reportWell.addView(rScroll);
+        card.addView(reportWell);
+
+        LinearLayout row1 = new LinearLayout(a);
+        row1.setOrientation(LinearLayout.HORIZONTAL);
+        row1.setPadding(0, dp(a, 10), 0, dp(a, 6));
+
+        TextView btnCopyRep = createPillBtn(a, "Копировать отчёт", true);
+        btnCopyRep.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        btnCopyRep.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                GeminiPowerService.performHaptic(a);
+                boolean ok = SettingsBackupHelper.copyToClipboard(a, "Gemini Diagnostics", report);
+                Toast.makeText(a, ok ? "Отчёт для 4PDA скопирован в буфер" : "Не удалось скопировать", Toast.LENGTH_SHORT).show();
+            }
+        });
+        row1.addView(btnCopyRep);
+
+        TextView btnShareRep = createPillBtn(a, "Поделиться", false);
+        LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        shLp.setMargins(dp(a, 8), 0, 0, 0);
+        btnShareRep.setLayoutParams(shLp);
+        btnShareRep.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                GeminiPowerService.performHaptic(a);
+                Intent share = new Intent(Intent.ACTION_SEND);
+                share.setType("text/plain");
+                share.putExtra(Intent.EXTRA_TEXT, report);
+                a.startActivity(Intent.createChooser(share, "Отправить отчёт"));
+            }
+        });
+        row1.addView(btnShareRep);
+        card.addView(row1);
+
+        TextView tvBackupLbl = new TextView(a);
+        tvBackupLbl.setText("Профиль настроек (JSON через буфер обмена):");
+        tvBackupLbl.setTextSize(11.5f);
+        tvBackupLbl.setTypeface(AppTypography.semiBold(a));
+        tvBackupLbl.setTextColor(EliteUiComponents.COL_SECONDARY);
+        tvBackupLbl.setPadding(0, dp(a, 8), 0, dp(a, 6));
+        card.addView(tvBackupLbl);
+
+        LinearLayout row2 = new LinearLayout(a);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+
+        TextView btnExport = createPillBtn(a, "Экспорт JSON", false);
+        btnExport.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        btnExport.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                GeminiPowerService.performHaptic(a);
+                try {
+                    String json = SettingsBackupHelper.exportProfileJson(a);
+                    if (SettingsBackupHelper.copyToClipboard(a, "Gemini Profile JSON", json)) {
+                        Toast.makeText(a, "JSON профиля скопирован в буфер", Toast.LENGTH_SHORT).show();
+                    } else {
+                        Toast.makeText(a, "Ошибка записи в буфер обмена", Toast.LENGTH_SHORT).show();
+                    }
+                } catch (Throwable t) {
+                    Toast.makeText(a, "Ошибка экспорта: " + t.getMessage(), Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+        row2.addView(btnExport);
+
+        TextView btnImport = createPillBtn(a, "Импорт из буфера", false);
+        LinearLayout.LayoutParams imLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        imLp.setMargins(dp(a, 8), 0, 0, 0);
+        btnImport.setLayoutParams(imLp);
+        btnImport.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                GeminiPowerService.performHaptic(a);
+                try {
+                    String clip = SettingsBackupHelper.readFromClipboard(a);
+                    String msg = SettingsBackupHelper.importProfileJson(a, clip);
+                    Toast.makeText(a, msg, Toast.LENGTH_SHORT).show();
+                    if (onRestored != null) {
+                        onRestored.run();
+                    }
+                } catch (Throwable t) {
+                    Toast.makeText(a, "Импорт: " + t.getMessage(), Toast.LENGTH_LONG).show();
+                }
+            }
+        });
+        row2.addView(btnImport);
+        card.addView(row2);
+
+        LinearLayout btnBar = new LinearLayout(a);
+        btnBar.setOrientation(LinearLayout.HORIZONTAL);
+        btnBar.setGravity(Gravity.END);
+        btnBar.setPadding(0, dp(a, 14), 0, 0);
+
+        TextView btnClose = createPillBtn(a, "Готово", true);
         btnClose.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {

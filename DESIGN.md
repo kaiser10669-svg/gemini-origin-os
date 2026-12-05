@@ -1,4 +1,4 @@
-# Design System — Spatial Titanium & Optical Obsidian (`v3.9.1`)
+# Design System — Spatial Titanium & Optical Obsidian (`v4.0.0`)
 
 ## 1. Visual Direction & Inspiration
 Flagship industrial precision software inspired by **Apple visionOS optical glass**, **Apple Card titanium specular sheen**, **Porsche Taycan / Lucid Air digital cockpit**, and **Leica horological instruments**.
@@ -28,3 +28,4 @@ Bundled offline `.ttf` families in `app/res/font/`:
 4. **Charging Monitor Power Arc (`PrecisionPowerArcView`):** Porsche Taycan telemetry gauge with wattage-tiered sweep gradient (ice blue `<15W`, sapphire `15–45W`, cyan surge `45W+`), orbiting flow particles scaled to wattage, and smooth `ValueAnimator` numeric interpolation.
 5. **Haptic Choreography (`HapticEngine.java`):** `VibrationEffect.Composition` ticks (`PRIMITIVE_TICK`) on dock/slider navigation, crisp clicks (`PRIMITIVE_CLICK`) on controls, rising/falling dual-primitive ignition (`PRIMITIVE_QUICK_RISE` + `PRIMITIVE_CLICK`) on Master Switch / Reactor trigger.
 6. **Staggered Micro-Motion:** Block reveal choreography (`14dp -> 0`, `35ms` stagger) on launch & tab transitions, spring press feedback (`0.96f -> Overshoot`).
+7. **Compact Sectioned Layout (`v4.0.0`):** Tight 2-column optical obsidian tile grids (`createCompactGrid2Col`), inline collapsible subpanels (Back Tap live pulse calibrator, Bottom Pill IME auto-hide & tuning, 3D surface style, Vivo keys), and embedded `ChargingCurveView` session power/thermal trace.

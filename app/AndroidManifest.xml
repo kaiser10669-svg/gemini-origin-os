@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.kaiserdev.geminitrigger"
-    android:versionCode="30"
-    android:versionName="3.9.2-by-kaiser">
+    android:versionCode="31"
+    android:versionName="4.0.0-by-kaiser">
 
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="34" />
 
@@ -278,6 +278,18 @@
             android:name=".MasterToggleTileService"
             android:label="@string/master_tile_name"
             android:icon="@drawable/ic_qs_power"
+            android:directBootAware="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".DnsToggleTileService"
+            android:label="@string/dns_tile_name"
+            android:icon="@drawable/ic_qs_dns"
             android:directBootAware="true"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
             android:exported="true">

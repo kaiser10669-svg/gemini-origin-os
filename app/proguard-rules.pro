@@ -47,6 +47,9 @@
 -keep class com.kaiserdev.geminitrigger.AiCloudDiagnosticsEngine { *; }
 -keep class com.kaiserdev.geminitrigger.AiCloudDiagnosticsEngine$* { *; }
 -keep class com.kaiserdev.geminitrigger.MasterToggleTileService { *; }
+-keep class com.kaiserdev.geminitrigger.DnsToggleTileService { *; }
+-keep class com.kaiserdev.geminitrigger.SettingsBackupHelper { *; }
+-keep class com.kaiserdev.geminitrigger.EliteUiComponents$ChargingCurveView { *; }
 -keep class com.kaiserdev.geminitrigger.UpdateNotificationHelper { *; }
 -keep class com.kaiserdev.geminitrigger.UpdateAlarmReceiver { *; }
 -keep class * extends android.location.GnssStatus$Callback {
