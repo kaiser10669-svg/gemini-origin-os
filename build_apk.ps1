@@ -55,27 +55,31 @@ $apkReleaseV331 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.3.1.apk
 $apkReleaseV332 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.3.2.apk"
 $apkReleaseV340 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.4.0.apk"
 $apkReleaseV350 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.5.0.apk"
+$apkReleaseV351 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.5.1.apk"
 & "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkRelease "$outDir\aligned.apk"
 Copy-Item $apkRelease $apkReleaseV330 -Force
 Copy-Item $apkRelease $apkReleaseV331 -Force
 Copy-Item $apkRelease $apkReleaseV332 -Force
 Copy-Item $apkRelease $apkReleaseV340 -Force
 Copy-Item $apkRelease $apkReleaseV350 -Force
+Copy-Item $apkRelease $apkReleaseV351 -Force
 Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v3.2.apk" -Force
+Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v3.5.1.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.2_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.3.0_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.3.1_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.3.2_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.4.0_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.5.0_4PDA.apk" -Force
+Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.5.1_4PDA.apk" -Force
 
 # Auto-generate OTA manifest releases/gemini-latest.json with real SHA-256 and exact APK byte size
 $manifestXml = Get-Content "C:\vivo\gemini-origin-os\app\AndroidManifest.xml" -Raw
-$vCode = if ($manifestXml -match 'android:versionCode="(\d+)"') { [int]$matches[1] } else { 19 }
-$vName = if ($manifestXml -match 'android:versionName="([^"]+)"') { $matches[1] } else { "3.5.0-by-kaiser" }
+$vCode = if ($manifestXml -match 'android:versionCode="(\d+)"') { [int]$matches[1] } else { 20 }
+$vName = if ($manifestXml -match 'android:versionName="([^"]+)"') { $matches[1] } else { "3.5.1-by-kaiser" }
 $shortVer = ($vName -split '-')[0]
-$apkBytes = (Get-Item $apkReleaseV350).Length
-$apkSha256 = (Get-FileHash -Path $apkReleaseV350 -Algorithm SHA256).Hash.ToLowerInvariant()
+$apkBytes = (Get-Item $apkReleaseV351).Length
+$apkSha256 = (Get-FileHash -Path $apkReleaseV351 -Algorithm SHA256).Hash.ToLowerInvariant()
 $otaObj = [ordered]@{
     versionCode  = $vCode
     versionName  = $vName
@@ -85,9 +89,9 @@ $otaObj = [ordered]@{
     sha256       = $apkSha256
     releasedAt   = (Get-Date -Format "yyyy-MM-dd")
     changelog    = @(
-        "3 независимых способа вызова Circle to Search: кнопка питания, двойной тап по задней крышке (с настройкой чувствительности и автопаузой при выключенном экране) и долгое удержание нижней планки (оверлей + VoiceInteraction)",
-        "Кинематографичный интерфейс с бесшовным космическим видео-фоном, тёмным glassmorphism и кнопкой включения/паузы живого фона в шапке",
-        "Приветственная презентация KAI Studio при первом запуске и R8-оптимизация релизной сборки"
+        "Встроенный интерактивный «Гайд по настройке OriginOS» прямо в приложении: живая проверка 4 системных шагов, прямые кнопки настроек, шпаргалка по жестам, FAQ и копирование ADB/Shell скрипта в 1 тап",
+        "Новый универсальный ПК-мастер Setup_Gemini_OriginOS.bat (автозагрузка ADB + свежий APK по SHA-256, настройка в 1 клик, диагностика, запуск Shizuku по USB, очистка и откат)",
+        "3 способа вызова Circle to Search (питание, двойной тап по крышке, удержание нижней планки), космический видео-фон и R8-оптимизация"
     )
 }
 $otaJson = $otaObj | ConvertTo-Json -Depth 4

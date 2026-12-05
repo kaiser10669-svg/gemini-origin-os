@@ -76,6 +76,9 @@ public final class EliteUiComponents {
     public static final int ICON_PURE_SOFTWARE = 26;
     public static final int ICON_DESIGN_CRAFT = 27;
     public static final int ICON_OTA_LIVE = 28;
+    public static final int ICON_BOOK_GUIDE = 29;
+    public static final int ICON_COPY = 30;
+    public static final int ICON_CHECK_CIRCLE = 31;
 
     public static void attachPressPhysics(final View view, final float minScale) {
         view.setOnTouchListener(new View.OnTouchListener() {
@@ -944,6 +947,44 @@ public final class EliteUiComponents {
                 canvas.drawArc(rect, -60f, 130f, false, strokePaint);
                 canvas.drawArc(rect, 120f, 130f, false, strokePaint);
                 canvas.drawCircle(cx, cy, s * 0.24f, fillPaint);
+                break;
+            }
+            case ICON_BOOK_GUIDE: {
+                // Open precision manual / book glyph
+                path.reset();
+                path.moveTo(cx, cy - s * 0.56f);
+                path.quadTo(cx - s * 0.45f, cy - s * 0.84f, cx - s * 0.90f, cy - s * 0.66f);
+                path.lineTo(cx - s * 0.90f, cy + s * 0.62f);
+                path.quadTo(cx - s * 0.45f, cy + s * 0.46f, cx, cy + s * 0.74f);
+                path.quadTo(cx + s * 0.45f, cy + s * 0.46f, cx + s * 0.90f, cy + s * 0.62f);
+                path.lineTo(cx + s * 0.90f, cy - s * 0.66f);
+                path.quadTo(cx + s * 0.45f, cy - s * 0.84f, cx, cy - s * 0.56f);
+                canvas.drawPath(path, strokePaint);
+                canvas.drawLine(cx, cy - s * 0.56f, cx, cy + s * 0.74f, strokePaint);
+                break;
+            }
+            case ICON_COPY: {
+                rect.set(cx - s * 0.24f, cy - s * 0.24f, cx + s * 0.84f, cy + s * 0.84f);
+                canvas.drawRoundRect(rect, s * 0.18f, s * 0.18f, strokePaint);
+                path.reset();
+                path.moveTo(cx - s * 0.24f, cy + s * 0.36f);
+                path.lineTo(cx - s * 0.64f, cy + s * 0.36f);
+                path.quadTo(cx - s * 0.84f, cy + s * 0.36f, cx - s * 0.84f, cy + s * 0.16f);
+                path.lineTo(cx - s * 0.84f, cy - s * 0.64f);
+                path.quadTo(cx - s * 0.84f, cy - s * 0.84f, cx - s * 0.64f, cy - s * 0.84f);
+                path.lineTo(cx + s * 0.16f, cy - s * 0.84f);
+                path.quadTo(cx + s * 0.36f, cy - s * 0.84f, cx + s * 0.36f, cy - s * 0.64f);
+                path.lineTo(cx + s * 0.36f, cy - s * 0.24f);
+                canvas.drawPath(path, strokePaint);
+                break;
+            }
+            case ICON_CHECK_CIRCLE: {
+                canvas.drawCircle(cx, cy, s * 0.88f, strokePaint);
+                path.reset();
+                path.moveTo(cx - s * 0.38f, cy + s * 0.04f);
+                path.lineTo(cx - s * 0.08f, cy + s * 0.34f);
+                path.lineTo(cx + s * 0.42f, cy - s * 0.28f);
+                canvas.drawPath(path, strokePaint);
                 break;
             }
             default: {

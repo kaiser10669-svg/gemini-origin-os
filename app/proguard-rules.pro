@@ -33,6 +33,8 @@
     public <init>(android.content.Context, android.util.AttributeSet, int);
 }
 -keep class com.kaiserdev.geminitrigger.CinematicVideoBgView { *; }
+-keep class com.kaiserdev.geminitrigger.SetupGuideDialog { *; }
+-keep class com.kaiserdev.geminitrigger.SetupGuideDialog$* { *; }
 -keep class com.kaiserdev.geminitrigger.BackTapDetector { *; }
 -keep class com.kaiserdev.geminitrigger.BottomPillOverlayController { *; }
 -keep class com.kaiserdev.geminitrigger.BottomPillOverlayController$* { *; }

@@ -66,6 +66,9 @@ public class InfoActivity extends Activity {
     private TextView tvSecureState;
     private LinearLayout shizukuActionSlot;
     private TextView tvDebloatSub;
+    private TextView tvCockpitGuideTitle;
+    private TextView tvCockpitGuideSub;
+    private TextView tvSystemGuideSub;
 
     // Auto-Update UI Controls
     private View cockpitUpdateBanner;
@@ -241,9 +244,8 @@ public class InfoActivity extends Activity {
         updateStatusIndicators();
         checkUpdatesAndApplyUi(false);
 
-        // First-launch KAI Studio welcome presentation for new release (versionCode 19)
-        final long currentVerCode = Math.max(19L, AppUpdateManager.getCurrentVersionCode(this));
-        if (GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WELCOME_SHOWN_CODE, 0) < (int) currentVerCode) {
+        // First-launch KAI Studio welcome presentation for v3.5.x release branch
+        if (GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WELCOME_SHOWN_CODE, 0) < 19) {
             shell.postDelayed(new Runnable() {
                 @Override
                 public void run() {
@@ -645,6 +647,57 @@ public class InfoActivity extends Activity {
         cmdPower.setLayoutParams(gr2);
         gridRow2.addView(cmdPower);
         page.addView(gridRow2);
+
+        // Built-in Interactive Setup Guide & PC Script entry card
+        LinearLayout guideCard = new LinearLayout(this);
+        guideCard.setOrientation(LinearLayout.HORIZONTAL);
+        guideCard.setGravity(Gravity.CENTER_VERTICAL);
+        guideCard.setPadding(dpInt(14), dpInt(13), dpInt(14), dpInt(13));
+        guideCard.setBackground(new EliteUiComponents.MachinedGlassDrawable(dp, 18f, true));
+        LinearLayout.LayoutParams gcLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        gcLp.setMargins(0, dpInt(12), 0, 0);
+        guideCard.setLayoutParams(gcLp);
+        guideCard.setClickable(true);
+        EliteUiComponents.attachPressPhysics(guideCard, 0.97f);
+        guideCard.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                GeminiPowerService.performHaptic(InfoActivity.this);
+                openSetupGuide(SetupGuideDialog.TAB_STEPS);
+            }
+        });
+
+        guideCard.addView(new EliteUiComponents.MonochromeIconWell(this, EliteUiComponents.ICON_BOOK_GUIDE, 36, true));
+
+        LinearLayout gcTxt = new LinearLayout(this);
+        gcTxt.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams gctLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        gctLp.setMargins(dpInt(12), 0, dpInt(8), 0);
+        gcTxt.setLayoutParams(gctLp);
+
+        tvCockpitGuideTitle = new TextView(this);
+        tvCockpitGuideTitle.setText("Гайд по настройке и ПК-скрипт");
+        tvCockpitGuideTitle.setTextSize(14f);
+        tvCockpitGuideTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tvCockpitGuideTitle.setTextColor(EliteUiComponents.COL_INK);
+        gcTxt.addView(tvCockpitGuideTitle);
+
+        tvCockpitGuideSub = new TextView(this);
+        tvCockpitGuideSub.setText("Пошаговый мастер OriginOS, 3 способа CTS, скрипт и FAQ");
+        tvCockpitGuideSub.setTextSize(11.5f);
+        tvCockpitGuideSub.setTextColor(EliteUiComponents.COL_GOLD);
+        tvCockpitGuideSub.setPadding(0, dpInt(2), 0, 0);
+        gcTxt.addView(tvCockpitGuideSub);
+        guideCard.addView(gcTxt);
+
+        TextView gcChev = new TextView(this);
+        gcChev.setText("›");
+        gcChev.setTextSize(20f);
+        gcChev.setTextColor(EliteUiComponents.COL_GOLD);
+        guideCard.addView(gcChev);
+        page.addView(guideCard);
 
         sv.addView(page);
         return sv;
@@ -1150,6 +1203,27 @@ public class InfoActivity extends Activity {
         ScrollView sv = createCleanScrollView();
         LinearLayout page = createStageColumn();
 
+        page.addView(createSectionCaption("ГАЙД И СКРИПТ НАСТРОЙКИ"));
+
+        LinearLayout guideSheet = createMachinedSheet();
+        tvSystemGuideSub = new TextView(this);
+        guideSheet.addView(createGuideSheetRow());
+        guideSheet.addView(createRowDivider(dpInt(62)));
+        guideSheet.addView(createSheetNavRow(
+                EliteUiComponents.ICON_TERMINAL_BOLT,
+                "Скрипт настройки для ПК / ADB",
+                "Скачать Setup_Gemini_OriginOS.bat или скопировать команды",
+                false,
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        GeminiPowerService.performHaptic(InfoActivity.this);
+                        openSetupGuide(SetupGuideDialog.TAB_SCRIPT);
+                    }
+                }
+        ));
+        page.addView(guideSheet);
+
         page.addView(createSectionCaption("ПРИВИЛЕГИИ И КОНТУР SHIZUKU"));
 
         LinearLayout shizukuSheet = createMachinedSheet();
@@ -1281,7 +1355,7 @@ public class InfoActivity extends Activity {
         colophon.setPadding(0, dpInt(10), 0, dpInt(8));
 
         TextView tvCol = new TextView(this);
-        tvCol.setText("KAI STUDIO  ·  СБОРКА 3.5.0");
+        tvCol.setText("KAI STUDIO  ·  СБОРКА 3.5.1");
         tvCol.setTextSize(10.5f);
         tvCol.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         tvCol.setLetterSpacing(0.16f);
@@ -1786,6 +1860,28 @@ public class InfoActivity extends Activity {
         }
         if (tvMetricSessions != null) {
             tvMetricSessions.setText(String.format(Locale.US, "%02d", triggers));
+        }
+
+        // Live Setup Guide progress telemetry
+        SetupGuideDialog.DiagnosticSummary guideDiag = SetupGuideDialog.inspect(this);
+        int readySteps = guideDiag.getReadyCount();
+        if (tvCockpitGuideSub != null) {
+            if (readySteps == SetupGuideDialog.TOTAL_AUTO_CHECKS) {
+                tvCockpitGuideSub.setText("Все 4 проверки пройдены · Жесты, скрипт и FAQ");
+                tvCockpitGuideSub.setTextColor(EliteUiComponents.COL_SECONDARY);
+            } else {
+                tvCockpitGuideSub.setText("Пройдено " + readySteps + " из " + SetupGuideDialog.TOTAL_AUTO_CHECKS + " · Нажмите для пошаговой настройки");
+                tvCockpitGuideSub.setTextColor(EliteUiComponents.COL_GOLD);
+            }
+        }
+        if (tvSystemGuideSub != null) {
+            if (readySteps == SetupGuideDialog.TOTAL_AUTO_CHECKS) {
+                tvSystemGuideSub.setText("Готово (4/4) · Справка по жестам, CTS и FAQ");
+                tvSystemGuideSub.setTextColor(EliteUiComponents.COL_LED_GREEN);
+            } else {
+                tvSystemGuideSub.setText("Пройдено " + readySteps + " из " + SetupGuideDialog.TOTAL_AUTO_CHECKS + " · Живой чек-лист OriginOS");
+                tvSystemGuideSub.setTextColor(EliteUiComponents.COL_GOLD);
+            }
         }
 
         // System Tab Privileges
@@ -2991,6 +3087,82 @@ public class InfoActivity extends Activity {
 
         row.addView(col);
         return row;
+    }
+
+    private LinearLayout createGuideSheetRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dpInt(15), dpInt(13), dpInt(15), dpInt(13));
+        row.setClickable(true);
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                GeminiPowerService.performHaptic(InfoActivity.this);
+                openSetupGuide(SetupGuideDialog.TAB_STEPS);
+            }
+        });
+
+        row.addView(new EliteUiComponents.MonochromeIconWell(this, EliteUiComponents.ICON_BOOK_GUIDE, 34, true));
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        colLp.setMargins(dpInt(13), 0, dpInt(8), 0);
+        col.setLayoutParams(colLp);
+
+        TextView tvT = new TextView(this);
+        tvT.setText("Пошаговый гайд OriginOS");
+        tvT.setTextSize(14f);
+        tvT.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tvT.setTextColor(EliteUiComponents.COL_INK);
+        col.addView(tvT);
+
+        tvSystemGuideSub.setText("Живая проверка прав, 3 способа CTS и FAQ");
+        tvSystemGuideSub.setTextSize(11.5f);
+        tvSystemGuideSub.setTextColor(EliteUiComponents.COL_GOLD);
+        tvSystemGuideSub.setPadding(0, dpInt(2), 0, 0);
+        col.addView(tvSystemGuideSub);
+        row.addView(col);
+
+        TextView chevron = new TextView(this);
+        chevron.setText("›");
+        chevron.setTextSize(20f);
+        chevron.setTextColor(EliteUiComponents.COL_GOLD);
+        row.addView(chevron);
+        return row;
+    }
+
+    private void openSetupGuide(int initialTab) {
+        SetupGuideDialog.show(this, new SetupGuideDialog.HostActions() {
+            @Override
+            public void openAccessibilitySettings() {
+                InfoActivity.this.openAccessibilitySettings();
+            }
+
+            @Override
+            public void openOriginPermissions(String packageName) {
+                InfoActivity.this.openOriginPermissions(packageName);
+            }
+
+            @Override
+            public void openOrDownloadShizuku() {
+                InfoActivity.this.openOrDownloadShizuku();
+            }
+
+            @Override
+            public void triggerShizukuAutoConfig() {
+                InfoActivity.this.handleShizukuAutoConfig();
+            }
+
+            @Override
+            public void switchToGesturesTab() {
+                if (bottomDock != null) {
+                    bottomDock.selectTab(1, true);
+                }
+                switchStageTab(1);
+            }
+        }, initialTab);
     }
 
     private String formatByteSize(long bytes) {

@@ -11,13 +11,18 @@
 [![Root](https://img.shields.io/badge/Root-NOT%20REQUIRED-brightgreen?style=for-the-badge)](#)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
 
-[🇷🇺 Инструкция на русском](#-о-проекте) | [🇬🇧 English Documentation](#-about-the-project) | [📥 Скачать APK v3.5.0 (Releases)](releases/Gemini_by_kaiser_v3.5.0.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
+[📖 Понятный пошаговый гайд (RU)](docs/GUIDE_RU.md) | [🛠️ Скрипт для ПК (1 клик)](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) | [📥 Скачать APK v3.5.1](releases/Gemini_by_kaiser_v3.5.1.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
 
 ---
 
 </div>
 
-### 🆕 Что нового в v3.5.0 (KAI Studio Cinematic Edition):
+### 🆕 Что нового в v3.5.1:
+- **📖 Встроенный интерактивный «Гайд по настройке OriginOS» прямо внутри приложения**: доступен в 1 тап с Пульта и с вкладки `Система` — живой чек-лист всех 4 системных проверок в реальном времени, прямые кнопки к нужным экранам OriginOS (Google/Gemini, снятие ограниченных настроек `⋮`, права блокировки, привязка кнопок Vivo), шпаргалка по 3 способам Circle to Search, FAQ и вкладка **`Скрипт`** с копированием ADB/Shell команд в буфер обмена и загрузкой мастера для ПК.
+- **🛠️ Новый универсальный ПК-скрипт «Всё в одном» (`Setup_Gemini_OriginOS.bat` / `.ps1`)**: достаточно скачать **один файл** `Setup_Gemini_OriginOS.bat` — он сам при необходимости загрузит официальный Google `adb.exe`, сверит свежий APK на `kaistudio.ru/dl/gemini-latest.json` по **SHA-256**, установит и полностью настроит смартфон, проведёт живую диагностику, умеет запускать **Shizuku по USB** в 1 клик, запускать Anti-Brick очистку OriginOS и откатывать изменения.
+- **📄 Полный текстовый гайд [docs/GUIDE_RU.md](docs/GUIDE_RU.md)** для новичков без сложного жаргона.
+
+### Что было в v3.5.0 (KAI Studio Cinematic Edition):
 - **🎯 3 независимых и комбинируемых способа вызова Circle to Search** (с единым debounce-маршрутизатором на вкладке `Жесты`):
   1. **Кнопка питания (двойной клик)** — перехват Vivo Wallet / QuickPay с детерминированным закрытием окна перед снимком экрана.
   2. **Двойной тап по задней крышке (Back Tap)** — легковесный сенсорный детектор (акселерометр + гироскоп, защита от ложных срабатываний при ходьбе/тряске), 3 уровня чувствительности (`Низкая` / `Средняя` / `Высокая`) прямо под тумблером и **полное отключение сенсоров при погашенном экране** (`ACTION_SCREEN_OFF`).
