@@ -80,15 +80,28 @@ public final class AppUpdateManager {
     }
 
     public static boolean isAutoCheckEnabled(Context context) {
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .getBoolean(PREF_AUTO_CHECK, true);
+        try {
+            return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .getBoolean(PREF_AUTO_CHECK, true);
+        } catch (Throwable ignored) {
+            return true;
+        }
     }
 
     public static void setAutoCheckEnabled(Context context, boolean enabled) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .putBoolean(PREF_AUTO_CHECK, enabled)
-                .apply();
+        try {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putBoolean(PREF_AUTO_CHECK, enabled)
+                    .apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static String buildUserAgent(Context context) {
+        String shortVer = getShortCurrentVersion(context);
+        String romTag = RomProfile.getAnalyticsRomTag(context);
+        return "GeminiOriginOS-Updater/1.0 (" + shortVer + "; " + romTag + ")";
     }
 
     public static long getCurrentVersionCode(Context context) {
@@ -173,7 +186,7 @@ public final class AppUpdateManager {
                     conn.setReadTimeout(10000);
                     conn.setUseCaches(false);
                     conn.setRequestProperty("Cache-Control", "no-cache");
-                    conn.setRequestProperty("User-Agent", "GeminiOriginOS-Updater/1.0");
+                    conn.setRequestProperty("User-Agent", buildUserAgent(appCtx));
 
                     int code = conn.getResponseCode();
                     if (code != 200) {
@@ -295,7 +308,7 @@ public final class AppUpdateManager {
                     conn.setConnectTimeout(10000);
                     conn.setReadTimeout(20000);
                     conn.setUseCaches(false);
-                    conn.setRequestProperty("User-Agent", "GeminiOriginOS-Updater/1.0");
+                    conn.setRequestProperty("User-Agent", buildUserAgent(appCtx));
 
                     int code = conn.getResponseCode();
                     if (code != 200) {

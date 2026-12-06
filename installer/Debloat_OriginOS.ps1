@@ -56,6 +56,8 @@ $script:ProtectedPackages = @(
     'com.vivo.SmartKey',
     'com.vivo.vtouch',
     'com.vivo.wallet',
+    'com.vivo.quickpay',
+    'com.vivo.pay',
     'com.vivo.aiengine',
     'com.vivo.voicewakeup',
     'com.vivo.voicerecognition',
@@ -149,8 +151,6 @@ $script:Level1OriginOsBloat = [ordered]@{
     'com.vivo.wallet.appwidget'         = 'Виджет учёта трат Vivo (сама кнопка Wallet остаётся!)'
     'com.vivo.ese.widget'               = 'Виджет транспортных карт Китая (NfcWidget)'
     'com.vivo.video.widget'             = 'Виджет китайского плеера Vivo Video'
-    'com.vivo.pay'                      = 'Китайская платёжная служба Vivo Pay'
-    'com.vivo.quickpay'                 = 'Китайский сканер быстрой оплаты QuickPay'
     'com.unionpay.tsmservice'           = 'Китайский TSM-сервис UnionPay'
     'com.rongcard.eid'                  = 'Китайский электронный паспорт eID'
     'com.vivo.game'                     = 'Китайский игровой центр Vivo Game Center'

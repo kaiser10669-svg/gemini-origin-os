@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.kaiserdev.geminitrigger"
-    android:versionCode="32"
-    android:versionName="5.0.0-by-kaiser">
+    android:versionCode="33"
+    android:versionName="5.1.0-by-kaiser">
 
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="34" />
 
@@ -31,6 +31,66 @@
         <package android:name="com.vivo.agent" />
         <package android:name="com.vivo.permissionmanager" />
         <package android:name="com.vivo.wallet" />
+
+        <!-- ColorOS / OPPO / OnePlus / Realme системные пакеты и аудит очистки -->
+        <package android:name="com.heytap.speechassist" />
+        <package android:name="com.coloros.speechassist" />
+        <package android:name="com.oplus.speechassist" />
+        <package android:name="com.coloros.voiceassist" />
+        <package android:name="com.oplus.aiassistant" />
+        <package android:name="com.finshell.wallet" />
+        <package android:name="com.coloros.wallet" />
+        <package android:name="com.oplus.wallet" />
+        <package android:name="com.heytap.wallet" />
+        <package android:name="com.oppo.wallet" />
+        <package android:name="com.coloros.directui" />
+        <package android:name="com.oplus.directui" />
+        <package android:name="com.heytap.directui" />
+        <package android:name="com.oplus.battery" />
+        <package android:name="com.oplus.safecenter" />
+        <package android:name="com.coloros.safecenter" />
+        <package android:name="com.oplus.athena" />
+        <package android:name="com.oplus.camera" />
+        <package android:name="com.oppo.camera" />
+        <package android:name="com.oneplus.camera" />
+        <package android:name="com.heytap.browser" />
+        <package android:name="com.heytap.market" />
+        <package android:name="com.oppo.market" />
+        <package android:name="com.heytap.themestore" />
+        <package android:name="com.nearme.themestore" />
+        <package android:name="com.coloros.gamespace" />
+        <package android:name="com.oplus.games" />
+        <package android:name="com.coloros.childrenspace" />
+        <package android:name="com.coloros.healthcheck" />
+        <package android:name="com.heytap.health" />
+        <package android:name="com.coloros.smartdrive" />
+        <package android:name="com.oplus.smartdrive" />
+        <package android:name="com.heytap.cloud" />
+        <package android:name="com.coloros.cloud" />
+        <package android:name="com.heytap.quicksearchbox" />
+        <package android:name="com.coloros.oshare" />
+        <package android:name="com.coloros.floatassistant" />
+        <package android:name="com.oplus.metis" />
+        <package android:name="com.coloros.karaoke" />
+        <package android:name="com.heytap.usercenter" />
+        <package android:name="com.coloros.feedback" />
+        <package android:name="com.oplus.crashbox" />
+        <package android:name="com.nearme.statistics.rom" />
+        <package android:name="com.coloros.card" />
+        <package android:name="com.oplus.card" />
+        <package android:name="com.heytap.pictorial" />
+        <package android:name="com.coloros.pictorial" />
+        <package android:name="com.coloros.assistantscreen" />
+        <package android:name="com.oplus.cosa" />
+        <package android:name="com.heytap.yoli" />
+        <package android:name="com.heytap.music" />
+        <package android:name="com.heytap.reader" />
+        <package android:name="com.oppo.book" />
+        <package android:name="com.nearme.gamecenter" />
+        <package android:name="com.heytap.gamecenter" />
+        <package android:name="com.baidu.input_oppo" />
+        <package android:name="com.sohu.inputmethod.sogou.oem" />
+        <package android:name="com.iflytek.inputmethod.oppo" />
 
         <!-- Альтернативные браузеры и магазины для Anti-Brick проверки деблоата -->
         <package android:name="com.android.chrome" />
@@ -290,6 +350,30 @@
             android:name=".DnsToggleTileService"
             android:label="@string/dns_tile_name"
             android:icon="@drawable/ic_qs_dns"
+            android:directBootAware="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".AskScreenTileService"
+            android:label="@string/ask_screen_tile_name"
+            android:icon="@drawable/ic_qs_ask_screen"
+            android:directBootAware="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".CaffeineTileService"
+            android:label="@string/caffeine_tile_name"
+            android:icon="@drawable/ic_qs_caffeine"
             android:directBootAware="true"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
             android:exported="true">

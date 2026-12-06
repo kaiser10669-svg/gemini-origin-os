@@ -10,8 +10,8 @@ import android.service.quicksettings.TileService;
 import android.widget.Toast;
 
 /**
- * 1-Tap Private DNS Quick Settings Tile (Auto <-> MagicDNS dns.magicdns.ru).
- * Allows toggling Russia AI DNS directly from the OriginOS notification shade.
+ * 1-Tap Private DNS Quick Settings Tile (Auto <-> Last Selected DoT / MagicDNS).
+ * Remembers the user's preferred Private DNS (MagicDNS, AdGuard, Comss, Cloudflare, or Custom DoT).
  */
 public class DnsToggleTileService extends TileService {
 
@@ -37,12 +37,8 @@ public class DnsToggleTileService extends TileService {
     @Override
     public void onClick() {
         super.onClick();
-        int cur = OriginOsTweaksEngine.getCurrentPrivateDnsPreset(this);
-        int target = (cur == OriginOsTweaksEngine.DNS_AUTO)
-                ? OriginOsTweaksEngine.DNS_MAGICDNS
-                : OriginOsTweaksEngine.DNS_AUTO;
-        boolean ok = OriginOsTweaksEngine.applyPrivateDnsPreset(this, target);
-        if (!ok) {
+        int target = OriginOsTweaksEngine.toggleSmartPrivateDns(this);
+        if (target < 0) {
             new Handler(Looper.getMainLooper()).post(new Runnable() {
                 @Override
                 public void run() {

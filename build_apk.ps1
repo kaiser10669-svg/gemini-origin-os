@@ -83,9 +83,10 @@ $apkReleaseV391 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.9.1.apk
 $apkReleaseV392 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.9.2.apk"
 $apkReleaseV400 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v4.0.0.apk"
 $apkReleaseV500 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v5.0.0.apk"
-$apkDebugV500 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v5.0.0_debug.apk"
+$apkReleaseV510 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v5.1.0.apk"
+$apkDebugV510 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v5.1.0_debug.apk"
 & "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkRelease "$outDir\aligned.apk"
-& "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkDebugV500 "$outDir\aligned_debug.apk"
+& "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkDebugV510 "$outDir\aligned_debug.apk"
 Copy-Item $apkRelease $apkReleaseV330 -Force
 Copy-Item $apkRelease $apkReleaseV331 -Force
 Copy-Item $apkRelease $apkReleaseV332 -Force
@@ -104,10 +105,12 @@ Copy-Item $apkRelease $apkReleaseV391 -Force
 Copy-Item $apkRelease $apkReleaseV392 -Force
 Copy-Item $apkRelease $apkReleaseV400 -Force
 Copy-Item $apkRelease $apkReleaseV500 -Force
+Copy-Item $apkRelease $apkReleaseV510 -Force
 Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v3.2.apk" -Force
 Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v3.9.2.apk" -Force
 Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v4.0.0.apk" -Force
 Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v5.0.0.apk" -Force
+Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v5.1.0.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.2_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.3.0_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.3.1_4PDA.apk" -Force
@@ -127,14 +130,15 @@ Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.9.1_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.9.2_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v4.0.0_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v5.0.0_4PDA.apk" -Force
+Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v5.1.0_4PDA.apk" -Force
 
 # Auto-generate OTA manifest releases/gemini-latest.json with real SHA-256 and exact APK byte size
 $manifestXml = Get-Content "C:\vivo\gemini-origin-os\app\AndroidManifest.xml" -Raw
-$vCode = if ($manifestXml -match 'android:versionCode="(\d+)"') { [int]$matches[1] } else { 32 }
-$vName = if ($manifestXml -match 'android:versionName="([^"]+)"') { $matches[1] } else { "5.0.0-by-kaiser" }
+$vCode = if ($manifestXml -match 'android:versionCode="(\d+)"') { [int]$matches[1] } else { 33 }
+$vName = if ($manifestXml -match 'android:versionName="([^"]+)"') { $matches[1] } else { "5.1.0-by-kaiser" }
 $shortVer = ($vName -split '-')[0]
-$apkBytes = (Get-Item $apkReleaseV500).Length
-$apkSha256 = (Get-FileHash -Path $apkReleaseV500 -Algorithm SHA256).Hash.ToLowerInvariant()
+$apkBytes = (Get-Item $apkReleaseV510).Length
+$apkSha256 = (Get-FileHash -Path $apkReleaseV510 -Algorithm SHA256).Hash.ToLowerInvariant()
 $otaObj = [ordered]@{
     versionCode  = $vCode
     versionName  = $vName
@@ -144,10 +148,9 @@ $otaObj = [ordered]@{
     sha256       = $apkSha256
     releasedAt   = (Get-Date -Format "yyyy-MM-dd")
     changelog    = @(
-        "ПОЛНАЯ ПОДДЕРЖКА КИТАЙСКИХ OPPO / ONEPLUS / REALME (ColorOS China): перехват Breeno (XiaoBu), FinShell Wallet, Breeno Touch, SuperVOOC в мониторе зарядки, инженерные меню *#899#, безопасная очистка ColorOS с откатом и живая адаптация всего UI",
-        "Spatial Titanium 2.0: усиленный оптический Fresnel-хрусталь граней, 4-я живая сцена «Небула» со звёздным параллаксом, плавные верхние уведомления (без перекрытия дока) и индикатор готовности 0–100% в реальном времени",
-        "Новые ультимативные утилиты: «Быстрый промпт ИИ» с русскими шаблонами, «Спросить Gemini про экран», анти-реклама прошивки (в Тюнере 120 Гц), живая частота CPU / термо SoC в мониторе зарядки и 1-клик добавление игр/ИИ в исключения",
-        "Включает все новинки v4.0.0 и v3.9.2: 4-я плитка шторки MagicDNS, свой DoT + Радар 853, кривая зарядки, живая шкала постукивания крышки, выборочная очистка и бэкап профиля JSON / отчёт 4PDA"
+        "ФИКС ДВОЙНОГО НАЖАТИЯ ПИТАНИЯ → CIRCLE TO SEARCH: переписан движок закрытия Vivo/OPPO Wallet (ожидание холодного старта 650 мс, фокус-пауза перед BACK, учёт FLAG_SECURE 240/360/500 мс, авто-проверка и авто-повтор CTS, защита настроек Wallet от вылета, QuickPay возвращён под защиту Anti-Brick + кнопка «Починить Wallet» и выбор из 12 действий)",
+        "АУДИТ И ИСПРАВЛЕНИЕ ОШИБОК: устранён краш Direct Boot при перезагрузке, краш импорта Float в JSON-профиле, добавлена полная видимость пакетов ColorOS в Manifest для Android 11–17, исправлена запись ключей ColorOS в TriggerActivity, ускорен отклик Accessibility (25 мс) и отключены лишние сенсоры на экране блокировки",
+        "НОВЫЕ ПОЛЕЗНЫЕ ФИШКИ: 6 плиток шторки (добавлены «Спросить экран» и «Кофеин 30 мин»), умная плитка Частного DNS запоминает ваш DoT-сервер, 2 новых действия жестов («Сплит-экран» и «Шторка уведомлений»), 1-клик «Перезапуск Google + CTS» в Турбо-очистке и улучшенный «Быстрый промпт» со вставкой из буфера и прямой отправкой в чат Gemini"
     )
 }
 $otaJson = $otaObj | ConvertTo-Json -Depth 4

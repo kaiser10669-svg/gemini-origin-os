@@ -57,11 +57,14 @@ public final class SettingsBackupHelper {
         sb.append("Частный DNS: ").append(OriginOsTweaksEngine.getCurrentPrivateDnsLabel(context)).append("\n");
         sb.append("Триггеры: ")
                 .append("PowerWallet=").append(GeminiPowerService.isPrefEnabled(context, GeminiPowerService.PREF_WALLET_CTS, true))
-                .append(", VTouch=").append(GeminiPowerService.isPrefEnabled(context, GeminiPowerService.PREF_VTOUCH_CTS, true))
+                .append(" (speed=").append(GeminiPowerService.getWalletSpeedLabel(
+                        GeminiPowerService.getPrefInt(context, GeminiPowerService.PREF_WALLET_CTS_SPEED, GeminiPowerService.WALLET_SPEED_RELIABLE)))
+                .append("), VTouch=").append(GeminiPowerService.isPrefEnabled(context, GeminiPowerService.PREF_VTOUCH_CTS, true))
                 .append(", BackTap=").append(GeminiPowerService.isPrefEnabled(context, GeminiPowerService.PREF_BACK_TAP_CTS, false))
                 .append(", BottomPill=").append(GeminiPowerService.isPrefEnabled(context, GeminiPowerService.PREF_BOTTOM_PILL_CTS, false))
                 .append(", AutoTTS=").append(GeminiPowerService.isPrefEnabled(context, GeminiPowerService.PREF_AUTO_TTS, true))
                 .append("\n");
+        sb.append("CTS диагностика: ").append(GeminiPowerService.getLastCtsDiagnosticSummary()).append("\n");
         sb.append("Исключения ИИ: ").append(GeminiPowerService.getExcludedPackages(context).size()).append(" пакетов\n");
         sb.append("Вызовов за сессию: ").append(GeminiPowerService.getTriggerCount()).append("\n");
         return sb.toString();
@@ -177,23 +180,33 @@ public final class SettingsBackupHelper {
     }
 
     private static int deserializePrefs(SharedPreferences sp, JSONObject obj) throws Exception {
+        Map<String, ?> existing = sp.getAll();
         SharedPreferences.Editor ed = sp.edit();
         int count = 0;
         Iterator<String> keys = obj.keys();
         while (keys.hasNext()) {
             String k = keys.next();
             Object v = obj.get(k);
+            Object prev = existing != null ? existing.get(k) : null;
+            boolean expectFloat = (prev instanceof Float)
+                    || "cal_power_mult".equals(k)
+                    || "cal_current_div".equals(k);
+            boolean expectLong = (prev instanceof Long)
+                    || k.endsWith("_ts")
+                    || k.endsWith("_time");
+
             if (v instanceof Boolean) {
                 ed.putBoolean(k, (Boolean) v);
                 count++;
-            } else if (v instanceof Integer) {
-                ed.putInt(k, (Integer) v);
-                count++;
-            } else if (v instanceof Long) {
-                ed.putLong(k, (Long) v);
-                count++;
-            } else if (v instanceof Double) {
-                ed.putFloat(k, ((Double) v).floatValue());
+            } else if (v instanceof Number) {
+                Number num = (Number) v;
+                if (expectFloat || v instanceof Double || v instanceof Float) {
+                    ed.putFloat(k, num.floatValue());
+                } else if (expectLong || v instanceof Long) {
+                    ed.putLong(k, num.longValue());
+                } else {
+                    ed.putInt(k, num.intValue());
+                }
                 count++;
             } else if (v instanceof String) {
                 ed.putString(k, (String) v);

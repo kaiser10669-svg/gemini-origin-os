@@ -61,11 +61,22 @@ public class TriggerActivity extends Activity {
                         return;
                     }
                     ContentResolver cr = appCtx.getContentResolver();
-                    putSecureIntIfChanged(cr, "vivo_jovi_power_wakeup_switch", 0);
+                    boolean isColorOs = RomProfile.isColorOs(appCtx);
+                    if (isColorOs) {
+                        putSecureIntIfChanged(cr, "oplus_customize_power_key_long_press", 0);
+                        putSecureIntIfChanged(cr, "key_long_press_power_enable", 0);
+                    } else {
+                        putSecureIntIfChanged(cr, "vivo_jovi_power_wakeup_switch", 0);
+                    }
                     putGlobalIntIfChanged(cr, "power_button_long_press", 1);
                     try {
                         if (Settings.System.canWrite(appCtx)) {
-                            putSystemIntIfChanged(cr, "vivo_jovi_power_wakeup_switch", 0);
+                            if (isColorOs) {
+                                putSystemIntIfChanged(cr, "key_long_press_power_enable", 0);
+                                putSystemIntIfChanged(cr, "quick_launch_voice_assistant", 0);
+                            } else {
+                                putSystemIntIfChanged(cr, "vivo_jovi_power_wakeup_switch", 0);
+                            }
                         }
                     } catch (Throwable ignored) {
                     }
@@ -85,20 +96,31 @@ public class TriggerActivity extends Activity {
             putSecureStringIfChanged(cr, "assistant", gsaService);
             putSecureStringIfChanged(cr, "voice_interaction_service", gsaService);
             putSecureStringIfChanged(cr, "voice_recognition_service", gsaRec);
+            boolean isColorOs = RomProfile.isColorOs(context);
             putSecureIntIfChanged(cr, "assist_structure_enabled", 1);
             putSecureIntIfChanged(cr, "assist_screenshot_enabled", 1);
-            putSecureIntIfChanged(cr, "vivo.assistant.jovi.switch", 1);
-            putSecureIntIfChanged(cr, "vivo_jovi_power_wakeup_switch", 1);
-            putSecureIntIfChanged(cr, "copilot_voicewakeup_feedback", 0);
             putGlobalIntIfChanged(cr, "power_button_long_press", 5);
-            putGlobalIntIfChanged(cr, "system_navigation_wake_up_switch", 1);
+            if (isColorOs) {
+                putSecureIntIfChanged(cr, "key_long_press_power_enable", 1);
+                putSecureIntIfChanged(cr, "oplus_customize_power_key_long_press", 1);
+            } else {
+                putSecureIntIfChanged(cr, "vivo.assistant.jovi.switch", 1);
+                putSecureIntIfChanged(cr, "vivo_jovi_power_wakeup_switch", 1);
+                putSecureIntIfChanged(cr, "copilot_voicewakeup_feedback", 0);
+                putGlobalIntIfChanged(cr, "system_navigation_wake_up_switch", 1);
+            }
 
             try {
                 if (Settings.System.canWrite(context)) {
-                    putSystemIntIfChanged(cr, "vivo_jovi_power_wakeup_switch", 1);
-                    putSystemIntIfChanged(cr, "voicewakeup_switch", 1);
-                    putSystemIntIfChanged(cr, "wakeup_enhancement_switch", 1);
-                    putSystemIntIfChanged(cr, "wakeup_enhance_enabled", 1);
+                    if (isColorOs) {
+                        putSystemIntIfChanged(cr, "key_long_press_power_enable", 1);
+                        putSystemIntIfChanged(cr, "quick_launch_voice_assistant", 1);
+                    } else {
+                        putSystemIntIfChanged(cr, "vivo_jovi_power_wakeup_switch", 1);
+                        putSystemIntIfChanged(cr, "voicewakeup_switch", 1);
+                        putSystemIntIfChanged(cr, "wakeup_enhancement_switch", 1);
+                        putSystemIntIfChanged(cr, "wakeup_enhance_enabled", 1);
+                    }
                 }
             } catch (Throwable ignored) {
             }

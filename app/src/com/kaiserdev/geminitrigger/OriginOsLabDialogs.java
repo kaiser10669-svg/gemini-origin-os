@@ -1399,6 +1399,7 @@ public final class OriginOsLabDialogs {
 
         final TextView btnTrim = createPillBtn(a, "Очистить кэш всех приложений (Trim Caches)", true);
         final TextView btnDex = createPillBtn(a, "Ускорить приложения (ART bg-dexopt-job)", false);
+        final TextView btnRestartGsa = createPillBtn(a, "Перезапустить Google + Circle to Search (фикс сбоев)", false);
         final TextView btnClip = createPillBtn(a, "Очистить буфер обмена (пароли / коды)", false);
 
         LinearLayout.LayoutParams mTop = new LinearLayout.LayoutParams(
@@ -1412,6 +1413,7 @@ public final class OriginOsLabDialogs {
                 GeminiPowerService.performHaptic(a);
                 btnTrim.setEnabled(false);
                 btnDex.setEnabled(false);
+                btnRestartGsa.setEnabled(false);
                 OriginOsTweaksEngine.runSystemOptimization(OriginOsTweaksEngine.OPT_TRIM_CACHE, new OriginOsTweaksEngine.OpCallback() {
                     @Override
                     public void onProgress(String msg) {
@@ -1423,6 +1425,7 @@ public final class OriginOsLabDialogs {
                     public void onComplete(boolean ok, String summary) {
                         btnTrim.setEnabled(true);
                         btnDex.setEnabled(true);
+                        btnRestartGsa.setEnabled(true);
                         tvLog.setTextColor(ok ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_LED_AMBER);
                         tvLog.setText(summary);
                     }
@@ -1436,6 +1439,7 @@ public final class OriginOsLabDialogs {
                 GeminiPowerService.performHaptic(a);
                 btnTrim.setEnabled(false);
                 btnDex.setEnabled(false);
+                btnRestartGsa.setEnabled(false);
                 OriginOsTweaksEngine.runSystemOptimization(OriginOsTweaksEngine.OPT_DEXOPT, new OriginOsTweaksEngine.OpCallback() {
                     @Override
                     public void onProgress(String msg) {
@@ -1447,6 +1451,33 @@ public final class OriginOsLabDialogs {
                     public void onComplete(boolean ok, String summary) {
                         btnTrim.setEnabled(true);
                         btnDex.setEnabled(true);
+                        btnRestartGsa.setEnabled(true);
+                        tvLog.setTextColor(ok ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_LED_AMBER);
+                        tvLog.setText(summary);
+                    }
+                });
+            }
+        });
+
+        btnRestartGsa.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                GeminiPowerService.performHaptic(a);
+                btnTrim.setEnabled(false);
+                btnDex.setEnabled(false);
+                btnRestartGsa.setEnabled(false);
+                OriginOsTweaksEngine.runSystemOptimization(OriginOsTweaksEngine.OPT_RESTART_GOOGLE_CTS, new OriginOsTweaksEngine.OpCallback() {
+                    @Override
+                    public void onProgress(String msg) {
+                        tvLog.setTextColor(EliteUiComponents.COL_GOLD);
+                        tvLog.setText(msg);
+                    }
+
+                    @Override
+                    public void onComplete(boolean ok, String summary) {
+                        btnTrim.setEnabled(true);
+                        btnDex.setEnabled(true);
+                        btnRestartGsa.setEnabled(true);
                         tvLog.setTextColor(ok ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_LED_AMBER);
                         tvLog.setText(summary);
                     }
@@ -1468,6 +1499,7 @@ public final class OriginOsLabDialogs {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ));
         actions.addView(btnDex, mTop);
+        actions.addView(btnRestartGsa, mTop);
         actions.addView(btnClip, mTop);
         card.addView(actions);
 
@@ -2761,7 +2793,9 @@ public final class OriginOsLabDialogs {
                 "Переведи это на естественный русский язык:",
                 "Сделай краткую выжимку главного в 3 пунктах:",
                 "Напиши вежливый и чёткий ответ на это сообщение:",
-                "Объясни простыми словами без сложных терминов:"
+                "Проверь текст, исправь ошибки и улучши стиль:",
+                "Объясни простыми словами без сложных терминов:",
+                "Найди плюсы, минусы и скрытые подводные камни:"
         };
         for (int i = 0; i < presets.length; i++) {
             if (i > 0) chipsBox.addView(createThinDivider(a));
@@ -2770,7 +2804,7 @@ public final class OriginOsLabDialogs {
             item.setText(pText);
             item.setTextSize(12f);
             item.setTextColor(EliteUiComponents.COL_PLATINUM);
-            item.setPadding(dp(a, 12), dp(a, 10), dp(a, 12), dp(a, 10));
+            item.setPadding(dp(a, 12), dp(a, 9), dp(a, 12), dp(a, 9));
             item.setClickable(true);
             item.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -2784,10 +2818,33 @@ public final class OriginOsLabDialogs {
         }
         card.addView(chipsBox);
 
+        TextView btnPasteClip = createPillBtn(a, "+ Вставить текст из буфера обмена", false);
+        LinearLayout.LayoutParams pcLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        pcLp.setMargins(0, dp(a, 10), 0, 0);
+        btnPasteClip.setLayoutParams(pcLp);
+        btnPasteClip.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                GeminiPowerService.performHaptic(a);
+                String clip = SettingsBackupHelper.readFromClipboard(a);
+                if (clip.isEmpty()) {
+                    Toast.makeText(a, "Буфер обмена пуст", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                String cur = etPrompt.getText() != null ? etPrompt.getText().toString() : "";
+                String next = cur.trim().isEmpty() ? clip : (cur.trim() + "\n" + clip);
+                etPrompt.setText(next);
+                etPrompt.setSelection(etPrompt.getText().length());
+            }
+        });
+        card.addView(btnPasteClip);
+
         LinearLayout btnBar = new LinearLayout(a);
         btnBar.setOrientation(LinearLayout.HORIZONTAL);
         btnBar.setGravity(Gravity.END);
-        btnBar.setPadding(0, dp(a, 14), 0, 0);
+        btnBar.setPadding(0, dp(a, 12), 0, 0);
 
         TextView btnCancel = createPillBtn(a, "Отмена", false);
         btnCancel.setOnClickListener(new View.OnClickListener() {
@@ -2798,18 +2855,34 @@ public final class OriginOsLabDialogs {
         });
         btnBar.addView(btnCancel);
 
-        TextView btnSend = createPillBtn(a, "Открыть в Gemini", true);
+        TextView btnOverlay = createPillBtn(a, "Оверлей", false);
+        LinearLayout.LayoutParams oLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        oLp.setMargins(dp(a, 6), 0, 0, 0);
+        btnOverlay.setLayoutParams(oLp);
+        btnOverlay.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                String txt = etPrompt.getText() != null ? etPrompt.getText().toString().trim() : "";
+                dialog.dismiss();
+                GeminiPowerService.triggerGeminiCustomPrompt(a, txt, false);
+            }
+        });
+        btnBar.addView(btnOverlay);
+
+        TextView btnSend = createPillBtn(a, "В чат Gemini", true);
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
         );
-        sLp.setMargins(dp(a, 8), 0, 0, 0);
+        sLp.setMargins(dp(a, 6), 0, 0, 0);
         btnSend.setLayoutParams(sLp);
         btnSend.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 String txt = etPrompt.getText() != null ? etPrompt.getText().toString().trim() : "";
                 dialog.dismiss();
-                GeminiPowerService.triggerGeminiCustomPrompt(a, txt);
+                GeminiPowerService.triggerGeminiCustomPrompt(a, txt, true);
             }
         });
         btnBar.addView(btnSend);

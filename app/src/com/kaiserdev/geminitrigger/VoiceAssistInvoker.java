@@ -112,11 +112,18 @@ public class VoiceAssistInvoker {
     }
 
     public static boolean invokeCircleToSearch(Context context) {
+        return invokeCircleToSearch(context, false);
+    }
+
+    public static boolean invokeCircleToSearch(Context context, boolean alternateFlags) {
         Bundle args = new Bundle();
         args.putLong("invocation_time_ms", SystemClock.elapsedRealtime());
         args.putInt("omni.entry_point", 1);
         args.putBoolean("micts_trigger", true);
-        return callShowSessionFromSession(args, SHOW_WITH_ASSIST | SHOW_WITH_SCREENSHOT | SHOW_SOURCE_ASSIST_GESTURE);
+        int flags = alternateFlags
+                ? (SHOW_WITH_ASSIST | SHOW_WITH_SCREENSHOT)
+                : (SHOW_WITH_ASSIST | SHOW_WITH_SCREENSHOT | SHOW_SOURCE_ASSIST_GESTURE);
+        return callShowSessionFromSession(args, flags);
     }
 
     private static boolean callShowSessionFromSession(Bundle args, int flags) {

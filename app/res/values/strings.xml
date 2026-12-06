@@ -6,6 +6,8 @@
     <string name="cts_tile_name">Circle to Search</string>
     <string name="master_tile_name">Gemini · Пауза</string>
     <string name="dns_tile_name">MagicDNS</string>
+    <string name="ask_screen_tile_name">Спросить экран</string>
+    <string name="caffeine_tile_name">Кофеин</string>
     <string name="process_text_label">Спросить у Gemini</string>
     <string name="share_label">Отправить в Gemini</string>
     <string name="a11y_name">Gemini &amp; Circle to Search by kaiser</string>

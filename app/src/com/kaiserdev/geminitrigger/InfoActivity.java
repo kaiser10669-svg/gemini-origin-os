@@ -77,6 +77,7 @@ public class InfoActivity extends Activity {
     // Live Back Tap Calibrator UI
     private View backTapPulseFill;
     private TextView tvBackTapPulseStatus;
+    private TextView tvPowerCtsDiagStatus;
     private final BackTapDetector.TapPulseListener backTapPulseListener = new BackTapDetector.TapPulseListener() {
         @Override
         public void onTapPulse(final float strengthRatio, final String statusText, final boolean accepted) {
@@ -430,7 +431,7 @@ public class InfoActivity extends Activity {
                     }
                 }
             }, 260L);
-        } else if (GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WHATS_NEW_SHOWN_CODE, 0) < 32) {
+        } else if (GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WHATS_NEW_SHOWN_CODE, 0) < 33) {
             shell.postDelayed(new Runnable() {
                 @Override
                 public void run() {
@@ -1154,15 +1155,9 @@ public class InfoActivity extends Activity {
 
         LinearLayout ctsSheet = createMachinedSheet();
 
-        // Trigger 1: Power Button Double-Click (existing)
-        ctsSheet.addView(createSwitchRow(
-                EliteUiComponents.ICON_DOUBLE_PRESS,
-                "1. Двойной клик питания",
-                "Перехват " + RomProfile.getWalletName(this) + " → Circle to Search",
-                GeminiPowerService.PREF_WALLET_CTS,
-                true,
-                true
-        ));
+        // Trigger 1: Power Button Double-Click (Upgraded deterministic FLAG_SECURE engine + Speed Tuner + 12 Actions)
+        ctsSheet.addView(createPowerDoubleClickTriggerSection());
+        ctsSheet.addView(createRowDivider(dpInt(16)));
 
         // Trigger 2: Rear-Shell Double-Tap (Back Tap with Sensitivity selector directly underneath)
         ctsSheet.addView(createBackTapTriggerSection());
@@ -1222,7 +1217,7 @@ public class InfoActivity extends Activity {
         ));
         page.addView(sheetSwitches);
 
-        page.addView(createSectionCaption("Плитки шторки (4)"));
+        page.addView(createSectionCaption("Плитки шторки (6)"));
 
         View tileQsGemini = createCompactTileCard(
                 EliteUiComponents.ICON_TILE,
@@ -1248,6 +1243,42 @@ public class InfoActivity extends Activity {
                     }
                 }
         );
+        View tileQsAskScreen = createCompactTileCard(
+                EliteUiComponents.ICON_SCREEN_ASK,
+                "Спросить экран",
+                "Скриншот сразу в Gemini",
+                true,
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        requestAddTile(AskScreenTileService.class, "Спросить экран");
+                    }
+                }
+        );
+        View tileQsDns = createCompactTileCard(
+                EliteUiComponents.ICON_DNS_SHIELD,
+                "Частный DNS",
+                "Авто ↔ MagicDNS / Свой",
+                true,
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        requestAddTile(DnsToggleTileService.class, "MagicDNS");
+                    }
+                }
+        );
+        View tileQsCaffeine = createCompactTileCard(
+                EliteUiComponents.ICON_DISPLAY_AMOLED,
+                "Кофеин (30 мин)",
+                "Не гасить экран из шторки",
+                false,
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        requestAddTile(CaffeineTileService.class, "Кофеин");
+                    }
+                }
+        );
         View tileQsMaster = createCompactTileCard(
                 EliteUiComponents.ICON_POWER,
                 "Пауза / Вкл",
@@ -1260,25 +1291,234 @@ public class InfoActivity extends Activity {
                     }
                 }
         );
-        View tileQsDns = createCompactTileCard(
-                EliteUiComponents.ICON_DNS_SHIELD,
-                "MagicDNS / Авто",
-                "Переключатель DoT в шторке",
-                true,
-                new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        requestAddTile(DnsToggleTileService.class, "MagicDNS");
-                    }
-                }
-        );
         page.addView(createCompactGrid2Col(
                 tileQsGemini, tileQsCts,
-                tileQsMaster, tileQsDns
+                tileQsAskScreen, tileQsDns,
+                tileQsCaffeine, tileQsMaster
         ));
 
         sv.addView(page);
         return sv;
+    }
+
+    private LinearLayout createPowerDoubleClickTriggerSection() {
+        LinearLayout block = new LinearLayout(this);
+        block.setOrientation(LinearLayout.VERTICAL);
+
+        final boolean initialEnabled = GeminiPowerService.isPrefEnabled(
+                this, GeminiPowerService.PREF_WALLET_CTS, true);
+        final LinearLayout subPanel = new LinearLayout(this);
+        subPanel.setOrientation(LinearLayout.VERTICAL);
+        subPanel.setPadding(dpInt(16), dpInt(2), dpInt(16), dpInt(14));
+        subPanel.setAlpha(initialEnabled ? 1.0f : 0.48f);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dpInt(16), dpInt(14), dpInt(16), dpInt(10));
+
+        row.addView(new EliteUiComponents.MonochromeIconWell(this, EliteUiComponents.ICON_DOUBLE_PRESS, 34, true));
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        colLp.setMargins(dpInt(14), 0, dpInt(12), 0);
+        col.setLayoutParams(colLp);
+
+        TextView tvT = new TextView(this);
+        tvT.setText("1. Двойной клик питания");
+        AppTypography.applyRowTitle(tvT);
+        col.addView(tvT);
+
+        TextView tvS = new TextView(this);
+        tvS.setText("Перехват " + RomProfile.getWalletName(this) + " · авто-повтор и защита настроек");
+        AppTypography.applyBody(tvS);
+        tvS.setPadding(0, dpInt(2), 0, 0);
+        col.addView(tvS);
+        row.addView(col);
+
+        final EliteUiComponents.PrecisionSwitchView sw = new EliteUiComponents.PrecisionSwitchView(this, initialEnabled);
+        final Runnable onStateChanged = new Runnable() {
+            @Override
+            public void run() {
+                boolean checked = sw.isChecked();
+                GeminiPowerService.setPrefEnabled(InfoActivity.this, GeminiPowerService.PREF_WALLET_CTS, checked);
+                GeminiPowerService.performHaptic(InfoActivity.this);
+                subPanel.animate().alpha(checked ? 1.0f : 0.48f).setDuration(180L).start();
+            }
+        };
+        sw.setOnToggleListener(new EliteUiComponents.PrecisionSwitchView.OnToggleListener() {
+            @Override
+            public void onToggle(boolean checked) {
+                onStateChanged.run();
+            }
+        });
+        row.addView(sw);
+
+        row.setClickable(true);
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                sw.setChecked(!sw.isChecked(), true);
+                onStateChanged.run();
+            }
+        });
+        block.addView(row);
+
+        // Live CTS Diagnostic Well (shows exact dismiss latency / auto-retry status + QuickPay warning)
+        LinearLayout diagWell = new LinearLayout(this);
+        diagWell.setOrientation(LinearLayout.VERTICAL);
+        diagWell.setPadding(dpInt(11), dpInt(9), dpInt(11), dpInt(9));
+        LinearLayout.LayoutParams dwLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        dwLp.setMargins(0, 0, 0, dpInt(10));
+        diagWell.setLayoutParams(dwLp);
+        diagWell.setBackground(new EliteUiComponents.MachinedGlassDrawable(
+                dp, 12f, EliteUiComponents.COL_WELL, EliteUiComponents.COL_WELL,
+                0x22FFFFFF, 0x0EFFFFFF, 0x06FFFFFF
+        ));
+
+        TextView tvDiagLbl = new TextView(this);
+        tvDiagLbl.setText("Диагностика двойного нажатия (Live)");
+        tvDiagLbl.setTextSize(10.8f);
+        tvDiagLbl.setTextColor(EliteUiComponents.COL_SECONDARY);
+        diagWell.addView(tvDiagLbl);
+
+        tvPowerCtsDiagStatus = new TextView(this);
+        boolean walletDisabled = OriginOsTweaksEngine.isAnyPowerWalletPackageDisabled(this);
+        tvPowerCtsDiagStatus.setText(walletDisabled
+                ? "Внимание: Wallet/QuickPay отключён — нажмите «Починить Wallet»"
+                : GeminiPowerService.getLastCtsDiagnosticSummary());
+        tvPowerCtsDiagStatus.setTextSize(11.5f);
+        tvPowerCtsDiagStatus.setTypeface(AppTypography.monoMedium(this));
+        tvPowerCtsDiagStatus.setTextColor(walletDisabled ? EliteUiComponents.COL_LED_AMBER : EliteUiComponents.COL_PLATINUM);
+        tvPowerCtsDiagStatus.setPadding(0, dpInt(3), 0, 0);
+        diagWell.addView(tvPowerCtsDiagStatus);
+        subPanel.addView(diagWell);
+
+        // FLAG_SECURE Wallet Exit Settle Speed Selector
+        LinearLayout spdHead = new LinearLayout(this);
+        spdHead.setOrientation(LinearLayout.HORIZONTAL);
+        spdHead.setGravity(Gravity.CENTER_VERTICAL);
+        spdHead.setPadding(0, 0, 0, dpInt(7));
+
+        TextView tvSpdLbl = new TextView(this);
+        tvSpdLbl.setText("Пауза закрытия Wallet (FLAG_SECURE)");
+        tvSpdLbl.setTextSize(11.5f);
+        tvSpdLbl.setTextColor(EliteUiComponents.COL_SECONDARY);
+        tvSpdLbl.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        spdHead.addView(tvSpdLbl);
+
+        final String[] speedNames = new String[]{"Быстро", "Надёжно", "Макс"};
+        int savedSpeed = GeminiPowerService.getPrefInt(
+                this, GeminiPowerService.PREF_WALLET_CTS_SPEED, GeminiPowerService.WALLET_SPEED_RELIABLE);
+        savedSpeed = Math.max(0, Math.min(2, savedSpeed));
+
+        final TextView tvSpdVal = new TextView(this);
+        tvSpdVal.setText(GeminiPowerService.getWalletSpeedLabel(savedSpeed));
+        tvSpdVal.setTextSize(11.2f);
+        tvSpdVal.setTypeface(AppTypography.medium(this));
+        tvSpdVal.setTextColor(EliteUiComponents.COL_GOLD);
+        spdHead.addView(tvSpdVal);
+        subPanel.addView(spdHead);
+
+        EliteUiComponents.SegmentedChoiceView spdBar = new EliteUiComponents.SegmentedChoiceView(this, speedNames, savedSpeed);
+        spdBar.setOnChoiceSelectedListener(new EliteUiComponents.SegmentedChoiceView.OnChoiceSelectedListener() {
+            @Override
+            public void onChoiceSelected(int index) {
+                GeminiPowerService.setPrefInt(InfoActivity.this, GeminiPowerService.PREF_WALLET_CTS_SPEED, index);
+                GeminiPowerService.performHaptic(InfoActivity.this);
+                tvSpdVal.setText(GeminiPowerService.getWalletSpeedLabel(index));
+            }
+        });
+        subPanel.addView(spdBar, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dpInt(36)
+        ));
+
+        // Configurable 12-action picker for Power Double-Click
+        subPanel.addView(createTriggerActionPickerRow(
+                "Действие двойного клика",
+                GeminiPowerService.PREF_WALLET_ACTION
+        ));
+
+        // Quick 1-tap Diagnostic & Repair actions row
+        LinearLayout utilRow = new LinearLayout(this);
+        utilRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams urLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        urLp.setMargins(0, dpInt(10), 0, 0);
+        utilRow.setLayoutParams(urLp);
+
+        TextView btnTestCts = createCompactSubActionChip("Тест Circle to Search", true);
+        LinearLayout.LayoutParams b1Lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        b1Lp.setMargins(0, 0, dpInt(5), 0);
+        btnTestCts.setLayoutParams(b1Lp);
+        btnTestCts.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                HapticEngine.playClick(InfoActivity.this, v);
+                finish();
+                overridePendingTransition(0, 0);
+                startActivity(new Intent(InfoActivity.this, ScreenSearchActivity.class));
+            }
+        });
+        utilRow.addView(btnTestCts);
+
+        TextView btnRepairWallet = createCompactSubActionChip("Починить Wallet", false);
+        LinearLayout.LayoutParams b2Lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        b2Lp.setMargins(dpInt(5), 0, 0, 0);
+        btnRepairWallet.setLayoutParams(b2Lp);
+        btnRepairWallet.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                HapticEngine.playClick(InfoActivity.this, v);
+                if (ShizukuHelper.isBinderAlive() && ShizukuHelper.hasPermission()) {
+                    showObsidianBanner("Восстанавливаем пакеты Wallet / QuickPay...", true);
+                    OriginOsTweaksEngine.repairPowerWalletPackages(InfoActivity.this, new OriginOsTweaksEngine.OpCallback() {
+                        @Override
+                        public void onProgress(String msg) {
+                        }
+
+                        @Override
+                        public void onComplete(boolean ok, String summary) {
+                            showObsidianBanner(summary, ok);
+                            updateStatusIndicators();
+                        }
+                    });
+                } else {
+                    showObsidianBanner("Откроем настройки кнопки питания (для авто-ремонта нужен Shizuku)", true);
+                    RomProfile.openPowerKeySettings(InfoActivity.this);
+                }
+            }
+        });
+        utilRow.addView(btnRepairWallet);
+        subPanel.addView(utilRow);
+
+        block.addView(createCollapsibleSubToggle("Тюнер скорости, диагностика и действие", subPanel, walletDisabled));
+        block.addView(subPanel);
+        return block;
+    }
+
+    private TextView createCompactSubActionChip(String label, boolean accent) {
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setGravity(Gravity.CENTER);
+        tv.setTextSize(11.6f);
+        tv.setTypeface(AppTypography.semiBold(this));
+        tv.setTextColor(accent ? EliteUiComponents.COL_INK : EliteUiComponents.COL_PLATINUM);
+        tv.setPadding(dpInt(10), dpInt(9), dpInt(10), dpInt(9));
+        tv.setClickable(true);
+        tv.setBackground(new EliteUiComponents.MachinedGlassDrawable(
+                dp, 12f,
+                accent ? 0x3A5B95FF : EliteUiComponents.COL_WELL,
+                accent ? 0x243B82F6 : 0xCC0D111C,
+                accent ? 0x608AB4F8 : 0x26FFFFFF,
+                0x14FFFFFF, 0x06FFFFFF
+        ));
+        EliteUiComponents.attachPressPhysics(tv, 0.96f);
+        return tv;
     }
 
     private LinearLayout createBackTapTriggerSection() {
@@ -3023,6 +3263,15 @@ public class InfoActivity extends Activity {
             int blkCount = GeminiPowerService.getExcludedPackages(this).size();
             tvBlacklistSub.setText("Авто-пауза перехватов и сенсоров (" + blkCount + " в списке)");
         }
+        if (tvPowerCtsDiagStatus != null) {
+            boolean walletDisabled = OriginOsTweaksEngine.isAnyPowerWalletPackageDisabled(this);
+            tvPowerCtsDiagStatus.setText(walletDisabled
+                    ? "Внимание: Wallet/QuickPay отключён — нажмите «Починить Wallet»"
+                    : GeminiPowerService.getLastCtsDiagnosticSummary());
+            tvPowerCtsDiagStatus.setTextColor(walletDisabled
+                    ? EliteUiComponents.COL_LED_AMBER
+                    : EliteUiComponents.COL_PLATINUM);
+        }
 
         // Top Bar Status Pill (LED signals state; label stays clean platinum)
         setLedColor(headerStatusDot, effectiveActive ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_LED_AMBER);
@@ -4491,7 +4740,7 @@ public class InfoActivity extends Activity {
             dialog.getWindow().setDimAmount(0.76f);
         }
 
-        final int codeToSave = (int) Math.max(32L, AppUpdateManager.getCurrentVersionCode(this));
+        final int codeToSave = (int) Math.max(33L, AppUpdateManager.getCurrentVersionCode(this));
         final Runnable markShown = new Runnable() {
             @Override
             public void run() {
@@ -4529,24 +4778,24 @@ public class InfoActivity extends Activity {
         card.addView(tvTitle);
 
         card.addView(createWelcomePillarRow(
+                EliteUiComponents.ICON_DOUBLE_PRESS,
+                "Переработанный двойной клик питания → Circle to Search",
+                "Исправлены все 6 причин сбоев: ожидание холодного старта Wallet (650 мс), фокус-пауза перед BACK, учёт FLAG_SECURE с тюнером скорости (240 / 360 / 500 мс), авто-проверка и авто-повтор запуска CTS, защита настроек Wallet от перехвата и защита QuickPay в Anti-Brick очистке."
+        ));
+        card.addView(createWelcomePillarRow(
+                EliteUiComponents.ICON_TILE,
+                "6 плиток шторки + 12 действий жестов",
+                "Добавлены 2 новые плитки: «Спросить экран» (скриншот сразу в Gemini) и «Кофеин» (экран 30 мин с авто-возвратом), умная плитка DNS запоминает ваш сервер, а в жесты (включая 2× питание!) добавлены «Сплит-экран» и «Шторка уведомлений»."
+        ));
+        card.addView(createWelcomePillarRow(
+                EliteUiComponents.ICON_BROOM_TURBO,
+                "Глубокий аудит ошибок + перезапуск Google/CTS",
+                "Исправлен краш Direct Boot при перезагрузке, краш импорта Float в JSON-профиле, видимость ColorOS-пакетов на Android 11–17 и экономия батареи сенсоров на локскрине. В «Турбо-кэш» добавлен 1-клик перезапуск Google + CTS, а в «Быстрый промпт» — вставка из буфера и прямая отправка в чат."
+        ));
+        card.addView(createWelcomePillarRow(
                 EliteUiComponents.ICON_READINESS_SHIELD,
-                "Поддержка OPPO / OnePlus / Realme (ColorOS China)",
-                "Полноценный перехват Breeno (XiaoBu), FinShell Wallet, Breeno Touch, SuperVOOC в мониторе зарядки, чистка ColorOS с откатом и живая адаптация интерфейса под вашу прошивку."
-        ));
-        card.addView(createWelcomePillarRow(
-                EliteUiComponents.ICON_DESIGN_CRAFT,
-                "Spatial Titanium 2.0 + Сцена «Небула» + Тосты",
-                "Улучшенный Fresnel-хрусталь граней, 4-я живая тема «Небула» со звёздным параллаксом, плавные верхние уведомления и интерактивный индекс готовности 0–100% на Пульте."
-        ));
-        card.addView(createWelcomePillarRow(
-                EliteUiComponents.ICON_PROMPT_SPARK,
-                "Быстрый промпт ИИ + «Спросить про экран»",
-                "Готовые русские шаблоны запросов на Пульте 2×3, 1-клик скриншот прямо в Gemini, анти-реклама прошивки и живые датчики CPU/SoC в мониторе зарядки."
-        ));
-        card.addView(createWelcomePillarRow(
-                EliteUiComponents.ICON_DNS_SHIELD,
-                "Плитка MagicDNS, свой DoT и Радар 853",
-                "Переключатель DNS в шторке (Авто ↔ MagicDNS), ручной DoT, замер 853 порта, Live-калибратор Back Tap, автоскрытие планки при клавиатуре и отчёт 4PDA / JSON-бэкап."
+                "Полная поддержка OriginOS и ColorOS China",
+                "Синхронизация системных ключей кнопки питания ColorOS, кнопка «Починить Wallet» в 1 клик через Shizuku и живая диагностика двойного нажатия на вкладке «Жесты» и в отчёте 4PDA."
         ));
 
         TextView tvThanks = new TextView(this);

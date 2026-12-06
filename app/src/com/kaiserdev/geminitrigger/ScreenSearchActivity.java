@@ -7,12 +7,15 @@ import android.os.Looper;
 
 public class ScreenSearchActivity extends Activity {
 
+    public static final String EXTRA_ASK_GEMINI_SCREEN = "ask_gemini_screen";
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         TriggerActivity.ensureSystemSettingsIfPermitted(this);
-        boolean fromQsTile = getIntent() != null && getIntent().getBooleanExtra("from_qs_tile", false);
-        long delayMs = fromQsTile ? 340L : 80L;
+        final boolean fromQsTile = getIntent() != null && getIntent().getBooleanExtra("from_qs_tile", false);
+        final boolean askGeminiScreen = getIntent() != null && getIntent().getBooleanExtra(EXTRA_ASK_GEMINI_SCREEN, false);
+        long delayMs = fromQsTile ? 360L : 80L;
 
         finish();
         overridePendingTransition(0, 0);
@@ -20,10 +23,15 @@ public class ScreenSearchActivity extends Activity {
         new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
             @Override
             public void run() {
-                GeminiPowerService.triggerCircleToSearchUnified(
-                        getApplicationContext(),
-                        fromQsTile ? "qs_tile" : "shortcut"
-                );
+                if (askGeminiScreen) {
+                    GeminiPowerService.performHaptic(getApplicationContext());
+                    GeminiPowerService.triggerGeminiScreenAsk(getApplicationContext());
+                } else {
+                    GeminiPowerService.triggerCircleToSearchUnified(
+                            getApplicationContext(),
+                            fromQsTile ? "qs_tile" : "shortcut"
+                    );
+                }
             }
         }, delayMs);
     }

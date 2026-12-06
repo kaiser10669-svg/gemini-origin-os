@@ -66,7 +66,7 @@ public final class UpdateNotificationHelper {
                     "Важные обновления Gemini by kaiser",
                     NotificationManager.IMPORTANCE_HIGH
             );
-            ch.setDescription("Срочные уведомления о выходе новых версий с исправлениями для OriginOS");
+            ch.setDescription("Срочные уведомления о выходе новых версий с исправлениями для OriginOS и ColorOS");
             ch.enableVibration(true);
             ch.setVibrationPattern(new long[]{0L, 180L, 90L, 220L});
             ch.enableLights(true);
@@ -129,7 +129,12 @@ public final class UpdateNotificationHelper {
             return;
         }
 
-        SharedPreferences sp = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        final SharedPreferences sp;
+        try {
+            sp = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        } catch (Throwable ignored) {
+            return;
+        }
         long lastCode = sp.getLong(KEY_LAST_NOTIF_CODE, 0L);
         long lastTs = sp.getLong(KEY_LAST_NOTIF_TS, 0L);
         long now = System.currentTimeMillis();

@@ -80,6 +80,13 @@ public final class RomProfile {
         return detectFamily(context) == Family.ORIGIN_OS;
     }
 
+    public static String getAnalyticsRomTag(Context context) {
+        Family f = detectFamily(context);
+        if (f == Family.COLOR_OS) return "ColorOS";
+        if (f == Family.ORIGIN_OS) return "OriginOS";
+        return "Android";
+    }
+
     public static String getOsShortLabel(Context context) {
         Family f = detectFamily(context);
         if (f == Family.COLOR_OS) {
@@ -141,6 +148,8 @@ public final class RomProfile {
         return "com.vivo.wallet".equals(pkg)
                 || (pkg.startsWith("com.vivo.wallet.") && !pkg.contains("appwidget"))
                 || "com.vivo.quickpay".equals(pkg)
+                || "com.vivo.pay".equals(pkg)
+                || pkg.startsWith("com.vivo.pay.")
                 || "com.finshell.wallet".equals(pkg)
                 || "com.coloros.wallet".equals(pkg)
                 || "com.oplus.wallet".equals(pkg)

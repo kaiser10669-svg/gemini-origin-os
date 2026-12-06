@@ -3,6 +3,7 @@ package com.kaiserdev.geminitrigger;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.accessibilityservice.GestureDescription;
+import android.app.KeyguardManager;
 import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -60,10 +61,14 @@ public class GeminiPowerService extends AccessibilityService {
     // Deterministic Wallet/VTouch dismissal before Circle to Search screenshot capture
     private String pendingCtsMatcher = null;
     private long pendingCtsStartTime = 0L;
+    private long pendingCtsFirstSeenTime = 0L;
     private long pendingCtsGoneTime = 0L;
     private long lastCtsBackTime = 0L;
     private int pendingCtsBackCount = 0;
     private boolean pendingCtsSawOverlay = false;
+    private long walletSettingsIgnoreUntilMs = 0L;
+    private int pendingCtsRetryCount = 0;
+    private String pendingCtsVerifySource = "";
     private String lastCtsEvent = "none";
     private String lastCtsStatus = "idle";
     private long lastCtsDismissMs = 0L;
@@ -73,9 +78,15 @@ public class GeminiPowerService extends AccessibilityService {
     public static final String PREFS_NAME = "gemini_trigger_prefs";
     public static final String PREF_HAPTIC = "pref_haptic";
     public static final String PREF_WALLET_CTS = "pref_wallet_cts";
+    public static final String PREF_WALLET_CTS_SPEED = "pref_wallet_cts_speed";
+    public static final String PREF_WALLET_ACTION = "pref_wallet_action";
     public static final String PREF_AUTO_TTS = "pref_auto_tts";
     public static final String PREF_DOUBLE_POWER_MENU = "pref_double_power_menu";
     public static final String PREF_VTOUCH_CTS = "pref_vtouch_cts";
+
+    public static final int WALLET_SPEED_FAST = 0;
+    public static final int WALLET_SPEED_RELIABLE = 1;
+    public static final int WALLET_SPEED_MAX = 2;
 
     // v3.5.0: Multi-trigger CTS & Cinematic UI settings
     public static final String PREF_BACK_TAP_CTS = "pref_back_tap_cts";
@@ -136,6 +147,8 @@ public class GeminiPowerService extends AccessibilityService {
     public static final int ACTION_OPEN_CAMERA = 7;
     public static final int ACTION_CLEAR_CLIPBOARD = 8;
     public static final int ACTION_ASK_GEMINI_SCREEN = 9;
+    public static final int ACTION_SPLIT_SCREEN = 10;
+    public static final int ACTION_NOTIFICATIONS = 11;
 
     public static final String[] TRIGGER_ACTION_LABELS = new String[]{
             "Circle to Search",
@@ -147,7 +160,9 @@ public class GeminiPowerService extends AccessibilityService {
             "Звук / Вибрация",
             "Мгновенная камера",
             "Очистить буфер обмена",
-            "Спросить Gemini про экран"
+            "Спросить Gemini про экран",
+            "Сплит-экран (2 окна)",
+            "Шторка уведомлений"
     };
 
     // Unified CTS cross-trigger debounce & trigger module instances
@@ -892,6 +907,84 @@ public class GeminiPowerService extends AccessibilityService {
         }
     }
 
+    public static String getWalletSpeedLabel(int speed) {
+        if (speed == WALLET_SPEED_FAST) return "Быстрый (240 мс)";
+        if (speed == WALLET_SPEED_MAX) return "Максимум (500 мс)";
+        return "Надёжный (360 мс)";
+    }
+
+    public static String getLastCtsDiagnosticSummary() {
+        GeminiPowerService svc = instance;
+        if (svc == null) {
+            return "Служба не активна";
+        }
+        String st = svc.lastCtsStatus != null ? svc.lastCtsStatus : "idle";
+        if ("idle".equals(st)) {
+            return "Ожидает вызова (нажмите питание 2×)";
+        }
+        if ("cts_verified_ok".equals(st)) {
+            return "OK (" + svc.lastCtsDismissMs + " мс · " + svc.lastCtsBackCount + "×BACK)";
+        }
+        if ("cts_retried_ok".equals(st)) {
+            return "Авто-повтор OK (" + svc.lastCtsDismissMs + " мс)";
+        }
+        if ("dismiss_timeout_aborted".equals(st)) {
+            return "Wallet не закрылся за " + svc.lastCtsDismissMs + " мс";
+        }
+        return st + (svc.lastCtsDismissMs > 0L ? (" (" + svc.lastCtsDismissMs + " мс)") : "");
+    }
+
+    private final Runnable ctsVerifyRetryRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!masterEnabledCache) {
+                return;
+            }
+            if (isGoogleFloatyVisible()) {
+                lastCtsStatus = pendingCtsRetryCount > 0 ? "cts_retried_ok" : "cts_verified_ok";
+                Runnable cb = statusListener;
+                if (cb != null) handler.post(cb);
+                return;
+            }
+            if (pendingCtsRetryCount == 0) {
+                pendingCtsRetryCount = 1;
+                lastCtsStatus = "cts_auto_retrying";
+                boolean retried = false;
+                try {
+                    retried = VoiceAssistInvoker.invokeCircleToSearch(GeminiPowerService.this, true);
+                } catch (Throwable ignored) {
+                }
+                if (retried) {
+                    handler.postDelayed(this, 440L);
+                    return;
+                }
+            }
+            // Final graceful fallback if Google Omni refused IPC twice (e.g. MiCTS installed)
+            if (isMictsInstalled(GeminiPowerService.this)) {
+                try {
+                    Intent micts = new Intent();
+                    micts.setComponent(new ComponentName("com.parallelc.micts", "com.parallelc.micts.ui.activity.MainActivity"));
+                    micts.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                    startActivity(micts);
+                    lastCtsStatus = "cts_micts_fallback";
+                } catch (Throwable ignored) {
+                    lastCtsStatus = "cts_no_window";
+                }
+            } else {
+                lastCtsStatus = "cts_no_window";
+            }
+            Runnable cb = statusListener;
+            if (cb != null) handler.post(cb);
+        }
+    };
+
+    private void scheduleCtsVerification(String source) {
+        pendingCtsRetryCount = 0;
+        pendingCtsVerifySource = source != null ? source : "";
+        handler.removeCallbacks(ctsVerifyRetryRunnable);
+        handler.postDelayed(ctsVerifyRetryRunnable, 420L);
+    }
+
     public static void triggerCircleToSearch(final Context context) {
         triggerCircleToSearchUnified(context, "direct");
     }
@@ -931,7 +1024,16 @@ public class GeminiPowerService extends AccessibilityService {
         // 1. TOP PRIORITY: Native Circle to Search directly via VoiceInteractionManagerService
         if (!skipVoiceInteractionApi) {
             try {
-                if (VoiceAssistInvoker.invokeCircleToSearch(context)) {
+                if (VoiceAssistInvoker.invokeCircleToSearch(context, false)) {
+                    if (svc != null) {
+                        svc.scheduleCtsVerification(lastCtsSource);
+                    }
+                    return true;
+                }
+                if (VoiceAssistInvoker.invokeCircleToSearch(context, true)) {
+                    if (svc != null) {
+                        svc.scheduleCtsVerification(lastCtsSource);
+                    }
                     return true;
                 }
             } catch (Throwable ignored) {
@@ -974,6 +1076,15 @@ public class GeminiPowerService extends AccessibilityService {
             return pm == null || pm.isInteractive();
         } catch (Throwable ignored) {
             return true;
+        }
+    }
+
+    private boolean isKeyguardLockedNow() {
+        try {
+            KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+            return km != null && km.isKeyguardLocked();
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 
@@ -1056,6 +1167,22 @@ public class GeminiPowerService extends AccessibilityService {
                 triggerGeminiScreenAsk(context);
                 break;
             }
+            case ACTION_SPLIT_SCREEN: {
+                GeminiPowerService svc = instance;
+                if (svc != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    performHaptic(context);
+                    svc.performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN);
+                }
+                break;
+            }
+            case ACTION_NOTIFICATIONS: {
+                GeminiPowerService svc = instance;
+                if (svc != null) {
+                    performHaptic(context);
+                    svc.performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
+                }
+                break;
+            }
             case ACTION_CTS:
             default: {
                 triggerCircleToSearchUnified(context, source);
@@ -1097,7 +1224,7 @@ public class GeminiPowerService extends AccessibilityService {
 
     private void applyTriggerConfigsInternal() {
         boolean activeAndAllowed = masterEnabledCache && !foregroundAppBlacklisted;
-        boolean interactive = activeAndAllowed && isScreenInteractiveNow();
+        boolean interactive = activeAndAllowed && isScreenInteractiveNow() && !isKeyguardLockedNow();
         if (backTapDetector != null) {
             boolean backTapOn = activeAndAllowed && isPrefEnabled(this, PREF_BACK_TAP_CTS, false);
             int sensitivity = getPrefInt(this, PREF_BACK_TAP_SENSITIVITY, BackTapDetector.SENSITIVITY_MEDIUM);
@@ -1165,7 +1292,7 @@ public class GeminiPowerService extends AccessibilityService {
                 info.flags = AccessibilityServiceInfo.DEFAULT
                         | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
                         | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
-                info.notificationTimeout = 100L;
+                info.notificationTimeout = 25L;
                 voiceContentEventsEnabled = true;
             } else {
                 info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
@@ -1173,7 +1300,7 @@ public class GeminiPowerService extends AccessibilityService {
                 info.flags = AccessibilityServiceInfo.DEFAULT
                         | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
                         | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
-                info.notificationTimeout = 100L;
+                info.notificationTimeout = 25L;
                 voiceContentEventsEnabled = false;
             }
             setServiceInfo(info);
@@ -1259,7 +1386,8 @@ public class GeminiPowerService extends AccessibilityService {
                     }
                 } else if (Intent.ACTION_SCREEN_ON.equals(action) || Intent.ACTION_USER_PRESENT.equals(action)) {
                     boolean activeAndAllowed = masterEnabledCache && !foregroundAppBlacklisted;
-                    boolean interactive = activeAndAllowed && isScreenInteractiveNow();
+                    boolean unlocked = Intent.ACTION_USER_PRESENT.equals(action) || !isKeyguardLockedNow();
+                    boolean interactive = activeAndAllowed && isScreenInteractiveNow() && unlocked;
                     if (backTapDetector != null) {
                         backTapDetector.setScreenInteractive(interactive);
                     }
@@ -1307,19 +1435,39 @@ public class GeminiPowerService extends AccessibilityService {
         captureScreenshotAndDispatch(context, true);
     }
 
-    /** Copies a quick prompt to clipboard and opens Gemini overlay for instant paste/dictation. */
+    /** Copies a quick prompt to clipboard and opens Gemini overlay (or direct Gemini chat). */
     public static void triggerGeminiCustomPrompt(final Context context, final String promptText) {
+        triggerGeminiCustomPrompt(context, promptText, false);
+    }
+
+    public static void triggerGeminiCustomPrompt(final Context context, final String promptText, final boolean directChat) {
         if (context == null) return;
+        String clean = promptText != null ? promptText.trim() : "";
         try {
-            if (promptText != null && !promptText.trim().isEmpty()) {
+            if (!clean.isEmpty()) {
                 ClipboardManager cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
                 if (cm != null) {
-                    cm.setPrimaryClip(ClipData.newPlainText("Gemini Prompt", promptText.trim()));
+                    cm.setPrimaryClip(ClipData.newPlainText("Gemini Prompt", clean));
                 }
             }
         } catch (Throwable ignored) {
         }
         performHaptic(context);
+        if (directChat && !clean.isEmpty()) {
+            try {
+                Intent send = new Intent(Intent.ACTION_SEND);
+                send.setType("text/plain");
+                send.putExtra(Intent.EXTRA_TEXT, clean);
+                send.setComponent(new ComponentName(
+                        "com.google.android.apps.bard",
+                        "com.google.android.apps.bard.shellapp.BardEntryPointActivity"
+                ));
+                send.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                context.startActivity(send);
+                return;
+            } catch (Throwable ignored) {
+            }
+        }
         TriggerActivity.launchGeminiOverlay(context.getApplicationContext());
     }
 
@@ -1536,15 +1684,29 @@ public class GeminiPowerService extends AccessibilityService {
             }
         }
 
-        // Intercept Vivo / OPPO Wallet / QuickPay (Double Click Power Button) -> Global Circle to Search
+        // Intercept Vivo / OPPO Wallet / QuickPay (Double Click Power Button) -> Configurable Action / Circle to Search
         if (isPrefEnabled(this, PREF_WALLET_CTS, true)) {
+            if (isWalletSettingsOrMainActivity(pkg, cls)) {
+                walletSettingsIgnoreUntilMs = SystemClock.elapsedRealtime() + 5000L;
+                if (pendingCtsMatcher != null && RomProfile.isNativeWalletPackage(pendingCtsMatcher)) {
+                    pendingCtsMatcher = null;
+                    handler.removeCallbacks(ctsDismissWatcherRunnable);
+                }
+                return;
+            }
             if (isVivoWalletOverlay(pkg, cls)) {
-                String matcher = pkg.startsWith("com.vivo.wallet.") ? "com.vivo.wallet" : pkg;
+                if (SystemClock.elapsedRealtime() < walletSettingsIgnoreUntilMs) {
+                    return;
+                }
+                String matcher = normalizeWalletMatcher(pkg);
                 handleOverlayForCircleToSearch(matcher, pkg, cls);
                 return;
             }
             if (pkg.isEmpty() && (evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                     || evType == AccessibilityEvent.TYPE_WINDOWS_CHANGED)) {
+                if (SystemClock.elapsedRealtime() < walletSettingsIgnoreUntilMs) {
+                    return;
+                }
                 String visibleWallet = findVisibleWalletMatcher();
                 if (visibleWallet != null) {
                     handleOverlayForCircleToSearch(visibleWallet, visibleWallet, cls);
@@ -1636,44 +1798,79 @@ public class GeminiPowerService extends AccessibilityService {
             }
             long now = SystemClock.elapsedRealtime();
             long totalElapsed = now - pendingCtsStartTime;
+            boolean isWallet = RomProfile.isNativeWalletPackage(matcher);
             boolean visible = isMatchingOverlayVisible(matcher);
 
             if (visible) {
-                pendingCtsSawOverlay = true;
+                if (!pendingCtsSawOverlay) {
+                    pendingCtsSawOverlay = true;
+                    pendingCtsFirstSeenTime = now;
+                }
                 pendingCtsGoneTime = 0L;
-                if (totalElapsed > 1600L) {
+                if (totalElapsed > 2400L) {
                     lastCtsDismissMs = totalElapsed;
                     lastCtsBackCount = pendingCtsBackCount;
                     lastCtsStatus = "dismiss_timeout_aborted";
                     pendingCtsMatcher = null;
+                    Runnable cb = statusListener;
+                    if (cb != null) handler.post(cb);
                     return;
                 }
-                if (pendingCtsBackCount == 0 || (now - lastCtsBackTime >= 160L && pendingCtsBackCount < 5)) {
+                long sinceFirstSeen = now - pendingCtsFirstSeenTime;
+                long firstBackDelayMs = isWallet ? 75L : 35L;
+                long backRetryGapMs = isWallet ? 240L : 200L;
+                int maxBacks = isWallet ? 4 : 3;
+
+                // Wait briefly after overlay first renders so OriginOS/ColorOS hands input focus to Wallet
+                // before sending BACK #1, preventing dropped BACK or backing out of the user's underlying app.
+                if (pendingCtsBackCount == 0 && sinceFirstSeen >= firstBackDelayMs) {
+                    performGlobalAction(GLOBAL_ACTION_BACK);
+                    pendingCtsBackCount = 1;
+                    lastCtsBackTime = now;
+                } else if (pendingCtsBackCount > 0 && pendingCtsBackCount < maxBacks
+                        && (now - lastCtsBackTime >= backRetryGapMs)) {
                     performGlobalAction(GLOBAL_ACTION_BACK);
                     pendingCtsBackCount++;
                     lastCtsBackTime = now;
                 }
-                handler.postDelayed(this, 40L);
+                handler.postDelayed(this, 35L);
                 return;
             }
 
-            // If event fired slightly before the window appeared in getWindows(), wait briefly
-            // so we never send BACK to the user's underlying app prematurely.
-            if (!pendingCtsSawOverlay && totalElapsed < 220L) {
+            // Cold-start patience: Vivo/OPPO Wallet can take 250-550ms to create its window when cold-started.
+            // Never launch Circle to Search prematurely before dismissing it, or Wallet will pop up on top of CTS.
+            long coldStartWaitMs = isWallet ? 650L : 220L;
+            if (!pendingCtsSawOverlay && totalElapsed < coldStartWaitMs) {
                 handler.postDelayed(this, 35L);
                 return;
             }
 
             if (pendingCtsGoneTime == 0L) {
                 pendingCtsGoneTime = now;
-                handler.postDelayed(this, 40L);
+                handler.postDelayed(this, 35L);
                 return;
             }
 
-            // Allow OriginOS / ColorOS exit transition animation to finish before Circle to Search captures the screen.
-            long settleDelayMs = RomProfile.isNativeWalletPackage(matcher) ? 280L : 220L;
+            // Allow FLAG_SECURE payment Wallet exit animation to fully leave SurfaceFlinger before CTS screenshot!
+            long settleDelayMs;
+            if (isWallet) {
+                int speed = getPrefInt(GeminiPowerService.this, PREF_WALLET_CTS_SPEED, WALLET_SPEED_RELIABLE);
+                if (speed == WALLET_SPEED_FAST) {
+                    settleDelayMs = 240L;
+                } else if (speed == WALLET_SPEED_MAX) {
+                    settleDelayMs = 500L;
+                } else {
+                    settleDelayMs = 360L;
+                }
+                if (pendingCtsBackCount >= 2) {
+                    settleDelayMs += 60L;
+                }
+            } else {
+                settleDelayMs = 220L;
+            }
+
             if (now - pendingCtsGoneTime < settleDelayMs) {
-                handler.postDelayed(this, 40L);
+                handler.postDelayed(this, 35L);
                 return;
             }
 
@@ -1683,23 +1880,59 @@ public class GeminiPowerService extends AccessibilityService {
             lastCtsStatus = pendingCtsSawOverlay ? "cts_launched_after_dismiss" : "cts_launched_direct";
             String srcTag = RomProfile.isScreenTouchPackage(matcher) ? "vtouch" : "power_wallet";
             pendingCtsMatcher = null;
-            triggerCircleToSearchUnified(GeminiPowerService.this, srcTag);
+
+            if ("power_wallet".equals(srcTag)) {
+                int configuredAct = getPrefInt(GeminiPowerService.this, PREF_WALLET_ACTION, ACTION_CTS);
+                if (configuredAct == ACTION_CTS) {
+                    triggerCircleToSearchUnified(GeminiPowerService.this, srcTag);
+                } else {
+                    lastCtsStatus = "action_" + configuredAct + "_ok";
+                    executeConfiguredTriggerAction(GeminiPowerService.this, configuredAct, srcTag);
+                }
+            } else {
+                triggerCircleToSearchUnified(GeminiPowerService.this, srcTag);
+            }
+            Runnable cb = statusListener;
+            if (cb != null) handler.post(cb);
         }
     };
+
+    private static String normalizeWalletMatcher(String pkg) {
+        if (pkg == null) return "";
+        if (pkg.startsWith("com.vivo.wallet.")) return "com.vivo.wallet";
+        if (pkg.startsWith("com.vivo.pay.")) return "com.vivo.pay";
+        return pkg;
+    }
+
+    private static boolean isWalletSettingsOrMainActivity(String pkg, String cls) {
+        if (!RomProfile.isNativeWalletPackage(pkg) || cls == null || cls.isEmpty()) {
+            return false;
+        }
+        String c = cls.toLowerCase(Locale.ROOT);
+        return c.contains("setting")
+                || c.contains("preference")
+                || c.contains("cardbagsetting")
+                || c.contains("shortcutsetting")
+                || c.contains("mainactivity")
+                || c.contains("homeactivity")
+                || c.contains("payhome")
+                || c.contains("bill")
+                || c.contains("about")
+                || c.contains("login");
+    }
 
     private static boolean isVivoWalletOverlay(String pkg, String cls) {
         if (!RomProfile.isNativeWalletPackage(pkg)) {
             return false;
         }
-        return !cls.contains("Setting")
-                && !cls.contains("CardBagSetting")
-                && !cls.contains("Preference");
+        return !isWalletSettingsOrMainActivity(pkg, cls);
     }
 
     private String findVisibleWalletMatcher() {
         String[] wallets = new String[]{
-                "com.vivo.wallet", "com.vivo.quickpay",
-                "com.finshell.wallet", "com.coloros.wallet", "com.oplus.wallet", "com.heytap.wallet"
+                "com.vivo.wallet", "com.vivo.quickpay", "com.vivo.pay",
+                "com.finshell.wallet", "com.coloros.wallet", "com.oplus.wallet",
+                "com.heytap.wallet", "com.oppo.wallet"
         };
         for (int i = 0; i < wallets.length; i++) {
             if (isMatchingOverlayVisible(wallets[i])) {
@@ -1712,24 +1945,24 @@ public class GeminiPowerService extends AccessibilityService {
     private void handleOverlayForCircleToSearch(String matcher, String pkg, String cls) {
         long now = SystemClock.elapsedRealtime();
         if (matcher.equals(pendingCtsMatcher)) {
-            // Overlay emitted another event while we are waiting for it to close -> reset settle timer
-            pendingCtsGoneTime = 0L;
+            // Only reset settle timer if the overlay window is STILL genuinely visible on screen.
+            // Never fire unthrottled BACK here — ctsDismissWatcherRunnable owns exact focus-safe timing!
             if (isMatchingOverlayVisible(matcher)) {
-                pendingCtsSawOverlay = true;
-                if (pendingCtsBackCount == 0 || (now - lastCtsBackTime >= 160L && pendingCtsBackCount < 5)) {
-                    performGlobalAction(GLOBAL_ACTION_BACK);
-                    pendingCtsBackCount++;
-                    lastCtsBackTime = now;
+                if (!pendingCtsSawOverlay) {
+                    pendingCtsSawOverlay = true;
+                    pendingCtsFirstSeenTime = now;
                 }
+                pendingCtsGoneTime = 0L;
             }
             return;
         }
-        if (now - lastCtsTriggerTime < 1400L) {
+        if (now - lastCtsTriggerTime < 900L) {
             return;
         }
         lastCtsEvent = pkg + "/" + cls;
         pendingCtsMatcher = matcher;
         pendingCtsStartTime = now;
+        pendingCtsFirstSeenTime = 0L;
         pendingCtsGoneTime = 0L;
         lastCtsBackTime = 0L;
         pendingCtsBackCount = 0;
@@ -1738,12 +1971,11 @@ public class GeminiPowerService extends AccessibilityService {
 
         if (isMatchingOverlayVisible(matcher)) {
             pendingCtsSawOverlay = true;
-            performGlobalAction(GLOBAL_ACTION_BACK);
-            pendingCtsBackCount = 1;
-            lastCtsBackTime = now;
+            pendingCtsFirstSeenTime = now;
         }
+        handler.removeCallbacks(ctsVerifyRetryRunnable);
         handler.removeCallbacks(ctsDismissWatcherRunnable);
-        handler.postDelayed(ctsDismissWatcherRunnable, 40L);
+        handler.postDelayed(ctsDismissWatcherRunnable, 35L);
     }
 
     private boolean isMatchingOverlayVisible(String pkgPrefix) {
@@ -1771,7 +2003,7 @@ public class GeminiPowerService extends AccessibilityService {
                     }
                     Rect b = new Rect();
                     w.getBoundsInScreen(b);
-                    if (b.width() < 120 || b.height() < 120) {
+                    if (b.width() < 24 || b.height() < 24) {
                         continue;
                     }
                     AccessibilityNodeInfo root = w.getRoot();
@@ -1796,7 +2028,7 @@ public class GeminiPowerService extends AccessibilityService {
 
     @Override
     protected void dump(FileDescriptor fd, PrintWriter writer, String[] args) {
-        writer.println("Gemini by kaiser v3.8.0 Official");
+        writer.println("Gemini by kaiser " + AppUpdateManager.getCurrentVersionName(this));
         writer.println("masterEnabled=" + masterEnabledCache);
         writer.println("voiceContentEventsEnabled=" + voiceContentEventsEnabled);
         writer.println("lastForegroundAppPkg=" + lastForegroundAppPkg);

@@ -77,6 +77,14 @@ public final class OriginOsTweaksEngine {
     // Optimization Modes
     public static final int OPT_TRIM_CACHE = 0;
     public static final int OPT_DEXOPT = 1;
+    public static final int OPT_RESTART_GOOGLE_CTS = 2;
+
+    // Caffeine & Smart DNS Prefs
+    private static final String PREF_CAFFEINE_SAVED_TIMEOUT = "pref_caffeine_saved_timeout_ms";
+    private static final String PREF_CAFFEINE_ACTIVE = "pref_caffeine_active";
+    private static final String PREF_LAST_DNS_PRESET = "pref_last_non_auto_dns_preset";
+    private static final String PREF_LAST_DNS_HOST = "pref_last_non_auto_dns_host";
+    public static final int CAFFEINE_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
 
     // Haptics Studio Patterns
     public static final int HAPTIC_TICK = 0;
@@ -344,6 +352,21 @@ public final class OriginOsTweaksEngine {
     }
 
     private static boolean writePrivateDnsSettings(final Context context, final String mode, final String host) {
+        if ("hostname".equals(mode) && host != null && !host.trim().isEmpty()) {
+            try {
+                int p = DNS_CUSTOM;
+                String h = host.trim().toLowerCase(Locale.US);
+                if (h.contains("adguard")) p = DNS_ADGUARD;
+                else if (h.contains("comss")) p = DNS_COMSS;
+                else if (h.contains("one.one.one.one") || h.contains("cloudflare")) p = DNS_CLOUDFLARE;
+                else if (h.contains("magicdns")) p = DNS_MAGICDNS;
+                GeminiPowerService.getPrefs(context).edit()
+                        .putInt(PREF_LAST_DNS_PRESET, p)
+                        .putString(PREF_LAST_DNS_HOST, host.trim())
+                        .apply();
+            } catch (Throwable ignored) {
+            }
+        }
         try {
             if (context.checkCallingOrSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
                     == PackageManager.PERMISSION_GRANTED) {
@@ -374,6 +397,127 @@ public final class OriginOsTweaksEngine {
             return true;
         }
         return false;
+    }
+
+    /** Toggles Private DNS between Auto and the user's last active DoT server (defaults to MagicDNS). */
+    public static int toggleSmartPrivateDns(Context context) {
+        int cur = getCurrentPrivateDnsPreset(context);
+        if (cur != DNS_AUTO) {
+            if (applyPrivateDnsPreset(context, DNS_AUTO)) {
+                return DNS_AUTO;
+            }
+            return -1;
+        }
+        int savedPreset = DNS_MAGICDNS;
+        String savedHost = "";
+        try {
+            savedPreset = GeminiPowerService.getPrefs(context).getInt(PREF_LAST_DNS_PRESET, DNS_MAGICDNS);
+            savedHost = GeminiPowerService.getPrefs(context).getString(PREF_LAST_DNS_HOST, "");
+        } catch (Throwable ignored) {
+        }
+        if (savedPreset == DNS_CUSTOM && savedHost != null && !savedHost.trim().isEmpty()) {
+            return applyCustomPrivateDns(context, savedHost) ? DNS_CUSTOM : -1;
+        }
+        if (savedPreset <= DNS_AUTO || savedPreset > DNS_MAGICDNS) {
+            savedPreset = DNS_MAGICDNS;
+        }
+        return applyPrivateDnsPreset(context, savedPreset) ? savedPreset : -1;
+    }
+
+    public static boolean isCaffeineActive(Context context) {
+        try {
+            boolean flag = GeminiPowerService.getPrefs(context).getBoolean(PREF_CAFFEINE_ACTIVE, false);
+            int curTimeout = getScreenTimeoutMs(context);
+            if (flag && curTimeout >= CAFFEINE_TIMEOUT_MS - 1000) {
+                return true;
+            }
+            if (flag && curTimeout < CAFFEINE_TIMEOUT_MS - 1000) {
+                GeminiPowerService.getPrefs(context).edit().putBoolean(PREF_CAFFEINE_ACTIVE, false).apply();
+            }
+            return false;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /** Toggles 30-minute Caffeine screen timeout and cleanly restores the user's original timeout. */
+    public static boolean toggleCaffeineMode(Context context) {
+        boolean active = isCaffeineActive(context);
+        if (!active) {
+            int prev = getScreenTimeoutMs(context);
+            if (prev < 15000 || prev >= CAFFEINE_TIMEOUT_MS) {
+                prev = 60000;
+            }
+            if (!setScreenTimeoutMs(context, CAFFEINE_TIMEOUT_MS)) {
+                return false;
+            }
+            try {
+                GeminiPowerService.getPrefs(context).edit()
+                        .putInt(PREF_CAFFEINE_SAVED_TIMEOUT, prev)
+                        .putBoolean(PREF_CAFFEINE_ACTIVE, true)
+                        .apply();
+            } catch (Throwable ignored) {
+            }
+            CaffeineTileService.requestSync(context);
+            return true;
+        } else {
+            int restore = 60000;
+            try {
+                restore = GeminiPowerService.getPrefs(context).getInt(PREF_CAFFEINE_SAVED_TIMEOUT, 60000);
+            } catch (Throwable ignored) {
+            }
+            if (restore < 15000 || restore >= CAFFEINE_TIMEOUT_MS) {
+                restore = 60000;
+            }
+            if (!setScreenTimeoutMs(context, restore)) {
+                return false;
+            }
+            try {
+                GeminiPowerService.getPrefs(context).edit()
+                        .putBoolean(PREF_CAFFEINE_ACTIVE, false)
+                        .apply();
+            } catch (Throwable ignored) {
+            }
+            CaffeineTileService.requestSync(context);
+            return true;
+        }
+    }
+
+    public static boolean isAnyPowerWalletPackageDisabled(Context context) {
+        String[] pkgs = RomProfile.isColorOs(context)
+                ? new String[]{"com.finshell.wallet", "com.coloros.wallet", "com.oplus.wallet", "com.heytap.wallet"}
+                : new String[]{"com.vivo.wallet", "com.vivo.quickpay", "com.vivo.pay"};
+        PackageManager pm = context.getPackageManager();
+        for (int i = 0; i < pkgs.length; i++) {
+            try {
+                ApplicationInfo ai = pm.getApplicationInfo(pkgs[i], 0);
+                if (ai != null && !ai.enabled) {
+                    return true;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return false;
+    }
+
+    public static void repairPowerWalletPackages(final Context context, final OpCallback cb) {
+        final Context appCtx = context.getApplicationContext();
+        EXECUTOR.execute(new Runnable() {
+            @Override
+            public void run() {
+                if (!ShizukuHelper.isBinderAlive() || !ShizukuHelper.hasPermission()) {
+                    postOpComplete(cb, false, "Для восстановления пакетов Wallet/QuickPay нужен активный Shizuku.");
+                    return;
+                }
+                postOpProgress(cb, "Восстановление системных пакетов двойного клика питания...");
+                String cmd = RomProfile.isColorOs(appCtx)
+                        ? "pm enable com.finshell.wallet 2>/dev/null; pm enable com.coloros.wallet 2>/dev/null; pm enable com.oplus.wallet 2>/dev/null; pm enable com.heytap.wallet 2>/dev/null; true"
+                        : "pm enable com.vivo.wallet 2>/dev/null; pm enable com.vivo.quickpay 2>/dev/null; pm enable com.vivo.pay 2>/dev/null; true";
+                ShizukuHelper.exec(appCtx, cmd);
+                TriggerActivity.ensureSystemSettingsIfPermitted(appCtx);
+                postOpComplete(cb, true, "Пакеты Wallet / QuickPay включены и привязка Google/CTS обновлена!");
+            }
+        });
     }
 
     // ==================== 3. ANIMATIONS, 120HZ, DPI & SCREEN TIMEOUT ====================
@@ -830,11 +974,29 @@ public final class OriginOsTweaksEngine {
                     } else {
                         postOpComplete(cb, false, "Не удалось очистить кэш: " + (r.stderr != null ? r.stderr : "ошибка"));
                     }
+                } else if (mode == OPT_RESTART_GOOGLE_CTS) {
+                    postOpProgress(cb, "Мягкий перезапуск Google App, VoiceInteraction и Circle to Search...");
+                    String gsaVis = "com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService";
+                    String gsaRec = "com.google.android.googlequicksearchbox/com.google.android.voicesearch.serviceapi.GoogleRecognitionService";
+                    ShizukuHelper.ExecResult r = ShizukuHelper.exec(
+                            "am force-stop com.google.android.googlequicksearchbox"
+                                    + " && settings put secure assistant " + gsaVis
+                                    + " && settings put secure voice_interaction_service " + gsaVis
+                                    + " && settings put secure voice_recognition_service " + gsaRec
+                                    + " && settings put secure assist_structure_enabled 1"
+                                    + " && settings put secure assist_screenshot_enabled 1"
+                    );
+                    VoiceAssistInvoker.warmUp();
+                    if (r.exitCode == 0) {
+                        postOpComplete(cb, true, "Google App и движок Circle to Search перезапущены. Скриншот и микрофон обновлены!");
+                    } else {
+                        postOpComplete(cb, false, "Не удалось перезапустить Google App: " + (r.stderr != null ? r.stderr : "ошибка"));
+                    }
                 } else {
                     postOpProgress(cb, "Запуск фоновой ART-оптимизации (bg-dexopt-job) — может занять 20–60 сек...");
                     ShizukuHelper.ExecResult r = ShizukuHelper.exec("cmd package bg-dexopt-job");
                     if (r.exitCode == 0) {
-                        postOpComplete(cb, true, "ART-оптимизация завершена — запуск приложений и плавность OriginOS ускорены.");
+                        postOpComplete(cb, true, "ART-оптимизация завершена — запуск приложений и плавность системы ускорены.");
                     } else {
                         postOpComplete(cb, false, "Статус bg-dexopt-job: " + (r.stdout != null && !r.stdout.isEmpty() ? r.stdout.trim() : "требует зарядки/ожидания"));
                     }
