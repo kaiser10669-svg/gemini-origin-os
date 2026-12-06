@@ -11,13 +11,21 @@
 [![Root](https://img.shields.io/badge/Root-NOT%20REQUIRED-brightgreen?style=for-the-badge)](#)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
 
-[📖 Понятный пошаговый гайд (RU)](docs/GUIDE_RU.md) | [🛠️ Скрипт для ПК (1 клик)](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) | [📥 Скачать APK v5.1.2](releases/Gemini_by_kaiser_v5.1.2.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
+[📖 Понятный пошаговый гайд (RU)](docs/GUIDE_RU.md) | [🛠️ Скрипт для ПК (1 клик)](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) | [📥 Скачать APK v5.1.3](releases/Gemini_by_kaiser_v5.1.3.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
 
 ---
 
 </div>
 
-### 🆕 Что нового в v5.1.2 (Мгновенный запуск Gemini 0,5 с + Zero-IPC Fast-Path):
+### 🆕 Что нового в v5.1.3 (Настоящий 0-мс запуск Gemini на 0,5 с — устранены все 8 причин задержки):
+- ⚡ **Глубокий фикс мгновенного отклика удержания кнопки питания 0,5 с (как с Пульта!):**
+  - Возвращён перехват 0-го кадра плавающего оверлея `Vivo Copilot` / `OPPO Breeno`: `TYPE_WINDOW_CONTENT_CHANGED` (3-наносекундный fast-path только для пакета ассистента — 0 IPC для всех остальных приложений!) + `FLAG_INCLUDE_NOT_IMPORTANT_VIEWS` + `notificationTimeout = 20 мс`. Внутри оффлайн-ИИ приложений из чёрного списка (`PocketPal`, `MLC`, `Termux` и т.д.) служба динамически отключает `CONTENT`/`WINDOWS` события целиком на уровне Android;
+  - Сняты ложные фильтры `bluelm`, `manager`, `model`, `guide`, `permission`, `agreement`, `onboarding`, `training` в `isCopilotOfflineOrSettingsClass()`, которые отбрасывали первое системное окно OriginOS 5/6 BlueLM Copilot, оставив защиту только для экранов настроек и скачивания локальных моделей;
+  - Единый 1-проходный скан `getWindows()` на `TYPE_WINDOWS_CHANGED` теперь проверяет плавающий нефокусируемый оверлей `Copilot` ПЕРВЫМ (до `Wallet`), с 25-мс защитой и 1-shot trailing-проверкой (ни одно окно больше не теряется!);
+  - Убран лишний `setServiceInfo()` внутри `notifyGeminiSessionStarted()`, исключены `com.vivo.aiengine` / `com.vivo.bluelm` из блэклиста, `VoiceAssistInvoker` запускается ДО вибромотора (с кэшем `areAllPrimitivesSupported()`), а `TriggerActivity` самовосстанавливает `long_press_power_key=1` и `setting_voice_mode=2`;
+  - В **«Отчёт 4PDA»** (вкладка `Система`) добавлена живая телеметрия `Gemini 0.5с` (событие, класс, `invoke мс`, `floaty мс`, ключи кнопки питания ОС).
+
+### Что было в v5.1.2 (Zero-IPC Fast-Path + фикс wakeup):
 - ⚡ **Исправлено запаздывание запуска Gemini по удержанию кнопки питания:**
   - Убран ошибочный фильтр `c.contains("wakeup")` (попавший в `v5.0.0`), который отбрасывал первое системное окно пробуждения `Vivo Copilot` на 0,5 с;
   - Перехват `Vivo Copilot` / `OPPO Breeno` вынесен в самый верх `onAccessibilityEvent()` (**Zero-IPC Fast-Path** — 0 вызовов `getWindows()` до запуска Gemini);

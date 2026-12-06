@@ -14,7 +14,30 @@ import android.view.View;
  */
 public final class HapticEngine {
 
+    private static volatile int cachedTickSupport = -1;
+    private static volatile int cachedClickSupport = -1;
+
     private HapticEngine() {
+    }
+
+    private static boolean supportsTick(Vibrator v) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false;
+        int c = cachedTickSupport;
+        if (c < 0) {
+            c = v.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_TICK) ? 1 : 0;
+            cachedTickSupport = c;
+        }
+        return c == 1;
+    }
+
+    private static boolean supportsClick(Vibrator v) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false;
+        int c = cachedClickSupport;
+        if (c < 0) {
+            c = v.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_CLICK) ? 1 : 0;
+            cachedClickSupport = c;
+        }
+        return c == 1;
     }
 
     public static void playDockTick(Context context) {
@@ -31,8 +54,7 @@ public final class HapticEngine {
                 fallbackViewHaptic(view, false);
                 return;
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
-                    && v.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_TICK)) {
+            if (supportsTick(v)) {
                 VibrationEffect effect = VibrationEffect.startComposition()
                         .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.52f)
                         .compose();
@@ -63,8 +85,7 @@ public final class HapticEngine {
                 fallbackViewHaptic(view, true);
                 return;
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
-                    && v.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_CLICK)) {
+            if (supportsClick(v)) {
                 VibrationEffect effect = VibrationEffect.startComposition()
                         .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.78f)
                         .compose();

@@ -64,10 +64,38 @@ public final class SettingsBackupHelper {
                 .append(", BottomPill=").append(GeminiPowerService.isPrefEnabled(context, GeminiPowerService.PREF_BOTTOM_PILL_CTS, false))
                 .append(", AutoTTS=").append(GeminiPowerService.isPrefEnabled(context, GeminiPowerService.PREF_AUTO_TTS, true))
                 .append("\n");
+        sb.append("Gemini 0.5с диагностика: ").append(GeminiPowerService.getLastAssistantDiagnosticSummary()).append("\n");
+        sb.append("VoiceInteraction: ").append(TriggerActivity.getLastLaunchState())
+                .append(" (vis=").append(VoiceAssistInvoker.getLastError()).append(")\n");
+        sb.append("Кнопка питания (OS): ").append(readPowerButtonSettingsSummary(context)).append("\n");
         sb.append("CTS диагностика: ").append(GeminiPowerService.getLastCtsDiagnosticSummary()).append("\n");
         sb.append("Исключения ИИ: ").append(GeminiPowerService.getExcludedPackages(context).size()).append(" пакетов\n");
         sb.append("Вызовов за сессию: ").append(GeminiPowerService.getTriggerCount()).append("\n");
         return sb.toString();
+    }
+
+    private static String readPowerButtonSettingsSummary(Context context) {
+        try {
+            android.content.ContentResolver cr = context.getContentResolver();
+            String pblp = Settings.Global.getString(cr, "power_button_long_press");
+            String dur = Settings.Global.getString(cr, "power_button_long_press_duration_ms");
+            String lppk = Settings.Secure.getString(cr, "long_press_power_key");
+            String vis = Settings.Secure.getString(cr, "voice_interaction_service");
+            String visShort = (vis != null && vis.contains("GsaVoiceInteractionService")) ? "GoogleVIS" : String.valueOf(vis);
+            if (RomProfile.isColorOs(context)) {
+                String kSec = Settings.Secure.getString(cr, "key_long_press_power_enable");
+                String op = Settings.Secure.getString(cr, "oplus_customize_power_key_long_press");
+                return "pblp=" + pblp + ", dur=" + dur + ", lppk=" + lppk
+                        + ", colorKey=" + kSec + ", oplus=" + op + ", vis=" + visShort;
+            } else {
+                String jovi = Settings.Secure.getString(cr, "vivo_jovi_power_wakeup_switch");
+                String vmode = Settings.Secure.getString(cr, "setting_voice_mode");
+                return "pblp=" + pblp + ", dur=" + dur + ", lppk=" + lppk
+                        + ", jovi=" + jovi + ", vmode=" + vmode + ", vis=" + visShort;
+            }
+        } catch (Throwable ignored) {
+            return "unavailable";
+        }
     }
 
     public static boolean copyToClipboard(Context context, String label, String text) {

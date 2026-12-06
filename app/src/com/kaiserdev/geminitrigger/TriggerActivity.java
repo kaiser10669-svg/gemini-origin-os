@@ -101,12 +101,15 @@ public class TriggerActivity extends Activity {
             putSecureIntIfChanged(cr, "assist_screenshot_enabled", 1);
             putGlobalIntIfChanged(cr, "power_button_long_press", 5);
             if (isColorOs) {
+                putSecureIntIfChanged(cr, "long_press_power_key", 1);
                 putSecureIntIfChanged(cr, "key_long_press_power_enable", 1);
                 putSecureIntIfChanged(cr, "oplus_customize_power_key_long_press", 1);
             } else {
+                putSecureIntIfChanged(cr, "long_press_power_key", 1);
                 putSecureIntIfChanged(cr, "vivo.assistant.jovi.switch", 1);
                 putSecureIntIfChanged(cr, "vivo_jovi_power_wakeup_switch", 1);
                 putSecureIntIfChanged(cr, "copilot_voicewakeup_feedback", 0);
+                putSecureIntIfChanged(cr, "setting_voice_mode", 2);
                 putGlobalIntIfChanged(cr, "system_navigation_wake_up_switch", 1);
             }
 
@@ -190,13 +193,13 @@ public class TriggerActivity extends Activity {
     }
 
     public static void launchGeminiOverlay(Context context, int invocationType, int flags) {
-        GeminiPowerService.performHaptic(context);
         KeyguardManager km = (KeyguardManager) context.getSystemService(Context.KEYGUARD_SERVICE);
         boolean isLocked = km != null && km.isKeyguardLocked();
         lastLaunchLocked = isLocked;
 
         // When screen is locked and called from background service, use TriggerActivity to wake & occlude keyguard
         if (isLocked && !(context instanceof Activity)) {
+            GeminiPowerService.performHaptic(context);
             try {
                 Intent bridge = new Intent(context, TriggerActivity.class);
                 bridge.putExtra("inv_type", invocationType);
@@ -210,8 +213,10 @@ public class TriggerActivity extends Activity {
             }
         }
 
-        GeminiPowerService.notifyGeminiSessionStarted();
+        // Dispatch VoiceInteraction Binder IPC FIRST before Vibrator IPC for zero-millisecond launch latency!
         launchGeminiIntentOnly(context, isLocked, invocationType, flags);
+        GeminiPowerService.notifyGeminiSessionStarted();
+        GeminiPowerService.performHaptic(context);
     }
 
     public static void launchGeminiIntentOnly(Context context, boolean isLocked) {
@@ -271,6 +276,10 @@ public class TriggerActivity extends Activity {
         } catch (Throwable ignored) {
             lastLaunchState = "all_failed";
         }
+    }
+
+    public static String getLastLaunchState() {
+        return lastLaunchState;
     }
 
     public static void dumpState(PrintWriter writer) {

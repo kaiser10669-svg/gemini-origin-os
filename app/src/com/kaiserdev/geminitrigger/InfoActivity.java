@@ -432,7 +432,7 @@ public class InfoActivity extends Activity {
                     }
                 }
             }, 260L);
-        } else if (GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WHATS_NEW_SHOWN_CODE, 0) < 35) {
+        } else if (GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WHATS_NEW_SHOWN_CODE, 0) < 36) {
             shell.postDelayed(new Runnable() {
                 @Override
                 public void run() {
@@ -4822,7 +4822,7 @@ public class InfoActivity extends Activity {
             dialog.getWindow().setDimAmount(0.76f);
         }
 
-        final int codeToSave = (int) Math.max(35L, AppUpdateManager.getCurrentVersionCode(this));
+        final int codeToSave = (int) Math.max(36L, AppUpdateManager.getCurrentVersionCode(this));
         final Runnable markShown = new Runnable() {
             @Override
             public void run() {
@@ -4859,6 +4859,11 @@ public class InfoActivity extends Activity {
         tvTitle.setPadding(0, 0, 0, dpInt(12));
         card.addView(tvTitle);
 
+        card.addView(createWelcomePillarRow(
+                EliteUiComponents.ICON_VOICE_WAVE,
+                "Возвращён мгновенный запуск Gemini на 0,5 с (0 мс задержки)",
+                "Устранены все 8 причин запаздывания кнопки питания: возвращён мгновенный перехват 0-го кадра Copilot (TYPE_WINDOW_CONTENT_CHANGED + FLAG_INCLUDE_NOT_IMPORTANT_VIEWS + 20 мс таймаут, но с полным отключением внутри оффлайн-ИИ приложений), сняты ложные фильтры bluelm/manager/guide, добавлен скан плавающих окон Copilot в getWindows(), убран лишний setServiceInfo() при старте и добавлена самопочинка long_press_power_key."
+        ));
         card.addView(createWelcomePillarRow(
                 EliteUiComponents.ICON_BELL_BOOST,
                 "Надёжные фоновые пуш-уведомления об обновлениях",

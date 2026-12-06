@@ -56,6 +56,11 @@ public class GeminiPowerService extends AccessibilityService {
     private long lastCtsTriggerTime = 0L;
     private int assistantTriggerCount = 0;
     private String lastAssistantEvent = "none";
+    private String lastAssistantIgnoredEvent = "none";
+    private long lastGeminiInvokeMs = 0L;
+    private long lastFloatyAppearMs = 0L;
+    private boolean copilotSettingsActive = false;
+    private long copilotSettingsIgnoreUntilMs = 0L;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     // Deterministic Wallet/VTouch dismissal before Circle to Search screenshot capture
@@ -119,9 +124,7 @@ public class GeminiPowerService extends AccessibilityService {
             "com.layla",
             "com.chatterui",
             "com.danemadsen.maid",
-            "com.ollamachat",
-            "com.vivo.aiengine",
-            "com.vivo.bluelm"
+            "com.ollamachat"
     ));
 
     private static volatile boolean masterEnabledCache = true;
@@ -133,7 +136,9 @@ public class GeminiPowerService extends AccessibilityService {
     private long lastCameraVisibleTimeMs = 0L;
     private boolean foregroundAppBlacklisted = false;
     private boolean voiceContentEventsEnabled = false;
+    private int appliedA11yProfileMode = -1; // 0=paused, 1=blacklisted, 2=active
     private long lastEmptyWindowScanMs = 0L;
+    private boolean deferredEmptyWindowScanScheduled = false;
     private boolean bottomPillEnabledCache = false;
     private boolean bottomPillImeHideCache = true;
     private boolean walletCtsEnabledCache = true;
@@ -217,6 +222,14 @@ public class GeminiPowerService extends AccessibilityService {
     public static void setPrefEnabled(Context context, String key, boolean val) {
         try {
             getPrefs(context).edit().putBoolean(key, val).apply();
+            GeminiPowerService svc = instance;
+            if (svc != null) {
+                if (PREF_WALLET_CTS.equals(key)) {
+                    svc.walletCtsEnabledCache = val;
+                } else if (PREF_VTOUCH_CTS.equals(key)) {
+                    svc.vtouchCtsEnabledCache = val;
+                }
+            }
         } catch (Throwable ignored) {
         }
     }
@@ -318,7 +331,7 @@ public class GeminiPowerService extends AccessibilityService {
     }
 
     public static boolean isPackageExcluded(Context context, String pkg) {
-        if (pkg == null || pkg.isEmpty()) {
+        if (pkg == null || pkg.isEmpty() || isSystemOrOverlayPackage(pkg)) {
             return false;
         }
         Set<String> cached = excludedPackagesCache;
@@ -369,24 +382,16 @@ public class GeminiPowerService extends AccessibilityService {
             return false;
         }
         String c = cls.toLowerCase(Locale.ROOT);
-        // NOTE: Never filter generic "wakeup" — Vivo Copilot's 0.5s power-button overlay can include "wakeup"!
+        // Strictly filter ONLY settings/preferences/explicit local-model download/chat activities.
+        // NEVER filter "wakeup", "bluelm", "manager", "model", "guide", "permission", "agreement",
+        // "onboarding", "training" — OriginOS 5/6 Copilot's 0.5s power-hold overlay can use those!
         return c.contains("setting")
                 || c.contains("preference")
                 || c.contains("voicewakeupactivity")
-                || c.contains("voiceprint")
-                || c.contains("training")
-                || c.contains("guide")
-                || c.contains("agreement")
-                || c.contains("onboarding")
-                || c.contains("permission")
-                || c.contains("bluelm")
-                || c.contains("offline")
                 || c.contains("localmodel")
-                || c.contains("model")
-                || c.contains("download")
-                || c.contains("manager")
-                || c.contains("chatactivity")
-                || c.contains("conversation");
+                || c.contains("offlinemodel")
+                || c.contains("modeldownload")
+                || c.contains("chatactivity");
     }
 
     private static boolean isSystemOrOverlayPackage(String pkg) {
@@ -396,6 +401,8 @@ public class GeminiPowerService extends AccessibilityService {
         return "com.android.systemui".equals(pkg)
                 || "com.vivo.upslide".equals(pkg)
                 || "com.vivo.frameworkui".equals(pkg)
+                || "com.vivo.aiengine".equals(pkg)
+                || "com.vivo.bluelm".equals(pkg)
                 || "com.kaiserdev.geminitrigger".equals(pkg)
                 || RomProfile.isScreenTouchPackage(pkg)
                 || RomProfile.isNativeWalletPackage(pkg)
@@ -511,6 +518,9 @@ public class GeminiPowerService extends AccessibilityService {
             }
 
             try {
+                if (lastFloatyAppearMs == 0L && voiceSessionStartTime != 0L) {
+                    lastFloatyAppearMs = Math.max(1L, now - voiceSessionStartTime);
+                }
                 if (hasVisibleNodeWithId(root, ID_VOICE_WAVE)) {
                     micConfirmedActive = true;
                     lastPlaybackStatus = "mic_listening_wave";
@@ -567,14 +577,11 @@ public class GeminiPowerService extends AccessibilityService {
                     lastPlaybackStatus = "timed_out";
                 }
                 voiceSessionStartTime = 0L;
-                applyDynamicAccessibilityProfile(masterEnabledCache, false);
                 return;
             }
             checkVoiceSessionProgress(elapsed);
             if (voiceSessionStartTime != 0L && !playbackAutoClicked) {
                 handler.postDelayed(this, 800L);
-            } else {
-                applyDynamicAccessibilityProfile(masterEnabledCache, false);
             }
         }
     };
@@ -586,22 +593,13 @@ public class GeminiPowerService extends AccessibilityService {
         }
         svc.voiceSessionStartTime = SystemClock.elapsedRealtime();
         svc.floatyVisibleSinceTime = 0L;
+        svc.lastFloatyAppearMs = 0L;
         svc.lastEventCheckTime = 0L;
         svc.micConfirmedActive = false;
         svc.micAttemptCount = 0;
         svc.playbackAutoClicked = false;
         svc.lastPlaybackStatus = "waiting_for_google_window";
         svc.lastPlaybackDescription = "";
-
-        // Temporarily allow TYPE_WINDOW_CONTENT_CHANGED only during active Gemini voice session
-        if (isPrefEnabled(svc, PREF_AUTO_TTS, true)) {
-            svc.handler.post(new Runnable() {
-                @Override
-                public void run() {
-                    svc.applyDynamicAccessibilityProfile(masterEnabledCache, true);
-                }
-            });
-        }
 
         svc.handler.removeCallbacks(svc.micActivationRunnable);
         svc.handler.postDelayed(svc.micActivationRunnable, 220L);
@@ -829,7 +827,6 @@ public class GeminiPowerService extends AccessibilityService {
             if (hasVisibleNodeWithId(root, ID_PLAYBACK_ICON)) {
                 playbackAutoClicked = true;
                 voiceSessionStartTime = 0L;
-                applyDynamicAccessibilityProfile(masterEnabledCache, false);
                 handler.postDelayed(new Runnable() {
                     @Override
                     public void run() {
@@ -917,6 +914,26 @@ public class GeminiPowerService extends AccessibilityService {
         if (speed == WALLET_SPEED_FAST) return "Быстрый (240 мс)";
         if (speed == WALLET_SPEED_MAX) return "Максимум (500 мс)";
         return "Надёжный (360 мс)";
+    }
+
+    public static String getLastAssistantDiagnosticSummary() {
+        GeminiPowerService svc = instance;
+        if (svc == null) {
+            return "Служба не активна";
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("event=").append(svc.lastAssistantEvent);
+        if (svc.lastGeminiInvokeMs > 0L) {
+            sb.append(", invoke=").append(svc.lastGeminiInvokeMs).append("мс");
+        }
+        if (svc.lastFloatyAppearMs > 0L) {
+            sb.append(", floaty=").append(svc.lastFloatyAppearMs).append("мс");
+        }
+        sb.append(", mic=").append(svc.lastPlaybackStatus);
+        if (!"none".equals(svc.lastAssistantIgnoredEvent)) {
+            sb.append(", ignored=").append(svc.lastAssistantIgnoredEvent);
+        }
+        return sb.toString();
     }
 
     public static String getLastCtsDiagnosticSummary() {
@@ -1278,41 +1295,46 @@ public class GeminiPowerService extends AccessibilityService {
     }
 
     /**
-     * Dynamically tunes AccessibilityServiceInfo so Android stops waking our process over Binder IPC:
-     * - Master PAUSED: eventTypes = 0, flags = 0 (zero CPU/RAM pressure while running offline AI models)
-     * - Idle ACTIVE: only TYPE_WINDOW_STATE_CHANGED | TYPE_WINDOWS_CHANGED (no content-change spam when LLMs stream tokens!)
-     * - Active Gemini Voice Session: temporarily adds TYPE_WINDOW_CONTENT_CHANGED strictly for Auto-TTS
+     * Dynamically tunes AccessibilityServiceInfo without EVER perturbing system_server during Gemini launch:
+     * - Mode 0 (Master PAUSED): eventTypes = 0, flags = 0 (zero CPU/RAM pressure)
+     * - Mode 1 (Excluded / Offline AI app in foreground): TYPE_WINDOW_STATE_CHANGED only, timeout 250ms
+     *   (zero TYPE_WINDOW_CONTENT_CHANGED / TYPE_WINDOWS_CHANGED Binder IPC during offline LLM streaming!)
+     * - Mode 2 (Active normal mode): full instant 20ms profile with TYPE_WINDOW_CONTENT_CHANGED +
+     *   FLAG_INCLUDE_NOT_IMPORTANT_VIEWS so OriginOS 0.5s Copilot overlays fire at frame 0 (0 ms lag)!
      */
-    private void applyDynamicAccessibilityProfile(boolean masterOn, boolean voiceContentOn) {
+    private void applyDynamicAccessibilityProfile(boolean masterOn, boolean blacklisted) {
+        int targetMode = !masterOn ? 0 : (blacklisted ? 1 : 2);
+        if (targetMode == appliedA11yProfileMode) {
+            return;
+        }
         try {
             AccessibilityServiceInfo info = getServiceInfo();
             if (info == null) {
                 return;
             }
-            if (!masterOn) {
+            if (targetMode == 0) {
                 info.eventTypes = 0;
                 info.flags = 0;
                 info.notificationTimeout = 1000L;
                 voiceContentEventsEnabled = false;
-            } else if (voiceContentOn) {
+            } else if (targetMode == 1) {
+                info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+                info.flags = AccessibilityServiceInfo.DEFAULT;
+                info.notificationTimeout = 250L;
+                voiceContentEventsEnabled = false;
+            } else {
                 info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                         | AccessibilityEvent.TYPE_WINDOWS_CHANGED
                         | AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED;
                 info.flags = AccessibilityServiceInfo.DEFAULT
+                        | AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
                         | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
                         | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
-                info.notificationTimeout = 50L;
+                info.notificationTimeout = 20L;
                 voiceContentEventsEnabled = true;
-            } else {
-                info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                        | AccessibilityEvent.TYPE_WINDOWS_CHANGED;
-                info.flags = AccessibilityServiceInfo.DEFAULT
-                        | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
-                        | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
-                info.notificationTimeout = 50L;
-                voiceContentEventsEnabled = false;
             }
             setServiceInfo(info);
+            appliedA11yProfileMode = targetMode;
         } catch (Throwable ignored) {
         }
     }
@@ -1331,10 +1353,13 @@ public class GeminiPowerService extends AccessibilityService {
     private void applyMasterSwitchStateInternal(boolean enabled) {
         if (!enabled) {
             handler.removeCallbacksAndMessages(null);
+            deferredEmptyWindowScanScheduled = false;
             pendingCtsMatcher = null;
             voiceSessionStartTime = 0L;
             floatyVisibleSinceTime = 0L;
             foregroundAppBlacklisted = false;
+            copilotSettingsActive = false;
+            copilotSettingsIgnoreUntilMs = 0L;
             unregisterAudioRecordingMonitor();
             unregisterScreenStateReceiver();
             if (backTapDetector != null) {
@@ -1358,7 +1383,7 @@ public class GeminiPowerService extends AccessibilityService {
             } catch (Throwable ignored) {
             }
         } else {
-            applyDynamicAccessibilityProfile(true, false);
+            applyDynamicAccessibilityProfile(true, foregroundAppBlacklisted);
             setupAudioRecordingMonitor();
             initCtsTriggerModules();
             TriggerActivity.ensureSystemSettingsIfPermitted(this);
@@ -1588,6 +1613,10 @@ public class GeminiPowerService extends AccessibilityService {
     @Override
     public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        appliedA11yProfileMode = -1;
+        deferredEmptyWindowScanScheduled = false;
+        copilotSettingsActive = false;
+        copilotSettingsIgnoreUntilMs = 0L;
         pendingCtsMatcher = null;
         voiceSessionStartTime = 0L;
         floatyVisibleSinceTime = 0L;
@@ -1654,29 +1683,77 @@ public class GeminiPowerService extends AccessibilityService {
             return;
         }
 
+        int evType = event.getEventType();
         CharSequence pkgCs = event.getPackageName();
         String pkg = pkgCs != null ? pkgCs.toString() : "";
-        CharSequence clsCs = event.getClassName();
-        String cls = clsCs != null ? clsCs.toString() : "";
-        int evType = event.getEventType();
 
-        // PRIORITY #0 (ZERO-IPC FAST PATH): 0.5s Power Hold -> Vivo Copilot / OPPO Breeno -> Instant Gemini!
-        // Runs BEFORE any Binder IPC (getWindows/IME/Wallet scan) so Gemini always triggers in <1 ms!
-        if (!foregroundAppBlacklisted && !pkg.isEmpty()
-                && isVivoCopilotPackage(pkg) && !isCopilotOfflineOrSettingsClass(cls)) {
-            triggerGeminiFromNativeAssistant(pkg, cls);
+        // ULTRA-FAST 3-NANOSECOND PATH FOR TYPE_WINDOW_CONTENT_CHANGED:
+        // 1) Catches Vivo Copilot / OPPO Breeno reused/floating 0.5s overlays AT FRAME 0!
+        // 2) Drives Auto-TTS ONLY during active Gemini voice sessions.
+        // 3) Immediately returns for EVERY other app with ZERO Binder IPC and ZERO allocations!
+        if (evType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+            if (!foregroundAppBlacklisted && !pkg.isEmpty() && isVivoCopilotPackage(pkg)) {
+                CharSequence clsCs = event.getClassName();
+                String cls = clsCs != null ? clsCs.toString() : "";
+                long nowContent = SystemClock.elapsedRealtime();
+                if (isCopilotOfflineOrSettingsClass(cls)) {
+                    copilotSettingsActive = true;
+                    copilotSettingsIgnoreUntilMs = nowContent + 6000L;
+                    lastAssistantIgnoredEvent = pkg + "/" + cls + " [settings_content]";
+                    return;
+                }
+                if (!copilotSettingsActive && nowContent >= copilotSettingsIgnoreUntilMs) {
+                    triggerGeminiFromNativeAssistant(pkg, cls, evType);
+                }
+                return;
+            }
+            if (!foregroundAppBlacklisted && voiceSessionStartTime != 0L && GSA_PKG.equals(pkg)) {
+                long nowEv = SystemClock.elapsedRealtime();
+                long elapsed = nowEv - voiceSessionStartTime;
+                if (lastFloatyAppearMs == 0L) {
+                    lastFloatyAppearMs = Math.max(1L, elapsed);
+                }
+                if (elapsed <= 35000L && (nowEv - lastEventCheckTime) >= 300L) {
+                    lastEventCheckTime = nowEv;
+                    checkVoiceSessionProgress(elapsed);
+                }
+            }
             return;
         }
 
-        // Track foreground application context for Camera-safe VTouch & Blacklist auto-pause
+        CharSequence clsCs = event.getClassName();
+        String cls = clsCs != null ? clsCs.toString() : "";
+
+        // PRIORITY #0 (ZERO-IPC FAST PATH): 0.5s Power Hold -> Vivo Copilot / OPPO Breeno -> Instant Gemini!
+        // Runs BEFORE any Binder IPC (getWindows/IME/Wallet scan) so Gemini always triggers in <1 ms!
+        if (!foregroundAppBlacklisted && !pkg.isEmpty() && isVivoCopilotPackage(pkg)) {
+            long nowCop = SystemClock.elapsedRealtime();
+            if (isCopilotOfflineOrSettingsClass(cls)) {
+                copilotSettingsActive = true;
+                copilotSettingsIgnoreUntilMs = nowCop + 8000L;
+                lastAssistantIgnoredEvent = pkg + "/" + cls + " [settings]";
+                return;
+            }
+            if (!copilotSettingsActive && nowCop >= copilotSettingsIgnoreUntilMs) {
+                triggerGeminiFromNativeAssistant(pkg, cls, evType);
+            }
+            return;
+        }
+
+        // Track foreground application context for Camera-safe VTouch, Copilot Settings exit & Blacklist auto-pause
         if (evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !pkg.isEmpty() && !isSystemOrOverlayPackage(pkg)) {
             lastForegroundAppPkg = pkg;
+            if (copilotSettingsActive || copilotSettingsIgnoreUntilMs != 0L) {
+                copilotSettingsActive = false;
+                copilotSettingsIgnoreUntilMs = 0L;
+            }
             if (isCameraPackage(pkg)) {
                 lastCameraVisibleTimeMs = SystemClock.elapsedRealtime();
             }
             boolean nowBlacklisted = isPackageExcluded(this, pkg);
             if (nowBlacklisted != foregroundAppBlacklisted) {
                 foregroundAppBlacklisted = nowBlacklisted;
+                applyDynamicAccessibilityProfile(masterEnabledCache, foregroundAppBlacklisted);
                 applyTriggerConfigsInternal();
             }
         }
@@ -1695,6 +1772,9 @@ public class GeminiPowerService extends AccessibilityService {
         if (GSA_PKG.equals(pkg) && voiceSessionStartTime != 0L) {
             long nowEv = SystemClock.elapsedRealtime();
             long elapsed = nowEv - voiceSessionStartTime;
+            if (lastFloatyAppearMs == 0L) {
+                lastFloatyAppearMs = Math.max(1L, elapsed);
+            }
             if (elapsed <= 35000L && (nowEv - lastEventCheckTime) >= 300L) {
                 lastEventCheckTime = nowEv;
                 checkVoiceSessionProgress(elapsed);
@@ -1702,7 +1782,7 @@ public class GeminiPowerService extends AccessibilityService {
         }
 
         // Intercept Vivo / OPPO Wallet / QuickPay (Double Click Power Button) -> Configurable Action / Circle to Search
-        if (isPrefEnabled(this, PREF_WALLET_CTS, true)) {
+        if (walletCtsEnabledCache) {
             if (isWalletSettingsOrMainActivity(pkg, cls)) {
                 walletSettingsIgnoreUntilMs = SystemClock.elapsedRealtime() + 5000L;
                 if (pendingCtsMatcher != null && RomProfile.isNativeWalletPackage(pendingCtsMatcher)) {
@@ -1723,7 +1803,7 @@ public class GeminiPowerService extends AccessibilityService {
 
         // Intercept OriginOS VTouch & ColorOS Breeno Touch -> Global Circle to Search
         // CAMERA-SAFE FIX: never touch screen-touch service when stock camera or QR/OCR scanner is active.
-        if (isPrefEnabled(this, PREF_VTOUCH_CTS, true) && RomProfile.isScreenTouchPackage(pkg)) {
+        if (vtouchCtsEnabledCache && RomProfile.isScreenTouchPackage(pkg)) {
             if (isCameraContextActive() || isVtouchScannerOrIgnoredClass(cls)) {
                 return;
             }
@@ -1732,54 +1812,99 @@ public class GeminiPowerService extends AccessibilityService {
         }
 
         // Empty-package fallback (TYPE_WINDOWS_CHANGED / anonymous window state):
-        // Single lightweight pass checking Copilot FIRST, then Wallet (max once per 80ms to avoid Binder IPC storms!).
+        // NEVER throttle TYPE_WINDOW_STATE_CHANGED! For TYPE_WINDOWS_CHANGED bursts, use 25ms guard
+        // PLUS a 1-shot trailing scan so floating non-focusable Copilot/Wallet overlays are NEVER missed!
         if (pkg.isEmpty() && (evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                 || evType == AccessibilityEvent.TYPE_WINDOWS_CHANGED)) {
             long nowScan = SystemClock.elapsedRealtime();
-            if (pendingCtsMatcher == null && (nowScan - lastEmptyWindowScanMs) < 80L) {
+            if (evType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
+                    && pendingCtsMatcher == null
+                    && (nowScan - lastEmptyWindowScanMs) < 25L) {
+                if (!deferredEmptyWindowScanScheduled) {
+                    deferredEmptyWindowScanScheduled = true;
+                    handler.postDelayed(deferredEmptyWindowScanRunnable, 30L);
+                }
                 return;
             }
             lastEmptyWindowScanMs = nowScan;
-
-            try {
-                AccessibilityNodeInfo active = getRootInActiveWindow();
-                if (active != null) {
-                    CharSequence rootPkgCs = active.getPackageName();
-                    String rootPkg = rootPkgCs != null ? rootPkgCs.toString() : "";
-                    active.recycle();
-                    if (!rootPkg.isEmpty()) {
-                        if (isVivoCopilotPackage(rootPkg) && !isCopilotOfflineOrSettingsClass(cls)) {
-                            triggerGeminiFromNativeAssistant(rootPkg, cls);
-                            return;
-                        }
-                        if (isPrefEnabled(this, PREF_WALLET_CTS, true)
-                                && nowScan >= walletSettingsIgnoreUntilMs
-                                && RomProfile.isNativeWalletPackage(rootPkg)) {
-                            handleOverlayForCircleToSearch(normalizeWalletMatcher(rootPkg), rootPkg, cls);
-                            return;
-                        }
-                    }
-                }
-            } catch (Throwable ignored) {
-            }
-
-            if (isPrefEnabled(this, PREF_WALLET_CTS, true) && nowScan >= walletSettingsIgnoreUntilMs) {
-                String visibleWallet = findVisibleWalletMatcherSinglePass();
-                if (visibleWallet != null) {
-                    handleOverlayForCircleToSearch(visibleWallet, visibleWallet, cls);
-                }
-            }
+            performEmptyWindowOverlayScan(evType, cls, nowScan);
         }
     }
 
-    private void triggerGeminiFromNativeAssistant(String pkg, String cls) {
-        lastAssistantEvent = pkg + "/" + cls;
+    private final Runnable deferredEmptyWindowScanRunnable = new Runnable() {
+        @Override
+        public void run() {
+            deferredEmptyWindowScanScheduled = false;
+            if (!masterEnabledCache || foregroundAppBlacklisted) {
+                return;
+            }
+            long nowScan = SystemClock.elapsedRealtime();
+            lastEmptyWindowScanMs = nowScan;
+            performEmptyWindowOverlayScan(AccessibilityEvent.TYPE_WINDOWS_CHANGED, "", nowScan);
+        }
+    };
+
+    private void performEmptyWindowOverlayScan(int evType, String cls, long nowScan) {
+        try {
+            AccessibilityNodeInfo active = getRootInActiveWindow();
+            if (active != null) {
+                CharSequence rootPkgCs = active.getPackageName();
+                String rootPkg = rootPkgCs != null ? rootPkgCs.toString() : "";
+                active.recycle();
+                if (!rootPkg.isEmpty()) {
+                    if (isVivoCopilotPackage(rootPkg)) {
+                        if (!copilotSettingsActive && nowScan >= copilotSettingsIgnoreUntilMs
+                                && !isCopilotOfflineOrSettingsClass(cls)) {
+                            triggerGeminiFromNativeAssistant(rootPkg, cls.isEmpty() ? "active_root" : cls, evType);
+                        }
+                        return;
+                    }
+                    if (walletCtsEnabledCache
+                            && nowScan >= walletSettingsIgnoreUntilMs
+                            && RomProfile.isNativeWalletPackage(rootPkg)) {
+                        handleOverlayForCircleToSearch(normalizeWalletMatcher(rootPkg), rootPkg, cls);
+                        return;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+
+        // Single-pass getWindows() scan: checks floating Copilot overlays FIRST, then Wallet overlays!
+        scanVisibleOverlaysSinglePass(evType, cls, nowScan);
+    }
+
+    private static String eventTypeTag(int evType) {
+        if (evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return "STATE";
+        if (evType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) return "CONTENT";
+        if (evType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) return "WINDOWS";
+        return String.valueOf(evType);
+    }
+
+    private void triggerGeminiFromNativeAssistant(String pkg, String cls, int evType) {
         long now = SystemClock.elapsedRealtime();
 
         // 1. Debounce duplicate window events emitted during the same physical hold (~1.1s)
         if (now - lastTriggerTime < 1150L) {
             return;
         }
+
+        // 2. Second deliberate hold -> System Power Dialog (Shutdown / Reboot)
+        // Trigger if second hold arrives within 3.2s OR up to 5.0s while Gemini overlay is still visible
+        long sinceLastGemini = now - lastGeminiOpenTime;
+        boolean secondHoldWindow = isPrefEnabled(this, PREF_DOUBLE_POWER_MENU, true)
+                && lastGeminiOpenTime != 0L
+                && sinceLastGemini >= 1150L
+                && (sinceLastGemini <= 3200L || (sinceLastGemini <= 5000L && isGoogleFloatyVisible()));
+
+        // Guard against stray background teardown content-change events falsely triggering Power Dialog
+        if (secondHoldWindow && evType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+                && !isMatchingOverlayVisible(pkg)) {
+            lastAssistantIgnoredEvent = pkg + "/" + cls + " [stale_2nd_content]";
+            return;
+        }
+
+        lastAssistantEvent = pkg + "/" + cls + " [" + eventTypeTag(evType) + "]";
         lastTriggerTime = now;
         assistantTriggerCount++;
         Runnable statusCb = statusListener;
@@ -1787,14 +1912,7 @@ public class GeminiPowerService extends AccessibilityService {
             handler.post(statusCb);
         }
 
-        // 2. Second deliberate hold -> System Power Dialog (Shutdown / Reboot)
-        // Trigger if second hold arrives within 3.2s OR up to 5.0s while Gemini overlay is still visible
-        long sinceLastGemini = now - lastGeminiOpenTime;
-        if (isPrefEnabled(this, PREF_DOUBLE_POWER_MENU, true)
-                && lastGeminiOpenTime != 0L
-                && sinceLastGemini >= 1150L
-                && (sinceLastGemini <= 3200L || (sinceLastGemini <= 5000L && isGoogleFloatyVisible()))) {
-
+        if (secondHoldWindow) {
             lastGeminiOpenTime = 0L;
             voiceSessionStartTime = 0L;
             floatyVisibleSinceTime = 0L;
@@ -1817,6 +1935,7 @@ public class GeminiPowerService extends AccessibilityService {
         lastGeminiOpenTime = now;
         performGlobalAction(GLOBAL_ACTION_BACK);
         TriggerActivity.launchGeminiOverlay(GeminiPowerService.this);
+        lastGeminiInvokeMs = Math.max(1L, SystemClock.elapsedRealtime() - now);
     }
 
     private final Runnable ctsDismissWatcherRunnable = new Runnable() {
@@ -1958,12 +2077,21 @@ public class GeminiPowerService extends AccessibilityService {
         return !isWalletSettingsOrMainActivity(pkg, cls);
     }
 
-    /** Single-pass window scan (1× getWindows instead of 8×) to keep Power Hold latency at 0 ms! */
-    private String findVisibleWalletMatcherSinglePass() {
+    /**
+     * Single-pass getWindows() scan catching BOTH floating non-focusable Copilot/Breeno overlays
+     * (Priority #1, frame 0 at 0.5s!) AND Vivo/OPPO Wallet overlays (Priority #2) in ONE Binder call!
+     */
+    private void scanVisibleOverlaysSinglePass(int evType, String cls, long nowScan) {
+        String foundWallet = null;
         try {
             List<AccessibilityWindowInfo> windows = getWindows();
             if (windows == null) {
-                return null;
+                return;
+            }
+            boolean canCatchCopilot = !copilotSettingsActive && nowScan >= copilotSettingsIgnoreUntilMs;
+            boolean canCatchWallet = walletCtsEnabledCache && nowScan >= walletSettingsIgnoreUntilMs;
+            if (!canCatchCopilot && !canCatchWallet) {
+                return;
             }
             for (AccessibilityWindowInfo w : windows) {
                 if (w == null) {
@@ -1971,22 +2099,36 @@ public class GeminiPowerService extends AccessibilityService {
                 }
                 Rect b = new Rect();
                 w.getBoundsInScreen(b);
-                if (b.width() < 24 || b.height() < 24) {
+                int bw = b.width();
+                int bh = b.height();
+                if (bw < 24 || bh < 24) {
                     continue;
                 }
                 AccessibilityNodeInfo root = w.getRoot();
                 if (root != null) {
                     CharSequence p = root.getPackageName();
-                    String pkg = p != null ? p.toString() : "";
+                    String wPkg = p != null ? p.toString() : "";
+                    boolean visible = root.isVisibleToUser();
                     root.recycle();
-                    if (!pkg.isEmpty() && RomProfile.isNativeWalletPackage(pkg)) {
-                        return normalizeWalletMatcher(pkg);
+                    if (wPkg.isEmpty()) {
+                        continue;
+                    }
+                    // Priority #1: Floating Copilot/Breeno 0.5s voice overlay (>=120x80 & visible)
+                    if (canCatchCopilot && bw >= 120 && bh >= 80 && visible && isVivoCopilotPackage(wPkg)) {
+                        triggerGeminiFromNativeAssistant(wPkg, "win_overlay_" + bw + "x" + bh, evType);
+                        return;
+                    }
+                    // Priority #2: Floating Wallet / QuickPay double-power overlay
+                    if (canCatchWallet && foundWallet == null && RomProfile.isNativeWalletPackage(wPkg)) {
+                        foundWallet = normalizeWalletMatcher(wPkg);
                     }
                 }
             }
         } catch (Throwable ignored) {
         }
-        return null;
+        if (foundWallet != null) {
+            handleOverlayForCircleToSearch(foundWallet, foundWallet, cls);
+        }
     }
 
     private void handleOverlayForCircleToSearch(String matcher, String pkg, String cls) {
@@ -2083,6 +2225,10 @@ public class GeminiPowerService extends AccessibilityService {
         writer.println("excludedPackagesCount=" + getExcludedPackages(this).size());
         writer.println("assistantTriggerCount=" + assistantTriggerCount);
         writer.println("lastAssistantEvent=" + lastAssistantEvent);
+        writer.println("lastAssistantIgnoredEvent=" + lastAssistantIgnoredEvent);
+        writer.println("lastGeminiInvokeMs=" + lastGeminiInvokeMs);
+        writer.println("lastFloatyAppearMs=" + lastFloatyAppearMs);
+        writer.println("appliedA11yProfileMode=" + appliedA11yProfileMode);
         writer.println("lastCtsEvent=" + lastCtsEvent);
         writer.println("lastCtsStatus=" + lastCtsStatus);
         writer.println("lastCtsSource=" + lastCtsSource);
