@@ -1605,6 +1605,7 @@ public class GeminiPowerService extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
+        TelemetryHelper.ensureInitialized(this);
         boolean masterOn = isMasterEnabled(this);
         getExcludedPackages(this);
         VoiceAssistInvoker.warmUp();

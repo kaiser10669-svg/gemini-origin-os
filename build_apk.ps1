@@ -1,5 +1,6 @@
 ﻿param([switch]$SkipInstall)
 $ErrorActionPreference = 'Stop'
+$root = $PSScriptRoot
 $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
 $buildTools = "C:\Users\kaiser\AppData\Local\Android\Sdk\build-tools\35.0.0"
@@ -7,26 +8,26 @@ $androidJar = "C:\Users\kaiser\AppData\Local\Android\Sdk\platforms\android-34\an
 $keystore = "$env:USERPROFILE\.android\debug.keystore"
 $adb = "c:\vivo\adb_vivo.cmd"
 
-$outDir = "C:\vivo\gemini-origin-os\build_temp"
+$outDir = Join-Path $root "build_temp"
 if (Test-Path $outDir) { Remove-Item -Recurse -Force $outDir }
 New-Item -ItemType Directory -Force -Path "$outDir\classes" | Out-Null
 New-Item -ItemType Directory -Force -Path "$outDir\res" | Out-Null
 
 Write-Host "1. AAPT2 compile..."
-& "$buildTools\aapt2.exe" compile --dir "C:\vivo\gemini-origin-os\app\res" -o "$outDir\res.zip"
+& "$buildTools\aapt2.exe" compile --dir (Join-Path $root "app\res") -o "$outDir\res.zip"
 
 Write-Host "2. AAPT2 link..."
 & "$buildTools\aapt2.exe" link -o "$outDir\unsigned.apk" -I $androidJar "$outDir\res.zip" `
     -0 mp4 `
-    --manifest "C:\vivo\gemini-origin-os\app\AndroidManifest.xml" `
+    --manifest (Join-Path $root "app\AndroidManifest.xml") `
     --java "$outDir\gen" `
     --proguard "$outDir\aapt_rules.pro"
 if ($LASTEXITCODE -ne 0) { throw "aapt2 link failed" }
 
 Write-Host "3. Javac..."
-$shizukuJar = "C:\vivo\gemini-origin-os\app\libs\shizuku.jar"
-$hiddenApiJar = "C:\vivo\gemini-origin-os\app\libs\hiddenapibypass.jar"
-$javaSources = @(Get-ChildItem -Path "C:\vivo\gemini-origin-os\app\src", "$outDir\gen" -Recurse -Filter "*.java" | Select-Object -ExpandProperty FullName)
+$shizukuJar = Join-Path $root "app\libs\shizuku.jar"
+$hiddenApiJar = Join-Path $root "app\libs\hiddenapibypass.jar"
+$javaSources = @(Get-ChildItem -Path (Join-Path $root "app\src"), "$outDir\gen" -Recurse -Filter "*.java" | Select-Object -ExpandProperty FullName)
 javac.exe -source 11 -target 11 -encoding UTF-8 -cp "$androidJar;$shizukuJar;$hiddenApiJar" -d "$outDir\classes" $javaSources
 if ($LASTEXITCODE -ne 0) { throw "javac failed" }
 
@@ -38,7 +39,7 @@ if ($LASTEXITCODE -ne 0) { throw "jar pack failed" }
     --min-api 30 `
     --lib $androidJar `
     --pg-conf "$outDir\aapt_rules.pro" `
-    --pg-conf "C:\vivo\gemini-origin-os\app\proguard-rules.pro" `
+    --pg-conf (Join-Path $root "app\proguard-rules.pro") `
     --pg-map-output "$outDir\mapping.txt" `
     --output "$outDir" `
     "$outDir\app_classes.jar" "$shizukuJar" "$hiddenApiJar"
@@ -64,101 +65,31 @@ jar.exe uf "$outDir\unsigned.apk" -C "$outDir" classes.dex
 jar.exe uf "$outDir\unsigned_debug.apk" -C "$dbgOut" classes.dex
 & "$buildTools\zipalign.exe" -f -p 4 "$outDir\unsigned_debug.apk" "$outDir\aligned_debug.apk"
 
-$apkRelease = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.2.apk"
-$apkReleaseV330 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.3.0.apk"
-$apkReleaseV331 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.3.1.apk"
-$apkReleaseV332 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.3.2.apk"
-$apkReleaseV340 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.4.0.apk"
-$apkReleaseV350 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.5.0.apk"
-$apkReleaseV351 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.5.1.apk"
-$apkReleaseV360 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.6.0.apk"
-$apkReleaseV361 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.6.1.apk"
-$apkReleaseV362 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.6.2.apk"
-$apkReleaseV370 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.7.0.apk"
-$apkReleaseV380 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.8.0.apk"
-$apkReleaseV381 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.8.1.apk"
-$apkReleaseV382 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.8.2.apk"
-$apkReleaseV390 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.9.0.apk"
-$apkReleaseV391 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.9.1.apk"
-$apkReleaseV392 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v3.9.2.apk"
-$apkReleaseV400 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v4.0.0.apk"
-$apkReleaseV500 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v5.0.0.apk"
-$apkReleaseV510 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v5.1.0.apk"
-$apkReleaseV511 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v5.1.1.apk"
-$apkReleaseV512 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v5.1.2.apk"
-$apkReleaseV513 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v5.1.3.apk"
-$apkReleaseV514 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v5.1.4.apk"
-$apkReleaseV515 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v5.1.5.apk"
-$apkDebugV515 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v5.1.5_debug.apk"
+$relDir = Join-Path $root "releases"
+$instDir = Join-Path $root "installer"
+$apkRelease = Join-Path $relDir "Gemini_by_kaiser_v3.2.apk"
+$apkReleaseV516 = Join-Path $relDir "Gemini_by_kaiser_v5.1.6.apk"
+$apkDebugV516 = Join-Path $relDir "Gemini_by_kaiser_v5.1.6_debug.apk"
+
 & "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkRelease "$outDir\aligned.apk"
-& "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkDebugV515 "$outDir\aligned_debug.apk"
-Copy-Item $apkRelease $apkReleaseV330 -Force
-Copy-Item $apkRelease $apkReleaseV331 -Force
-Copy-Item $apkRelease $apkReleaseV332 -Force
-Copy-Item $apkRelease $apkReleaseV340 -Force
-Copy-Item $apkRelease $apkReleaseV350 -Force
-Copy-Item $apkRelease $apkReleaseV351 -Force
-Copy-Item $apkRelease $apkReleaseV360 -Force
-Copy-Item $apkRelease $apkReleaseV361 -Force
-Copy-Item $apkRelease $apkReleaseV362 -Force
-Copy-Item $apkRelease $apkReleaseV370 -Force
-Copy-Item $apkRelease $apkReleaseV380 -Force
-Copy-Item $apkRelease $apkReleaseV381 -Force
-Copy-Item $apkRelease $apkReleaseV382 -Force
-Copy-Item $apkRelease $apkReleaseV390 -Force
-Copy-Item $apkRelease $apkReleaseV391 -Force
-Copy-Item $apkRelease $apkReleaseV392 -Force
-Copy-Item $apkRelease $apkReleaseV400 -Force
-Copy-Item $apkRelease $apkReleaseV500 -Force
-Copy-Item $apkRelease $apkReleaseV510 -Force
-Copy-Item $apkRelease $apkReleaseV511 -Force
-Copy-Item $apkRelease $apkReleaseV512 -Force
-Copy-Item $apkRelease $apkReleaseV513 -Force
-Copy-Item $apkRelease $apkReleaseV514 -Force
-Copy-Item $apkRelease $apkReleaseV515 -Force
-Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v3.2.apk" -Force
-Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v3.9.2.apk" -Force
-Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v4.0.0.apk" -Force
-Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v5.0.0.apk" -Force
-Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v5.1.0.apk" -Force
-Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v5.1.1.apk" -Force
-Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v5.1.2.apk" -Force
-Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v5.1.3.apk" -Force
-Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v5.1.4.apk" -Force
-Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v5.1.5.apk" -Force
-Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.2_4PDA.apk" -Force
-Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.3.0_4PDA.apk" -Force
-Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.3.1_4PDA.apk" -Force
-Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.3.2_4PDA.apk" -Force
-Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.4.0_4PDA.apk" -Force
-Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.5.0_4PDA.apk" -Force
-Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.5.1_4PDA.apk" -Force
-Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.6.0_4PDA.apk" -Force
-Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.6.1_4PDA.apk" -Force
-Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.6.2_4PDA.apk" -Force
-Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.7.0_4PDA.apk" -Force
-Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.8.0_4PDA.apk" -Force
-Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.8.1_4PDA.apk" -Force
-Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.8.2_4PDA.apk" -Force
-Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.9.0_4PDA.apk" -Force
-Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.9.1_4PDA.apk" -Force
-Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.9.2_4PDA.apk" -Force
-Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v4.0.0_4PDA.apk" -Force
-Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v5.0.0_4PDA.apk" -Force
-Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v5.1.0_4PDA.apk" -Force
-Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v5.1.1_4PDA.apk" -Force
-Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v5.1.2_4PDA.apk" -Force
-Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v5.1.3_4PDA.apk" -Force
-Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v5.1.4_4PDA.apk" -Force
-Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v5.1.5_4PDA.apk" -Force
+& "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkDebugV516 "$outDir\aligned_debug.apk"
+
+$verTags = @("3.3.0","3.3.1","3.3.2","3.4.0","3.5.0","3.5.1","3.6.0","3.6.1","3.6.2","3.7.0","3.8.0","3.8.1","3.8.2","3.9.0","3.9.1","3.9.2","4.0.0","5.0.0","5.1.0","5.1.1","5.1.2","5.1.3","5.1.4","5.1.5","5.1.6")
+foreach ($v in $verTags) {
+    Copy-Item $apkRelease (Join-Path $relDir "Gemini_by_kaiser_v$v.apk") -Force
+}
+foreach ($v in @("3.2","3.9.2","4.0.0","5.0.0","5.1.0","5.1.1","5.1.2","5.1.3","5.1.4","5.1.5","5.1.6")) {
+    Copy-Item $apkRelease (Join-Path $instDir "Gemini_by_kaiser_v$v.apk") -Force
+}
+Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v5.1.6_4PDA.apk" -Force
 
 # Auto-generate OTA manifest releases/gemini-latest.json with real SHA-256 and exact APK byte size
-$manifestXml = Get-Content "C:\vivo\gemini-origin-os\app\AndroidManifest.xml" -Raw
-$vCode = if ($manifestXml -match 'android:versionCode="(\d+)"') { [int]$matches[1] } else { 38 }
-$vName = if ($manifestXml -match 'android:versionName="([^"]+)"') { $matches[1] } else { "5.1.5-by-kaiser" }
+$manifestXml = Get-Content (Join-Path $root "app\AndroidManifest.xml") -Raw
+$vCode = if ($manifestXml -match 'android:versionCode="(\d+)"') { [int]$matches[1] } else { 39 }
+$vName = if ($manifestXml -match 'android:versionName="([^"]+)"') { $matches[1] } else { "5.1.6-by-kaiser" }
 $shortVer = ($vName -split '-')[0]
-$apkBytes = (Get-Item $apkReleaseV515).Length
-$apkSha256 = (Get-FileHash -Path $apkReleaseV515 -Algorithm SHA256).Hash.ToLowerInvariant()
+$apkBytes = (Get-Item $apkReleaseV516).Length
+$apkSha256 = (Get-FileHash -Path $apkReleaseV516 -Algorithm SHA256).Hash.ToLowerInvariant()
 $otaObj = [ordered]@{
     versionCode  = $vCode
     versionName  = $vName
@@ -168,12 +99,12 @@ $otaObj = [ordered]@{
     sha256       = $apkSha256
     releasedAt   = (Get-Date -Format "yyyy-MM-dd")
     changelog    = @(
-        "Найдена и устранена настоящая причина задержки Gemini по удержанию питания на OriginOS: при открытии Vivo Copilot система замораживала процессы Google (cgroup freeze) на ~1,4 с. Теперь приложение мгновенно размораживает Google без Root перед вызовом, а Gemini открывается сразу (проверено на Vivo с OriginOS 7: ~420 мс от нажатия вместо ~1900 мс)",
-        "Gemini запускается после закрытия Copilot через короткую паузу и с проверкой активного окна, чтобы вызовы не перекрывались; в «Отчёт 4PDA» добавлена диагностика этого запуска"
+        "Добавлен персональный ID поддержки (Support ID) во вкладке «Система» и в «Отчёте 4PDA» — скопируйте его в 1 тап и назовите при обращении, чтобы разработчик сразу видел тех. состояние устройства и быстрее чинил баги",
+        "Расширенная диагностика VoiceInteraction, системных прав и уведомлений, ускоренная синхронизация после обновления и улучшения стабильности на OriginOS 6–7 и ColorOS 16–17"
     )
 }
 $otaJson = $otaObj | ConvertTo-Json -Depth 4
-[System.IO.File]::WriteAllText("C:\vivo\gemini-origin-os\releases\gemini-latest.json", $otaJson, [System.Text.UTF8Encoding]::new($false))
+[System.IO.File]::WriteAllText((Join-Path $relDir "gemini-latest.json"), $otaJson, [System.Text.UTF8Encoding]::new($false))
 Write-Host "OTA Manifest: v$shortVer (code=$vCode, size=$apkBytes, sha256=$apkSha256)"
 Remove-Item -Recurse -Force $outDir
 

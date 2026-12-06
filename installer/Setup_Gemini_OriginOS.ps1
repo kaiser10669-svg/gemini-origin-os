@@ -23,7 +23,9 @@ function Write-Header {
     Clear-Host
     Write-Host '======================================================================' -ForegroundColor DarkYellow
     Write-Host '   GEMINI BY KAISER  ·  МАСТЕР УСТАНОВКИ И НАСТРОЙКИ ORIGINOS (ПК)    ' -ForegroundColor Yellow
-    Write-Host '   KAI Studio (kaistudio.ru)  ·  Vivo / iQOO Android 11-17 без Root   ' -ForegroundColor Gray
+    Write-Host '   KAI Studio (kaistudio.ru)  ·  Vivo / iQOO / OPPO Android 11-17     ' -ForegroundColor Gray
+    Write-Host '   AS IS: на свой страх и риск. Использование = согласие с условиями  ' -ForegroundColor DarkGray
+    Write-Host '   и телеметрией: https://kaistudio.ru/legal/gemini/terms             ' -ForegroundColor DarkGray
     Write-Host '======================================================================' -ForegroundColor DarkYellow
     Write-Host ''
 }
@@ -151,6 +153,8 @@ function Wait-ForDevice {
 
 function Resolve-LatestApk {
     $localCandidates = @(
+        (Join-Path $PSScriptRoot '..\releases\Gemini_by_kaiser_v5.1.6.apk'),
+        (Join-Path $PSScriptRoot 'Gemini_by_kaiser_v5.1.6.apk'),
         (Join-Path $PSScriptRoot '..\releases\Gemini_by_kaiser_v5.1.5.apk'),
         (Join-Path $PSScriptRoot '..\releases\Gemini_by_kaiser_v5.1.4.apk'),
         (Join-Path $PSScriptRoot 'Gemini_by_kaiser_v5.1.4.apk'),

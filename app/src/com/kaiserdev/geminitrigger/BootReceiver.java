@@ -31,6 +31,7 @@ public class BootReceiver extends BroadcastReceiver {
             return;
         }
         try {
+            TelemetryHelper.ensureInitialized(context);
             String action = intent != null ? intent.getAction() : null;
             if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
                 UpdateNotificationHelper.cancelUpdateNotification(context);

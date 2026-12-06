@@ -41,6 +41,7 @@ public final class SettingsBackupHelper {
         boolean master = GeminiPowerService.isMasterEnabled(context);
 
         sb.append("=== Gemini by kaiser · Диагностика ===\n");
+        sb.append("ID поддержки (Support ID): ").append(TelemetryHelper.getSupportCode(context)).append("\n");
         sb.append("Версия APK: ").append(ver).append(" (code=").append(code).append(")\n");
         sb.append("Оболочка / Модель: ").append(RomProfile.getOsShortLabel(context)).append(" · ")
                 .append(RomProfile.getAnalyticsDeviceModel()).append(" · SoC: ").append(hw.socName).append("\n");
@@ -73,6 +74,7 @@ public final class SettingsBackupHelper {
         sb.append("Вызовов: сессия=").append(GeminiPowerService.getTriggerCount())
                 .append(", сегодня=").append(TelemetryHelper.getTodayTriggers(context))
                 .append(", всего=").append(TelemetryHelper.getLifetimeTriggers(context)).append("\n");
+        sb.append("Соглашение и телеметрия: kaistudio.ru/legal/gemini/terms (AS IS)\n");
         return sb.toString();
     }
 

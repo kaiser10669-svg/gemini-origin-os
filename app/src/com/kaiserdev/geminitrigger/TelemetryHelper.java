@@ -17,15 +17,14 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Privacy-first anonymous install counter & compatibility telemetry helper.
- *
- * - Uses ONLY a locally generated random 64-bit hex install ID stored in SharedPreferences
- *   (NO ANDROID_ID, NO IMEI, NO serial, NO accounts, NO screen/voice data).
- * - Cleared automatically on uninstall or clearing app data (allowBackup="false").
- * - Sends non-PII compatibility headers ONLY as part of the existing OTA manifest check
- *   to kaistudio.ru; completely inactive if the user disables auto-update checks.
+ * Technical analytics, universal Support ID (KAI-XXXX-XXXX), bug-fix diagnostics,
+ * and legal terms acceptance state for Gemini by kaiser.
  */
 public final class TelemetryHelper {
+
+    public static final int LEGAL_TERMS_VERSION = 1;
+    public static final String TERMS_URL = "https://kaistudio.ru/legal/gemini/terms";
+    public static final String PRIVACY_URL = "https://kaistudio.ru/legal/gemini/privacy";
 
     private static final String PREFS_NAME = "gemini_update_prefs";
     private static final String KEY_INSTALL_ID = "anon_install_id";
@@ -33,6 +32,8 @@ public final class TelemetryHelper {
     private static final String KEY_USAGE_TODAY = "usage_triggers_today";
     private static final String KEY_USAGE_DAY = "usage_triggers_day";
     private static final String KEY_USAGE_LAST_TS = "usage_last_trigger_ts";
+    private static final String KEY_LEGAL_ACCEPTED_VER = "legal_terms_accepted_ver";
+    private static final String KEY_LEGAL_ACCEPTED_TS = "legal_terms_accepted_ts";
 
     private static final long TRIGGER_DEDUP_MS = 900L;
     private static final AtomicLong LAST_TRIGGER_ELAPSED = new AtomicLong(0L);
@@ -42,7 +43,13 @@ public final class TelemetryHelper {
     private TelemetryHelper() {
     }
 
-    /** Returns or generates a random 16-char lowercase hex install ID (zero hardware/PII). */
+    /** Eagerly guarantees every user (legacy upgrades and fresh installs) receives a Support ID. */
+    public static void ensureInitialized(Context context) {
+        if (context == null) return;
+        getOrCreateInstallId(context);
+    }
+
+    /** Returns or generates a persistent 16-char lowercase hex install ID. */
     public static String getOrCreateInstallId(Context context) {
         String existing = cachedInstallId;
         if (isValidHexId(existing)) {
@@ -74,6 +81,40 @@ public final class TelemetryHelper {
         }
     }
 
+    /** Returns the human-readable Support ID ("KAI-XXXX-XXXX") matching kaistudio.ru/stats 1-to-1. */
+    public static String getSupportCode(Context context) {
+        String uid = getOrCreateInstallId(context);
+        if (uid.length() < 8) {
+            return "KAI-0000-0000";
+        }
+        String upper = uid.substring(0, 8).toUpperCase(Locale.US);
+        return "KAI-" + upper.substring(0, 4) + "-" + upper.substring(4, 8);
+    }
+
+    public static boolean isLegalAccepted(Context context) {
+        if (context == null) return false;
+        try {
+            return context.getApplicationContext()
+                    .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .getInt(KEY_LEGAL_ACCEPTED_VER, 0) >= LEGAL_TERMS_VERSION;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static void markLegalAccepted(Context context) {
+        if (context == null) return;
+        try {
+            context.getApplicationContext()
+                    .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putInt(KEY_LEGAL_ACCEPTED_VER, LEGAL_TERMS_VERSION)
+                    .putLong(KEY_LEGAL_ACCEPTED_TS, System.currentTimeMillis() / 1000L)
+                    .apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
     private static boolean isValidHexId(String id) {
         if (id == null || id.length() != 16) {
             return false;
@@ -86,10 +127,6 @@ public final class TelemetryHelper {
         return true;
     }
 
-    /**
-     * Records a real user invocation (Gemini power-hold, Circle to Search, Back Tap, Pill, QS tile)
-     * asynchronously off the hot path with 900ms deduplication so zero launch latency is added.
-     */
     public static void recordTriggerAsync(Context context) {
         if (context == null) {
             return;
@@ -151,10 +188,6 @@ public final class TelemetryHelper {
         }
     }
 
-    /**
-     * Attaches lightweight, strictly non-PII compatibility & install-counter headers
-     * to the existing kaistudio.ru OTA request. Never throws.
-     */
     public static void applyOtaHeaders(HttpURLConnection conn, Context context, String source) {
         if (conn == null || context == null) {
             return;
@@ -174,6 +207,7 @@ public final class TelemetryHelper {
             String uid = getOrCreateInstallId(appCtx);
             if (!uid.isEmpty()) {
                 conn.setRequestProperty("X-Gemini-Uid", uid);
+                conn.setRequestProperty("X-Gemini-Support", getSupportCode(appCtx));
             }
             conn.setRequestProperty("X-Gemini-Ver", shortVer + "/" + verCode);
 
@@ -203,7 +237,32 @@ public final class TelemetryHelper {
             }
 
             conn.setRequestProperty("X-Gemini-State", buildCompactState(appCtx, source));
+
+            String diag = buildCompactDiagnostics(appCtx);
+            if (!diag.isEmpty()) {
+                conn.setRequestProperty("X-Gemini-Diag", diag);
+            }
         } catch (Throwable ignored) {
+        }
+    }
+
+    private static String buildCompactDiagnostics(Context appCtx) {
+        try {
+            String visState = RomProfile.sanitizeAscii(TriggerActivity.getLastLaunchState());
+            if (visState.length() > 28) visState = visState.substring(0, 28);
+            String visErr = RomProfile.sanitizeAscii(VoiceAssistInvoker.getLastError());
+            if (visErr.length() > 36) visErr = visErr.substring(0, 36);
+            int a11yListed = ShizukuHelper.isAccessibilityServiceListed(appCtx) ? 1 : 0;
+            int notifOk = UpdateNotificationHelper.hasNotificationPermission(appCtx) ? 1 : 0;
+            int legalOk = isLegalAccepted(appCtx) ? 1 : 0;
+            String out = "vis=" + (visState.isEmpty() ? "idle" : visState)
+                    + ";err=" + (visErr.isEmpty() ? "none" : visErr)
+                    + ";list=" + a11yListed
+                    + ";ntf=" + notifOk
+                    + ";tos=" + legalOk;
+            return out.length() > 150 ? out.substring(0, 150) : out;
+        } catch (Throwable ignored) {
+            return "";
         }
     }
 
