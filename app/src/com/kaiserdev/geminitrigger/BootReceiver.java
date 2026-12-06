@@ -34,15 +34,14 @@ public class BootReceiver extends BroadcastReceiver {
             String action = intent != null ? intent.getAction() : null;
             if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
                 UpdateNotificationHelper.cancelUpdateNotification(context);
+                AppUpdateManager.onPackageReplaced(context);
             }
             TriggerActivity.ensureSystemSettingsIfPermitted(context);
             MasterToggleTileService.requestSync(context);
             DnsToggleTileService.requestSync(context);
             CaffeineTileService.requestSync(context);
             UpdateNotificationHelper.schedulePeriodicAlarm(context);
-            if (!Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
-                UpdateNotificationHelper.checkAndNotifyInBackground(context, false);
-            }
+            UpdateNotificationHelper.checkAndNotifyInBackground(context, false);
         } catch (Throwable ignored) {
         }
     }

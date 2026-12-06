@@ -1122,6 +1122,7 @@ public class GeminiPowerService extends AccessibilityService {
         if (context == null) {
             return;
         }
+        TelemetryHelper.recordTriggerAsync(context);
         switch (action) {
             case ACTION_GEMINI: {
                 performHaptic(context);
@@ -1936,6 +1937,7 @@ public class GeminiPowerService extends AccessibilityService {
         performGlobalAction(GLOBAL_ACTION_BACK);
         TriggerActivity.launchGeminiOverlay(GeminiPowerService.this);
         lastGeminiInvokeMs = Math.max(1L, SystemClock.elapsedRealtime() - now);
+        TelemetryHelper.recordTriggerAsync(GeminiPowerService.this);
     }
 
     private final Runnable ctsDismissWatcherRunnable = new Runnable() {

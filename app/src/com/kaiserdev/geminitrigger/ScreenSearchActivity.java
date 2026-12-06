@@ -23,6 +23,7 @@ public class ScreenSearchActivity extends Activity {
         new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
             @Override
             public void run() {
+                TelemetryHelper.recordTriggerAsync(getApplicationContext());
                 if (askGeminiScreen) {
                     GeminiPowerService.performHaptic(getApplicationContext());
                     GeminiPowerService.triggerGeminiScreenAsk(getApplicationContext());

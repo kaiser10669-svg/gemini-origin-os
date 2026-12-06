@@ -11,13 +11,18 @@
 [![Root](https://img.shields.io/badge/Root-NOT%20REQUIRED-brightgreen?style=for-the-badge)](#)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
 
-[📖 Понятный пошаговый гайд (RU)](docs/GUIDE_RU.md) | [🛠️ Скрипт для ПК (1 клик)](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) | [📥 Скачать APK v5.1.3](releases/Gemini_by_kaiser_v5.1.3.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
+[📖 Понятный пошаговый гайд (RU)](docs/GUIDE_RU.md) | [🛠️ Скрипт для ПК (1 клик)](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) | [📥 Скачать APK v5.1.4](releases/Gemini_by_kaiser_v5.1.4.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
 
 ---
 
 </div>
 
-### 🆕 Что нового в v5.1.3 (Настоящий 0-мс запуск Gemini на 0,5 с — устранены все 8 причин задержки):
+### 🆕 Что нового в v5.1.4 (Диагностика устройств, сброс кэша OTA и анонимная статистика совместимости):
+- 📱 **Точное определение модели смартфона и накопительная статистика вызовов:** в «Отчёте 4PDA» отображается маркетинговое название модели (Vivo / iQOO / OPPO / OnePlus / Realme) и постоянный счётчик реальных запусков Gemini/жестов (сессия / сегодня / всего), переживающий перезагрузку;
+- 🔄 **Умный сброс кэша OTA после обновления APK:** при установке свежей версии (`MY_PACKAGE_REPLACED`) приложение сразу обновляет локальное состояние OTA-манифеста без 25-минутной задержки;
+- 📊 **Прозрачный анонимный счётчик совместимости (Zero-PII):** вместе со штатной проверкой `gemini-latest.json` передаётся случайный локальный ID установки (не IMEI, не `ANDROID_ID`, не аккаунт — стирается при удалении приложения), модель и версия ROM/Android для точного подсчёта совместимости без хранения IP. Полностью отключается тумблером «Автопроверка обновлений».
+
+### Что было в v5.1.3 (Настоящий 0-мс запуск Gemini на 0,5 с — устранены все 8 причин задержки):
 - ⚡ **Глубокий фикс мгновенного отклика удержания кнопки питания 0,5 с (как с Пульта!):**
   - Возвращён перехват 0-го кадра плавающего оверлея `Vivo Copilot` / `OPPO Breeno`: `TYPE_WINDOW_CONTENT_CHANGED` (3-наносекундный fast-path только для пакета ассистента — 0 IPC для всех остальных приложений!) + `FLAG_INCLUDE_NOT_IMPORTANT_VIEWS` + `notificationTimeout = 20 мс`. Внутри оффлайн-ИИ приложений из чёрного списка (`PocketPal`, `MLC`, `Termux` и т.д.) служба динамически отключает `CONTENT`/`WINDOWS` события целиком на уровне Android;
   - Сняты ложные фильтры `bluelm`, `manager`, `model`, `guide`, `permission`, `agreement`, `onboarding`, `training` в `isCopilotOfflineOrSettingsClass()`, которые отбрасывали первое системное окно OriginOS 5/6 BlueLM Copilot, оставив защиту только для экранов настроек и скачивания локальных моделей;

@@ -87,6 +87,77 @@ public final class RomProfile {
         return "Android";
     }
 
+    /**
+     * Resolves a human-readable ASCII device name + model code (e.g. "vivo X200 Pro (V2405A)")
+     * for 4PDA diagnostics and anonymous compatibility statistics.
+     */
+    public static String getAnalyticsDeviceModel() {
+        String[] props = new String[]{
+                "ro.vivo.market.name",
+                "ro.vendor.oplus.market.name",
+                "ro.oplus.market.name",
+                "ro.oppo.market.name",
+                "ro.product.marketname",
+                "ro.product.vendor.marketname",
+                "ro.config.marketing_name"
+        };
+        String market = "";
+        for (String key : props) {
+            String raw = sanitizeAscii(getSystemProperty(key));
+            if (raw.length() >= 3) {
+                market = raw;
+                break;
+            }
+        }
+        String brand = sanitizeAscii(Build.BRAND != null ? Build.BRAND : "");
+        String manufacturer = sanitizeAscii(Build.MANUFACTURER != null ? Build.MANUFACTURER : "");
+        String model = sanitizeAscii(Build.MODEL != null ? Build.MODEL : "");
+        String baseBrand = !brand.isEmpty() ? brand : manufacturer;
+
+        String result;
+        if (!market.isEmpty()) {
+            if (!model.isEmpty() && !market.toLowerCase(Locale.US).contains(model.toLowerCase(Locale.US))) {
+                result = market + " (" + model + ")";
+            } else {
+                result = market;
+            }
+        } else if (!baseBrand.isEmpty() && !model.isEmpty()) {
+            if (model.toLowerCase(Locale.US).startsWith(baseBrand.toLowerCase(Locale.US))) {
+                result = model;
+            } else {
+                result = baseBrand + " " + model;
+            }
+        } else if (!model.isEmpty()) {
+            result = model;
+        } else {
+            result = "Android";
+        }
+        return result.length() > 64 ? result.substring(0, 64).trim() : result;
+    }
+
+    public static String sanitizeAscii(String value) {
+        if (value == null || value.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(value.length());
+        boolean prevSpace = false;
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c >= 0x20 && c <= 0x7E && c != '\r' && c != '\n' && c != '|') {
+                if (c == ' ') {
+                    if (!prevSpace && sb.length() > 0) {
+                        sb.append(' ');
+                        prevSpace = true;
+                    }
+                } else {
+                    sb.append(c);
+                    prevSpace = false;
+                }
+            }
+        }
+        return sb.toString().trim();
+    }
+
     public static String getOsShortLabel(Context context) {
         Family f = detectFamily(context);
         if (f == Family.COLOR_OS) {

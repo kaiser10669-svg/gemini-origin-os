@@ -1,13 +1,13 @@
 {
-    "versionCode":  36,
-    "versionName":  "5.1.3-by-kaiser",
-    "shortVersion":  "5.1.3",
-    "apkUrl":  "https://kaistudio.ru/dl/Gemini_by_kaiser_v5.1.3.apk",
-    "apkSizeBytes":  5785769,
-    "sha256":  "0ec3304c3e7d0a68a66741185df2b6ce3c303eb168617a991c49a6190a0efc73",
+    "versionCode":  37,
+    "versionName":  "5.1.4-by-kaiser",
+    "shortVersion":  "5.1.4",
+    "apkUrl":  "https://kaistudio.ru/dl/Gemini_by_kaiser_v5.1.4.apk",
+    "apkSizeBytes":  5789867,
+    "sha256":  "fa07ba920da2e058521f6cad0ae95dac70a829feedab05d1f8fa704688217d2d",
     "releasedAt":  "2026-12-06",
     "changelog":  [
-                      "МГНОВЕННЫЙ ЗАПУСК GEMINI НА 0.5 СЕК (ПОЛНЫЙ ФИКС ЗАДЕРЖКИ): возвращён перехват 0-го кадра Copilot (TYPE_WINDOW_CONTENT_CHANGED + FLAG_INCLUDE_NOT_IMPORTANT_VIEWS + 20 мс таймаут, с авто-отключением внутри оффлайн-ИИ приложений), сняты ложные фильтры bluelm/manager/guide, добавлен единый скан плавающих окон Copilot в getWindows() и убран setServiceInfo() при запуске Gemini",
-                      "Самовосстановление long_press_power_key=1 и setting_voice_mode=2 в TriggerActivity, защита от ложного блэклиста com.vivo.aiengine/bluelm, кэш вибромотора + подробная диагностика 0.5с в «Отчёте 4PDA»"
+                      "Умный сброс кэша OTA после обновления APK (MY_PACKAGE_REPLACED) + точное маркетинговое имя смартфона (Vivo/iQOO/OPPO/OnePlus) и накопительный счётчик вызовов (сегодня / всего) в «Отчёте 4PDA»",
+                      "Обезличенный счётчик совместимости устройств в OTA-запросе (случайный локальный ID установки без IMEI/ANDROID_ID/PII, модель и ROM — полностью отключается тумблером «Автопроверка обновлений»)"
                   ]
 }

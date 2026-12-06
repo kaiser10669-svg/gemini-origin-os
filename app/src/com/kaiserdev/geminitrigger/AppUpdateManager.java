@@ -98,6 +98,19 @@ public final class AppUpdateManager {
         }
     }
 
+    /** Clears cached OTA check timestamp after APK upgrade so the fresh build syncs immediately. */
+    public static void onPackageReplaced(Context context) {
+        if (context == null) return;
+        try {
+            context.getApplicationContext()
+                    .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putLong(KEY_LAST_CHECK_TS, 0L)
+                    .apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
     private static String buildUserAgent(Context context) {
         String shortVer = getShortCurrentVersion(context);
         String romTag = RomProfile.getAnalyticsRomTag(context);
@@ -156,6 +169,11 @@ public final class AppUpdateManager {
     }
 
     public static void checkForUpdates(final Context context, final boolean forceManual, final CheckCallback callback) {
+        checkForUpdates(context, forceManual, forceManual ? "man" : "bg", callback);
+    }
+
+    public static void checkForUpdates(final Context context, final boolean forceManual,
+                                       final String checkSource, final CheckCallback callback) {
         final Context appCtx = context.getApplicationContext();
         EXECUTOR.execute(new Runnable() {
             @Override
@@ -187,6 +205,7 @@ public final class AppUpdateManager {
                     conn.setUseCaches(false);
                     conn.setRequestProperty("Cache-Control", "no-cache");
                     conn.setRequestProperty("User-Agent", buildUserAgent(appCtx));
+                    TelemetryHelper.applyOtaHeaders(conn, appCtx, checkSource);
 
                     int code = conn.getResponseCode();
                     if (code != 200) {
@@ -309,6 +328,7 @@ public final class AppUpdateManager {
                     conn.setReadTimeout(20000);
                     conn.setUseCaches(false);
                     conn.setRequestProperty("User-Agent", buildUserAgent(appCtx));
+                    TelemetryHelper.applyOtaHeaders(conn, appCtx, "dl");
 
                     int code = conn.getResponseCode();
                     if (code != 200) {

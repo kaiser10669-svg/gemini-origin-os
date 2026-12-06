@@ -217,6 +217,7 @@ public class TriggerActivity extends Activity {
         launchGeminiIntentOnly(context, isLocked, invocationType, flags);
         GeminiPowerService.notifyGeminiSessionStarted();
         GeminiPowerService.performHaptic(context);
+        TelemetryHelper.recordTriggerAsync(context);
     }
 
     public static void launchGeminiIntentOnly(Context context, boolean isLocked) {

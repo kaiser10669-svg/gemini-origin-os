@@ -4341,7 +4341,7 @@ public class InfoActivity extends Activity {
         if (forceManual && tvUpdateSub != null) {
             tvUpdateSub.setText("Связь с kaistudio.ru...");
         }
-        AppUpdateManager.checkForUpdates(this, forceManual, new AppUpdateManager.CheckCallback() {
+        AppUpdateManager.checkForUpdates(this, forceManual, forceManual ? "man" : "ui", new AppUpdateManager.CheckCallback() {
             @Override
             public void onResult(boolean ok, AppUpdateManager.UpdateInfo info, String errorMessage) {
                 if (isFinishing() || isDestroyed()) {
