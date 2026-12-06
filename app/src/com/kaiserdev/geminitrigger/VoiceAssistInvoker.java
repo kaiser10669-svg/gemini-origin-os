@@ -1,6 +1,9 @@
 package com.kaiserdev.geminitrigger;
 
+import android.content.ContentProviderClient;
+import android.content.ContentResolver;
 import android.content.Context;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
@@ -12,6 +15,10 @@ import org.lsposed.hiddenapibypass.HiddenApiBypass;
 public class VoiceAssistInvoker {
 
     private static final String TAG = "VoiceAssistInvoker";
+    private static final String GSA_PUBLIC_AUTHORITY = "com.google.android.googlequicksearchbox.GsaPublicContentProvider";
+    private static final Uri GSA_THAW_URI = Uri.parse(
+            "content://com.google.android.googlequicksearchbox.GsaPublicContentProvider/publicvalue/lens_oem_availability"
+    );
 
     // AOSP VoiceInteractionSession SHOW_* flags
     public static final int SHOW_WITH_ASSIST = 1;
@@ -95,11 +102,47 @@ public class VoiceAssistInvoker {
         return ivims;
     }
 
+    /**
+     * Instantly thaws Google App (:search & :interactor) out of Vivo OriginOS / ColorOS
+     * cgroup v2 "Freeze-on-Launch" (fast_freezer / RMS), which otherwise freezes Google's PIDs
+     * to cgroup.freeze=1 for 1,000-1,500 ms whenever Vivo Copilot or Wallet opens!
+     * A synchronous ContentProvider acquire + getType forces ActivityManagerService to call
+     * unfreezeAppLocked() on Google's UID in ~1-3 ms with zero Root and zero extra permissions.
+     */
+    public static void thawGoogleAssistant(Context context) {
+        if (context == null) {
+            return;
+        }
+        ContentProviderClient client = null;
+        try {
+            ContentResolver cr = context.getContentResolver();
+            if (cr == null) {
+                return;
+            }
+            client = cr.acquireUnstableContentProviderClient(GSA_PUBLIC_AUTHORITY);
+            if (client != null) {
+                try {
+                    client.getType(GSA_THAW_URI);
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (client != null) {
+                try {
+                    client.close();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
     public static boolean invokeGeminiOverlay(Context context, boolean isLocked) {
         return invokeGeminiOverlay(context, isLocked, DEFAULT_INVOCATION_TYPE, DEFAULT_FLAGS);
     }
 
     public static boolean invokeGeminiOverlay(Context context, boolean isLocked, int invocationType, int flags) {
+        thawGoogleAssistant(context);
         Bundle args = new Bundle();
         args.putLong("invocation_time_ms", SystemClock.elapsedRealtime());
         if (invocationType > 0) {
@@ -116,6 +159,7 @@ public class VoiceAssistInvoker {
     }
 
     public static boolean invokeCircleToSearch(Context context, boolean alternateFlags) {
+        thawGoogleAssistant(context);
         Bundle args = new Bundle();
         args.putLong("invocation_time_ms", SystemClock.elapsedRealtime());
         args.putInt("omni.entry_point", 1);

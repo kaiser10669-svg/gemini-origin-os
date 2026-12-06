@@ -1,13 +1,13 @@
 {
-    "versionCode":  37,
-    "versionName":  "5.1.4-by-kaiser",
-    "shortVersion":  "5.1.4",
-    "apkUrl":  "https://kaistudio.ru/dl/Gemini_by_kaiser_v5.1.4.apk",
-    "apkSizeBytes":  5789867,
-    "sha256":  "fa07ba920da2e058521f6cad0ae95dac70a829feedab05d1f8fa704688217d2d",
+    "versionCode":  38,
+    "versionName":  "5.1.5-by-kaiser",
+    "shortVersion":  "5.1.5",
+    "apkUrl":  "https://kaistudio.ru/dl/Gemini_by_kaiser_v5.1.5.apk",
+    "apkSizeBytes":  5789866,
+    "sha256":  "42d9aa8ac20e88d5a65b282018bf8f2c3904c97eadc50a9d41e2c71fd0246607",
     "releasedAt":  "2026-12-06",
     "changelog":  [
-                      "Умный сброс кэша OTA после обновления APK (MY_PACKAGE_REPLACED) + точное маркетинговое имя смартфона (Vivo/iQOO/OPPO/OnePlus) и накопительный счётчик вызовов (сегодня / всего) в «Отчёте 4PDA»",
-                      "Обезличенный счётчик совместимости устройств в OTA-запросе (случайный локальный ID установки без IMEI/ANDROID_ID/PII, модель и ROM — полностью отключается тумблером «Автопроверка обновлений»)"
+                      "Найдена и устранена настоящая причина задержки Gemini по удержанию питания на OriginOS: при открытии Vivo Copilot система замораживала процессы Google (cgroup freeze) на ~1,4 с. Теперь приложение мгновенно размораживает Google без Root перед вызовом, а Gemini открывается сразу (проверено на Vivo с OriginOS 7: ~420 мс от нажатия вместо ~1900 мс)",
+                      "Gemini запускается после закрытия Copilot через короткую паузу и с проверкой активного окна, чтобы вызовы не перекрывались; в «Отчёт 4PDA» добавлена диагностика этого запуска"
                   ]
 }

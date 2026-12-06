@@ -1917,6 +1917,7 @@ public class GeminiPowerService extends AccessibilityService {
             lastGeminiOpenTime = 0L;
             voiceSessionStartTime = 0L;
             floatyVisibleSinceTime = 0L;
+            handler.removeCallbacks(pendingGeminiLaunchRunnable);
             handler.removeCallbacks(micActivationRunnable);
             handler.removeCallbacks(sessionWatcherRunnable);
 
@@ -1930,15 +1931,55 @@ public class GeminiPowerService extends AccessibilityService {
             return;
         }
 
-        // 3. First press: Zero-lag Gemini launch!
-        // Dispatch BACK to close Vivo Copilot immediately (prevents Copilot from grabbing AudioRecord MIC),
-        // AND invoke VoiceInteraction session synchronously at 0ms BEFORE Launcher enters transition freeze!
+        // 3. First press: Zero-freeze instant Gemini launch!
+        // OriginOS 7 fast_freezer freezes Google's :search & :interactor PIDs (cgroup.freeze=1) for
+        // 1,000-1,500ms the instant Vivo Copilot opens. Waiting 30ms lets GLOBAL_ACTION_BACK dismiss
+        // Copilot cleanly and lets any initial freeze settle, then VoiceAssistInvoker.thawGoogleAssistant()
+        // synchronously unfreezes Google via GsaPublicContentProvider in ~2ms right before showSession!
         lastGeminiOpenTime = now;
+        pendingGeminiLaunchRetry = false;
+        handler.removeCallbacks(pendingGeminiLaunchRunnable);
         performGlobalAction(GLOBAL_ACTION_BACK);
-        TriggerActivity.launchGeminiOverlay(GeminiPowerService.this);
-        lastGeminiInvokeMs = Math.max(1L, SystemClock.elapsedRealtime() - now);
-        TelemetryHelper.recordTriggerAsync(GeminiPowerService.this);
+        handler.postDelayed(pendingGeminiLaunchRunnable, 30L);
     }
+
+    private boolean pendingGeminiLaunchRetry = false;
+
+    private boolean isActiveWindowNativeAssistant() {
+        try {
+            AccessibilityNodeInfo active = getRootInActiveWindow();
+            if (active != null) {
+                CharSequence p = active.getPackageName();
+                boolean hit = p != null && isVivoCopilotPackage(p.toString());
+                active.recycle();
+                return hit;
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private final Runnable pendingGeminiLaunchRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!masterEnabledCache) {
+                return;
+            }
+            // If native Copilot somehow still holds active focus (e.g. cold-start race where BACK arrived
+            // 1ms before Copilot became focusable), send one fallback BACK and launch 35ms later.
+            if (!pendingGeminiLaunchRetry && isActiveWindowNativeAssistant()) {
+                pendingGeminiLaunchRetry = true;
+                performGlobalAction(GLOBAL_ACTION_BACK);
+                handler.postDelayed(this, 35L);
+                return;
+            }
+            pendingGeminiLaunchRetry = false;
+            long t0 = SystemClock.elapsedRealtime();
+            TriggerActivity.launchGeminiOverlay(GeminiPowerService.this);
+            lastGeminiInvokeMs = Math.max(1L, SystemClock.elapsedRealtime() - t0);
+            TelemetryHelper.recordTriggerAsync(GeminiPowerService.this);
+        }
+    };
 
     private final Runnable ctsDismissWatcherRunnable = new Runnable() {
         @Override

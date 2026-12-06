@@ -151,6 +151,7 @@ function Wait-ForDevice {
 
 function Resolve-LatestApk {
     $localCandidates = @(
+        (Join-Path $PSScriptRoot '..\releases\Gemini_by_kaiser_v5.1.5.apk'),
         (Join-Path $PSScriptRoot '..\releases\Gemini_by_kaiser_v5.1.4.apk'),
         (Join-Path $PSScriptRoot 'Gemini_by_kaiser_v5.1.4.apk'),
         (Join-Path $PSScriptRoot '..\releases\Gemini_by_kaiser_v5.1.3.apk'),
