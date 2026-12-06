@@ -11,13 +11,17 @@
 [![Root](https://img.shields.io/badge/Root-NOT%20REQUIRED-brightgreen?style=for-the-badge)](#)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
 
-[📖 Понятный пошаговый гайд (RU)](docs/GUIDE_RU.md) | [🛠️ Скрипт для ПК (1 клик)](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) | [📥 Скачать APK v5.1.0](releases/Gemini_by_kaiser_v5.1.0.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
+[📖 Понятный пошаговый гайд (RU)](docs/GUIDE_RU.md) | [🛠️ Скрипт для ПК (1 клик)](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) | [📥 Скачать APK v5.1.1](releases/Gemini_by_kaiser_v5.1.1.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
 
 ---
 
 </div>
 
-### 🆕 Что нового в v5.1.0 (Фикс 2× питания → Circle to Search, глубокий аудит и 6 плиток шторки):
+### 🆕 Что нового в v5.1.1 (Надёжные фоновые уведомления об обновлениях + Фикс 2× питания → Circle to Search):
+- 🔔 **Полностью переработанная фоновая доставка уведомлений об обновлениях (даже при закрытом приложении):**
+  - Добавлен системный **`UpdateCheckJobService` (`JobScheduler`, каждые 30 мин, `setPersisted(true)` — работает после перезагрузки и Doze)** + исправлен `UpdateAlarmReceiver` с `goAsync()` (раньше Android обрывал фоновый HTTPS-запрос до завершения) и переведён на `ELAPSED_REALTIME_WAKEUP`;
+  - Убран флаг `setOngoing(true)`, из-за которого OriginOS молча прятала пуш в свёрнутой фоновой шторке, создан чистый heads-up канал `kai_ota_alerts_v2`, интервал проверки сокращён с 90 мин до **25 мин**;
+  - В **Система → Обновления** добавлена строка статуса **«Пуш-уведомления об обновлениях»** с проверкой `areNotificationsEnabled()` и кнопкой **1-клик теста уведомления** (плюс проверка в Индексе готовности на Пульте).
 - 🎯 **Полностью переработанный перехват «Двойной клик питания → Circle to Search»:**
   - Устранены все 6 причин сбоев: ожидание холодного старта `Vivo / FinShell Wallet` (`650 мс`), фокус-пауза `75 мс` перед отправкой `BACK`, точный расчёт `FLAG_SECURE` выхода платёжного слоя с тюнером скорости (`Быстро 240 мс` / `Надёжно 360 мс` / `Макс 500 мс`), **самопроверка и авто-повтор запуска CTS**, защита экрана настроек Wallet от вылета при `TYPE_WINDOWS_CHANGED` и возвращение `com.vivo.quickpay` / `com.vivo.pay` под защиту Anti-Brick!
   - На двойное нажатие питания теперь можно назначить **любое из 12 действий**, а прямо в карточке есть **живая диагностика**, кнопка **«Тест Circle to Search»** и **«Починить Wallet»** (1-клик восстановление `QuickPay` через Shizuku).

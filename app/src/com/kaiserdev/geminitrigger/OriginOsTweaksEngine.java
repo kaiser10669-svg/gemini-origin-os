@@ -1238,11 +1238,13 @@ public final class OriginOsTweaksEngine {
         } catch (Throwable ignored) {
         }
         boolean shizukuOk = ShizukuHelper.isBinderAlive() && ShizukuHelper.hasPermission();
+        boolean notifOk = UpdateNotificationHelper.hasNotificationPermission(context);
 
         audit.items.add(new ReadinessItem("Служба спец. возможностей", a11y ? "Активна" : "Требует включения", a11y, 1));
         audit.items.add(new ReadinessItem("Системные права WRITE_SECURE", writeSecure ? "Выданы" : "Настройте через Shizuku / ПК", writeSecure, 2));
         audit.items.add(new ReadinessItem("Ассистент Google по умолчанию", assistantOk ? "Назначен Google/Gemini" : "По умолчанию китайский ИИ", assistantOk, 3));
         audit.items.add(new ReadinessItem("Защита батареи (Doze Whitelist)", dozeIgnored ? "В белом списке" : "Система может усыплять", dozeIgnored, 4));
+        audit.items.add(new ReadinessItem("Уведомления об обновлениях", notifOk ? "Разрешены (JobScheduler)" : "Включите в настройках", notifOk, 6));
         audit.items.add(new ReadinessItem("Права поверх окон (Overlay)", overlayPerm ? "Разрешено" : "Нужно для планки/окон", overlayPerm, 5));
         audit.items.add(new ReadinessItem("Привилегии Shizuku UserService", shizukuOk ? "Подключён" : "Опционально для Лаб/очистки", shizukuOk, 2));
 

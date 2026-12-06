@@ -52,6 +52,10 @@
 -keep class com.kaiserdev.geminitrigger.EliteUiComponents$ChargingCurveView { *; }
 -keep class com.kaiserdev.geminitrigger.UpdateNotificationHelper { *; }
 -keep class com.kaiserdev.geminitrigger.UpdateAlarmReceiver { *; }
+-keep class com.kaiserdev.geminitrigger.UpdateCheckJobService { *; }
+-keep public class * extends android.app.job.JobService {
+    public *;
+}
 -keep class * extends android.location.GnssStatus$Callback {
     public *;
 }

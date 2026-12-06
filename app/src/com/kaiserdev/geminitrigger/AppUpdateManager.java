@@ -49,7 +49,7 @@ public final class AppUpdateManager {
     private static final String KEY_CACHED_DATE = "cached_date";
     private static final String KEY_CACHED_NOTES = "cached_changelog";
 
-    private static final long AUTO_CHECK_INTERVAL_MS = 90L * 60L * 1000L; // 90 minutes for fast OTA delivery
+    private static final long AUTO_CHECK_INTERVAL_MS = 25L * 60L * 1000L; // 25 minutes for fast background OTA notifications
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
 

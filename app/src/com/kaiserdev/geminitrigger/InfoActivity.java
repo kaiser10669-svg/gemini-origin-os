@@ -141,6 +141,7 @@ public class InfoActivity extends Activity {
     private TextView tvCockpitUpdateText;
     private TextView tvUpdateTitle;
     private TextView tvUpdateSub;
+    private TextView tvNotifStateSub;
     private AppUpdateManager.UpdateInfo latestUpdateInfo;
     private boolean pendingInstallAfterPermission = false;
     private boolean awaitingShizukuReturn = false;
@@ -406,7 +407,7 @@ public class InfoActivity extends Activity {
         refreshLabMiniDashboard();
         UpdateNotificationHelper.ensureChannel(this);
         UpdateNotificationHelper.schedulePeriodicAlarm(this);
-        if (Build.VERSION.SDK_INT >= 33 && !UpdateNotificationHelper.hasNotificationPermission(this)) {
+        if (Build.VERSION.SDK_INT >= 33 && !UpdateNotificationHelper.hasRuntimeNotificationPermission(this)) {
             try {
                 requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, REQ_POST_NOTIFICATIONS);
             } catch (Throwable ignored) {
@@ -431,7 +432,7 @@ public class InfoActivity extends Activity {
                     }
                 }
             }, 260L);
-        } else if (GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WHATS_NEW_SHOWN_CODE, 0) < 33) {
+        } else if (GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WHATS_NEW_SHOWN_CODE, 0) < 34) {
             shell.postDelayed(new Runnable() {
                 @Override
                 public void run() {
@@ -2353,6 +2354,8 @@ public class InfoActivity extends Activity {
         updateSheet.addView(createRowDivider(dpInt(64)));
         updateSheet.addView(createAutoUpdateToggleRow());
         updateSheet.addView(createRowDivider(dpInt(64)));
+        updateSheet.addView(createUpdateNotifCheckRow());
+        updateSheet.addView(createRowDivider(dpInt(64)));
         updateSheet.addView(createSheetNavRow(
                 EliteUiComponents.ICON_INFO_STUDIO,
                 "Что нового в v" + shortCurVer,
@@ -2490,6 +2493,78 @@ public class InfoActivity extends Activity {
         page.addView(colophon);
         sv.addView(page);
         return sv;
+    }
+
+    private View createUpdateNotifCheckRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dpInt(16), dpInt(13), dpInt(16), dpInt(13));
+        row.setClickable(true);
+
+        row.addView(new EliteUiComponents.MonochromeIconWell(this, EliteUiComponents.ICON_BELL_BOOST, 34, false));
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        colLp.setMargins(dpInt(14), 0, dpInt(8), 0);
+        col.setLayoutParams(colLp);
+
+        TextView tvT = new TextView(this);
+        tvT.setText("Пуш-уведомления об обновлениях");
+        AppTypography.applyRowTitle(tvT);
+        col.addView(tvT);
+
+        tvNotifStateSub = new TextView(this);
+        boolean ok = UpdateNotificationHelper.hasNotificationPermission(this);
+        tvNotifStateSub.setText(ok
+                ? "Разрешены · фоновая проверка каждые 25–30 мин (тап — тест)"
+                : "Заблокированы системой · нажмите, чтобы включить");
+        AppTypography.applyBody(tvNotifStateSub);
+        tvNotifStateSub.setTextColor(ok ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_LED_AMBER);
+        tvNotifStateSub.setPadding(0, dpInt(2), 0, 0);
+        col.addView(tvNotifStateSub);
+        row.addView(col);
+
+        TextView chev = new TextView(this);
+        chev.setText("›");
+        chev.setTextSize(20f);
+        chev.setTextColor(EliteUiComponents.COL_TERTIARY);
+        row.addView(chev);
+
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                HapticEngine.playClick(InfoActivity.this, v);
+                if (!UpdateNotificationHelper.hasRuntimeNotificationPermission(InfoActivity.this)
+                        && Build.VERSION.SDK_INT >= 33) {
+                    try {
+                        requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, REQ_POST_NOTIFICATIONS);
+                    } catch (Throwable ignored) {
+                    }
+                    showObsidianBanner("Разрешите уведомления в системном окне (или откроем настройки)", true);
+                    return;
+                }
+                if (!UpdateNotificationHelper.hasNotificationPermission(InfoActivity.this)) {
+                    showObsidianBanner("Включите уведомления и баннеры для Gemini by kaiser", false);
+                    UpdateNotificationHelper.openNotificationSettings(InfoActivity.this);
+                    return;
+                }
+                boolean sent = UpdateNotificationHelper.sendTestNotification(InfoActivity.this);
+                showObsidianBanner(
+                        sent ? "Тестовое уведомление отправлено в шторку!" : "Не удалось отправить — проверьте настройки уведомлений",
+                        sent
+                );
+            }
+        });
+        row.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                UpdateNotificationHelper.openNotificationSettings(InfoActivity.this);
+                return true;
+            }
+        });
+        return row;
     }
 
     private ScrollView createCleanScrollView() {
@@ -3262,6 +3337,13 @@ public class InfoActivity extends Activity {
         if (tvBlacklistSub != null) {
             int blkCount = GeminiPowerService.getExcludedPackages(this).size();
             tvBlacklistSub.setText("Авто-пауза перехватов и сенсоров (" + blkCount + " в списке)");
+        }
+        if (tvNotifStateSub != null) {
+            boolean notifOk = UpdateNotificationHelper.hasNotificationPermission(this);
+            tvNotifStateSub.setText(notifOk
+                    ? "Разрешены · фоновая проверка каждые 25–30 мин (тап — тест)"
+                    : "Заблокированы системой · нажмите, чтобы включить");
+            tvNotifStateSub.setTextColor(notifOk ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_LED_AMBER);
         }
         if (tvPowerCtsDiagStatus != null) {
             boolean walletDisabled = OriginOsTweaksEngine.isAnyPowerWalletPackageDisabled(this);
@@ -4740,7 +4822,7 @@ public class InfoActivity extends Activity {
             dialog.getWindow().setDimAmount(0.76f);
         }
 
-        final int codeToSave = (int) Math.max(33L, AppUpdateManager.getCurrentVersionCode(this));
+        final int codeToSave = (int) Math.max(34L, AppUpdateManager.getCurrentVersionCode(this));
         final Runnable markShown = new Runnable() {
             @Override
             public void run() {
@@ -4778,6 +4860,11 @@ public class InfoActivity extends Activity {
         card.addView(tvTitle);
 
         card.addView(createWelcomePillarRow(
+                EliteUiComponents.ICON_BELL_BOOST,
+                "Надёжные фоновые пуш-уведомления об обновлениях",
+                "Добавлен системный JobScheduler (каждые 30 мин даже при закрытом приложении и после перезагрузки), goAsync() Wakeup-будильник, проверка при разблокировке каждые 25 мин и новый heads-up канал (без скрытия в фоновой шторке OriginOS) + 1-клик тест уведомлений в «Системе»."
+        ));
+        card.addView(createWelcomePillarRow(
                 EliteUiComponents.ICON_DOUBLE_PRESS,
                 "Переработанный двойной клик питания → Circle to Search",
                 "Исправлены все 6 причин сбоев: ожидание холодного старта Wallet (650 мс), фокус-пауза перед BACK, учёт FLAG_SECURE с тюнером скорости (240 / 360 / 500 мс), авто-проверка и авто-повтор запуска CTS, защита настроек Wallet от перехвата и защита QuickPay в Anti-Brick очистке."
@@ -4791,11 +4878,6 @@ public class InfoActivity extends Activity {
                 EliteUiComponents.ICON_BROOM_TURBO,
                 "Глубокий аудит ошибок + перезапуск Google/CTS",
                 "Исправлен краш Direct Boot при перезагрузке, краш импорта Float в JSON-профиле, видимость ColorOS-пакетов на Android 11–17 и экономия батареи сенсоров на локскрине. В «Турбо-кэш» добавлен 1-клик перезапуск Google + CTS, а в «Быстрый промпт» — вставка из буфера и прямая отправка в чат."
-        ));
-        card.addView(createWelcomePillarRow(
-                EliteUiComponents.ICON_READINESS_SHIELD,
-                "Полная поддержка OriginOS и ColorOS China",
-                "Синхронизация системных ключей кнопки питания ColorOS, кнопка «Починить Wallet» в 1 клик через Shizuku и живая диагностика двойного нажатия на вкладке «Жесты» и в отчёте 4PDA."
         ));
 
         TextView tvThanks = new TextView(this);

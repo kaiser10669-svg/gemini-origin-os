@@ -5,26 +5,34 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.app.job.JobInfo;
+import android.app.job.JobScheduler;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.media.AudioAttributes;
+import android.media.RingtoneManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.text.TextUtils;
 
 /**
- * High-visibility ("aggressive") OTA Update Notification Engine.
- * - Creates an IMPORTANCE_HIGH heads-up channel with sound + double-pulse vibration + lockscreen badge.
- * - Pins a persistent reminder notification with a 1-tap "Обновить сейчас" action button.
- * - Re-alerts every 2 hours while the installed version remains older than kaistudio.ru's manifest.
- * - Auto-dismisses immediately once the user installs the latest version (or disables auto-check / Master Switch).
+ * Reliable Background OTA Update Notification Engine for OriginOS & ColorOS.
+ * - Uses native persistent JobScheduler (30 min, NETWORK_TYPE_ANY) + goAsync() AlarmManager backup (45 min).
+ * - Creates an IMPORTANCE_HIGH heads-up channel (non-ongoing so OriginOS never hides it in background tray!).
+ * - Verifies BOTH POST_NOTIFICATIONS runtime permission AND system areNotificationsEnabled() + channel state.
+ * - Re-alerts every 2 hours while a newer release remains uninstalled and auto-clears once updated.
  */
 public final class UpdateNotificationHelper {
 
-    public static final String CHANNEL_ID = "kai_ota_urgent_v1";
+    public static final String CHANNEL_ID = "kai_ota_alerts_v2";
     public static final int NOTIF_ID = 38091;
+    public static final int TEST_NOTIF_ID = 38092;
 
     private static final String PREFS_NAME = "gemini_update_notif_prefs";
     private static final String KEY_LAST_NOTIF_TS = "last_notif_ts";
@@ -33,7 +41,8 @@ public final class UpdateNotificationHelper {
     private static final String KEY_LAST_POPUP_CODE = "last_popup_code";
 
     private static final long RENOTIFY_INTERVAL_MS = 2L * 60L * 60L * 1000L; // Re-alert every 2 hours until updated
-    private static final long ALARM_INTERVAL_MS = 3L * 60L * 60L * 1000L;    // Background AlarmManager backup every 3 hours
+    private static final long ALARM_INTERVAL_MS = 45L * 60L * 1000L;         // Backup wakeup alarm every 45 min
+    private static final long JOB_INTERVAL_MS = 30L * 60L * 1000L;           // JobScheduler every 30 min
 
     private UpdateNotificationHelper() {
     }
@@ -43,10 +52,53 @@ public final class UpdateNotificationHelper {
             return false;
         }
         if (Build.VERSION.SDK_INT >= 33) {
+            if (context.checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                    != PackageManager.PERMISSION_GRANTED) {
+                return false;
+            }
+        }
+        try {
+            NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null && !nm.areNotificationsEnabled()) {
+                return false;
+            }
+            if (nm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationChannel ch = nm.getNotificationChannel(CHANNEL_ID);
+                if (ch != null && ch.getImportance() == NotificationManager.IMPORTANCE_NONE) {
+                    return false;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return true;
+    }
+
+    public static boolean hasRuntimeNotificationPermission(Context context) {
+        if (context == null) {
+            return false;
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
             return context.checkSelfPermission("android.permission.POST_NOTIFICATIONS")
                     == PackageManager.PERMISSION_GRANTED;
         }
         return true;
+    }
+
+    public static void openNotificationSettings(Context context) {
+        if (context == null) return;
+        try {
+            Intent intent = new Intent();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                intent.setAction(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                intent.putExtra(Settings.EXTRA_APP_PACKAGE, context.getPackageName());
+            } else {
+                intent.setAction(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                intent.setData(Uri.parse("package:" + context.getPackageName()));
+            }
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(intent);
+        } catch (Throwable ignored) {
+        }
     }
 
     public static void ensureChannel(Context context) {
@@ -63,16 +115,25 @@ public final class UpdateNotificationHelper {
             }
             NotificationChannel ch = new NotificationChannel(
                     CHANNEL_ID,
-                    "Важные обновления Gemini by kaiser",
+                    "Обновления Gemini by kaiser",
                     NotificationManager.IMPORTANCE_HIGH
             );
-            ch.setDescription("Срочные уведомления о выходе новых версий с исправлениями для OriginOS и ColorOS");
+            ch.setDescription("Уведомления о выходе новых версий Gemini by kaiser для OriginOS и ColorOS");
             ch.enableVibration(true);
             ch.setVibrationPattern(new long[]{0L, 180L, 90L, 220L});
             ch.enableLights(true);
-            ch.setLightColor(Color.rgb(243, 212, 142));
+            ch.setLightColor(Color.rgb(91, 149, 255));
             ch.setShowBadge(true);
             ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+            try {
+                Uri sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+                AudioAttributes aa = new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build();
+                ch.setSound(sound, aa);
+            } catch (Throwable ignored) {
+            }
             nm.createNotificationChannel(ch);
         } catch (Throwable ignored) {
         }
@@ -95,22 +156,74 @@ public final class UpdateNotificationHelper {
         if (context == null || remoteCode <= 0L) {
             return false;
         }
-        SharedPreferences sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        long lastCode = sp.getLong(KEY_LAST_POPUP_CODE, 0L);
-        long lastTs = sp.getLong(KEY_LAST_POPUP_TS, 0L);
-        long now = System.currentTimeMillis();
-        return remoteCode > lastCode || (now - lastTs) >= RENOTIFY_INTERVAL_MS;
+        try {
+            SharedPreferences sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            long lastCode = sp.getLong(KEY_LAST_POPUP_CODE, 0L);
+            long lastTs = sp.getLong(KEY_LAST_POPUP_TS, 0L);
+            long now = System.currentTimeMillis();
+            return remoteCode > lastCode || (now - lastTs) >= RENOTIFY_INTERVAL_MS;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     public static void markInAppPopupShown(Context context, long remoteCode) {
         if (context == null) {
             return;
         }
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .putLong(KEY_LAST_POPUP_CODE, remoteCode)
-                .putLong(KEY_LAST_POPUP_TS, System.currentTimeMillis())
-                .apply();
+        try {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putLong(KEY_LAST_POPUP_CODE, remoteCode)
+                    .putLong(KEY_LAST_POPUP_TS, System.currentTimeMillis())
+                    .apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static boolean sendTestNotification(Context context) {
+        if (context == null) {
+            return false;
+        }
+        Context appCtx = context.getApplicationContext();
+        if (!hasNotificationPermission(appCtx)) {
+            return false;
+        }
+        ensureChannel(appCtx);
+        try {
+            NotificationManager nm = (NotificationManager) appCtx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return false;
+
+            Intent openIntent = new Intent(appCtx, InfoActivity.class);
+            openIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                piFlags |= PendingIntent.FLAG_IMMUTABLE;
+            }
+            PendingIntent pi = PendingIntent.getActivity(appCtx, 38102, openIntent, piFlags);
+
+            Notification.Builder b = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                    ? new Notification.Builder(appCtx, CHANNEL_ID)
+                    : new Notification.Builder(appCtx);
+            b.setSmallIcon(R.drawable.ic_qs_gemini)
+                    .setColor(0xFF5B95FF)
+                    .setContentTitle("Уведомления обновлений работают ✓")
+                    .setContentText("Как только выйдет новая версия Gemini by kaiser, вы сразу получите такое уведомление.")
+                    .setStyle(new Notification.BigTextStyle().bigText(
+                            "Фоновая проверка включена (JobScheduler каждые 30 мин + при разблокировке экрана). "
+                                    + "Как только на kaistudio.ru выйдет обновление, телефон сам сообщит вам об этом."))
+                    .setContentIntent(pi)
+                    .setAutoCancel(true)
+                    .setVisibility(Notification.VISIBILITY_PUBLIC)
+                    .setPriority(Notification.PRIORITY_HIGH)
+                    .setWhen(System.currentTimeMillis())
+                    .setShowWhen(true)
+                    .setDefaults(Notification.DEFAULT_SOUND | Notification.DEFAULT_VIBRATE);
+            nm.notify(TEST_NOTIF_ID, b.build());
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     public static void showUpdateNotification(Context context, AppUpdateManager.UpdateInfo info, boolean forceBuzz) {
@@ -166,13 +279,13 @@ public final class UpdateNotificationHelper {
             }
             PendingIntent contentPi = PendingIntent.getActivity(appCtx, 38101, openIntent, piFlags);
 
-            String title = "⚡ Срочно обновите Gemini by kaiser до v" + ver;
-            String shortBody = "Ваша версия v" + cur + " устарела. Нажмите, чтобы скачать и установить v" + ver + " в 1 клик!";
+            String title = "Доступно обновление Gemini by kaiser v" + ver;
+            String shortBody = "Вышла новая версия v" + ver + " (у вас v" + cur + "). Нажмите, чтобы обновить в 1 клик.";
             String fullBody = shortBody;
             if (!TextUtils.isEmpty(info.changelog)) {
                 String notes = info.changelog.trim();
-                if (notes.length() > 320) {
-                    notes = notes.substring(0, 317) + "...";
+                if (notes.length() > 360) {
+                    notes = notes.substring(0, 357) + "...";
                 }
                 fullBody = shortBody + "\n\n" + notes;
             }
@@ -181,18 +294,20 @@ public final class UpdateNotificationHelper {
                     ? new Notification.Builder(appCtx, CHANNEL_ID)
                     : new Notification.Builder(appCtx);
 
+            // Non-ongoing + IMPORTANCE_HIGH guarantees a visible heads-up banner on OriginOS & ColorOS
+            // (OriginOS silently collapses setOngoing(true) notifications into a hidden background tray!)
             b.setSmallIcon(R.drawable.ic_qs_gemini)
-                    .setColor(0xFF4C8DFF)
+                    .setColor(0xFF5B95FF)
                     .setContentTitle(title)
                     .setContentText(shortBody)
                     .setStyle(new Notification.BigTextStyle().bigText(fullBody).setBigContentTitle(title))
                     .setContentIntent(contentPi)
-                    .setOngoing(true)
-                    .setAutoCancel(false)
+                    .setOngoing(false)
+                    .setAutoCancel(true)
                     .setOnlyAlertOnce(false)
-                    .setCategory(Notification.CATEGORY_REMINDER)
+                    .setCategory(Notification.CATEGORY_RECOMMENDATION)
                     .setVisibility(Notification.VISIBILITY_PUBLIC)
-                    .setPriority(Notification.PRIORITY_MAX)
+                    .setPriority(Notification.PRIORITY_HIGH)
                     .setWhen(now)
                     .setShowWhen(true)
                     .setDefaults(Notification.DEFAULT_SOUND | Notification.DEFAULT_VIBRATE);
@@ -204,7 +319,7 @@ public final class UpdateNotificationHelper {
             ).build();
             b.addAction(updateAction);
 
-            // Cancel first so Android reliably triggers a fresh heads-up popup banner on re-alert
+            // Cancel first so Android reliably triggers a fresh heads-up banner on new releases
             nm.cancel(NOTIF_ID);
             nm.notify(NOTIF_ID, b.build());
 
@@ -243,8 +358,30 @@ public final class UpdateNotificationHelper {
         if (context == null) {
             return;
         }
+        Context appCtx = context.getApplicationContext();
+
+        // 1. Primary: Persistent JobScheduler (survives Doze, swiped app, and reboots)
         try {
-            Context appCtx = context.getApplicationContext();
+            JobScheduler js = (JobScheduler) appCtx.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+            if (js != null) {
+                JobInfo existing = js.getPendingJob(UpdateCheckJobService.JOB_ID);
+                if (existing == null) {
+                    JobInfo job = new JobInfo.Builder(
+                            UpdateCheckJobService.JOB_ID,
+                            new ComponentName(appCtx, UpdateCheckJobService.class)
+                    )
+                            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                            .setPeriodic(JOB_INTERVAL_MS, 10L * 60L * 1000L)
+                            .setPersisted(true)
+                            .build();
+                    js.schedule(job);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+
+        // 2. Secondary backup: Wakeup AlarmManager with goAsync() receiver
+        try {
             AlarmManager am = (AlarmManager) appCtx.getSystemService(Context.ALARM_SERVICE);
             if (am == null) {
                 return;
@@ -255,8 +392,8 @@ public final class UpdateNotificationHelper {
                 flags |= PendingIntent.FLAG_IMMUTABLE;
             }
             PendingIntent pi = PendingIntent.getBroadcast(appCtx, 38109, intent, flags);
-            long firstTrigger = SystemClock.elapsedRealtime() + (30L * 60L * 1000L);
-            am.setInexactRepeating(AlarmManager.ELAPSED_REALTIME, firstTrigger, ALARM_INTERVAL_MS, pi);
+            long firstTrigger = SystemClock.elapsedRealtime() + (20L * 60L * 1000L);
+            am.setInexactRepeating(AlarmManager.ELAPSED_REALTIME_WAKEUP, firstTrigger, ALARM_INTERVAL_MS, pi);
         } catch (Throwable ignored) {
         }
     }

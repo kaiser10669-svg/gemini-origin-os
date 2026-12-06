@@ -1314,10 +1314,8 @@ public class GeminiPowerService extends AccessibilityService {
             if (!masterEnabledCache) {
                 return;
             }
-            if (isScreenInteractiveNow()) {
-                UpdateNotificationHelper.checkAndNotifyInBackground(GeminiPowerService.this, false);
-            }
-            handler.postDelayed(this, 2L * 60L * 60L * 1000L);
+            UpdateNotificationHelper.checkAndNotifyInBackground(GeminiPowerService.this, false);
+            handler.postDelayed(this, 30L * 60L * 1000L);
         }
     };
 
@@ -1394,7 +1392,7 @@ public class GeminiPowerService extends AccessibilityService {
                     if (bottomPillController != null) {
                         bottomPillController.setScreenInteractive(interactive);
                     }
-                    if (Intent.ACTION_USER_PRESENT.equals(action) && masterEnabledCache) {
+                    if (unlocked && masterEnabledCache) {
                         UpdateNotificationHelper.checkAndNotifyInBackground(GeminiPowerService.this, false);
                     }
                 }
