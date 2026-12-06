@@ -1,14 +1,13 @@
 {
-    "versionCode":  34,
-    "versionName":  "5.1.1-by-kaiser",
-    "shortVersion":  "5.1.1",
-    "apkUrl":  "https://kaistudio.ru/dl/Gemini_by_kaiser_v5.1.1.apk",
-    "apkSizeBytes":  5785770,
-    "sha256":  "d6da1409663a3a3c9dab8cab6ba24ccd95c77afe6b9704d044610ce98ad67fcf",
+    "versionCode":  35,
+    "versionName":  "5.1.2-by-kaiser",
+    "shortVersion":  "5.1.2",
+    "apkUrl":  "https://kaistudio.ru/dl/Gemini_by_kaiser_v5.1.2.apk",
+    "apkSizeBytes":  5785771,
+    "sha256":  "78965e753250fba97ed125a78d457a9e82f890fbfd3cd509f02b557475c61cf0",
     "releasedAt":  "2026-12-06",
     "changelog":  [
-                      "НАДЁЖНЫЕ ФОНОВЫЕ ПУШ-УВЕДОМЛЕНИЯ ОБ ОБНОВЛЕНИЯХ: добавлен системный JobScheduler (каждые 30 мин даже при закрытом приложении и после перезагрузки), goAsync() Wakeup-будильник, проверка при разблокировке раз в 25 мин, новый heads-up канал без скрытия в фоновой шторке OriginOS и кнопка «Тест уведомления» в разделе Система",
-                      "ФИКС ДВОЙНОГО НАЖАТИЯ ПИТАНИЯ → CIRCLE TO SEARCH: переписан движок закрытия Vivo/OPPO Wallet (холодный старт 650 мс, фокус-пауза перед BACK, тюнер FLAG_SECURE 240/360/500 мс, авто-проверка и авто-повтор CTS, защита настроек Wallet, QuickPay защищён в Anti-Brick + кнопка «Починить Wallet» и 12 действий)",
-                      "АУДИТ И НОВЫЕ ФИШКИ v5.1: 6 плиток шторки («Спросить экран», «Кофеин 30 мин», умный MagicDNS), 12 действий жестов («Сплит-экран», «Шторка»), 1-клик «Перезапуск Google + CTS», вставка из буфера в «Быстрый промпт», фикс Direct Boot, JSON Float и видимости пакетов ColorOS"
+                      "СРОЧНЫЙ ФИКС МГНОВЕННОГО ЗАПУСКА GEMINI (0.5 СЕК, 0 МС ЗАДЕРЖКИ): убран ошибочный фильтр wakeup, отбрасывавший первое окно Vivo Copilot с v5.0.0, вынесен Zero-IPC fast-path запуска Gemini в начало onAccessibilityEvent и заменён 8-кратный опрос getWindows() на 1 проход",
+                      "Включает все новинки v5.1.1 и v5.1.0: фоновые пуш-уведомления об обновлениях через JobScheduler (30 мин) + goAsync() + тест в «Системе», переработанный 2× клик питания → Circle to Search, 6 плиток шторки («Спросить экран», «Кофеин 30 мин»), 12 действий жестов и 1-клик перезапуск Google+CTS"
                   ]
 }

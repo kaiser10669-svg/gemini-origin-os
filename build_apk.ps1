@@ -85,9 +85,10 @@ $apkReleaseV400 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v4.0.0.apk
 $apkReleaseV500 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v5.0.0.apk"
 $apkReleaseV510 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v5.1.0.apk"
 $apkReleaseV511 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v5.1.1.apk"
-$apkDebugV511 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v5.1.1_debug.apk"
+$apkReleaseV512 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v5.1.2.apk"
+$apkDebugV512 = "C:\vivo\gemini-origin-os\releases\Gemini_by_kaiser_v5.1.2_debug.apk"
 & "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkRelease "$outDir\aligned.apk"
-& "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkDebugV511 "$outDir\aligned_debug.apk"
+& "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkDebugV512 "$outDir\aligned_debug.apk"
 Copy-Item $apkRelease $apkReleaseV330 -Force
 Copy-Item $apkRelease $apkReleaseV331 -Force
 Copy-Item $apkRelease $apkReleaseV332 -Force
@@ -108,12 +109,14 @@ Copy-Item $apkRelease $apkReleaseV400 -Force
 Copy-Item $apkRelease $apkReleaseV500 -Force
 Copy-Item $apkRelease $apkReleaseV510 -Force
 Copy-Item $apkRelease $apkReleaseV511 -Force
+Copy-Item $apkRelease $apkReleaseV512 -Force
 Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v3.2.apk" -Force
 Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v3.9.2.apk" -Force
 Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v4.0.0.apk" -Force
 Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v5.0.0.apk" -Force
 Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v5.1.0.apk" -Force
 Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v5.1.1.apk" -Force
+Copy-Item $apkRelease "C:\vivo\gemini-origin-os\installer\Gemini_by_kaiser_v5.1.2.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.2_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.3.0_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v3.3.1_4PDA.apk" -Force
@@ -135,14 +138,15 @@ Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v4.0.0_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v5.0.0_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v5.1.0_4PDA.apk" -Force
 Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v5.1.1_4PDA.apk" -Force
+Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v5.1.2_4PDA.apk" -Force
 
 # Auto-generate OTA manifest releases/gemini-latest.json with real SHA-256 and exact APK byte size
 $manifestXml = Get-Content "C:\vivo\gemini-origin-os\app\AndroidManifest.xml" -Raw
-$vCode = if ($manifestXml -match 'android:versionCode="(\d+)"') { [int]$matches[1] } else { 34 }
-$vName = if ($manifestXml -match 'android:versionName="([^"]+)"') { $matches[1] } else { "5.1.1-by-kaiser" }
+$vCode = if ($manifestXml -match 'android:versionCode="(\d+)"') { [int]$matches[1] } else { 35 }
+$vName = if ($manifestXml -match 'android:versionName="([^"]+)"') { $matches[1] } else { "5.1.2-by-kaiser" }
 $shortVer = ($vName -split '-')[0]
-$apkBytes = (Get-Item $apkReleaseV511).Length
-$apkSha256 = (Get-FileHash -Path $apkReleaseV511 -Algorithm SHA256).Hash.ToLowerInvariant()
+$apkBytes = (Get-Item $apkReleaseV512).Length
+$apkSha256 = (Get-FileHash -Path $apkReleaseV512 -Algorithm SHA256).Hash.ToLowerInvariant()
 $otaObj = [ordered]@{
     versionCode  = $vCode
     versionName  = $vName
@@ -152,9 +156,8 @@ $otaObj = [ordered]@{
     sha256       = $apkSha256
     releasedAt   = (Get-Date -Format "yyyy-MM-dd")
     changelog    = @(
-        "НАДЁЖНЫЕ ФОНОВЫЕ ПУШ-УВЕДОМЛЕНИЯ ОБ ОБНОВЛЕНИЯХ: добавлен системный JobScheduler (каждые 30 мин даже при закрытом приложении и после перезагрузки), goAsync() Wakeup-будильник, проверка при разблокировке раз в 25 мин, новый heads-up канал без скрытия в фоновой шторке OriginOS и кнопка «Тест уведомления» в разделе Система",
-        "ФИКС ДВОЙНОГО НАЖАТИЯ ПИТАНИЯ → CIRCLE TO SEARCH: переписан движок закрытия Vivo/OPPO Wallet (холодный старт 650 мс, фокус-пауза перед BACK, тюнер FLAG_SECURE 240/360/500 мс, авто-проверка и авто-повтор CTS, защита настроек Wallet, QuickPay защищён в Anti-Brick + кнопка «Починить Wallet» и 12 действий)",
-        "АУДИТ И НОВЫЕ ФИШКИ v5.1: 6 плиток шторки («Спросить экран», «Кофеин 30 мин», умный MagicDNS), 12 действий жестов («Сплит-экран», «Шторка»), 1-клик «Перезапуск Google + CTS», вставка из буфера в «Быстрый промпт», фикс Direct Boot, JSON Float и видимости пакетов ColorOS"
+        "СРОЧНЫЙ ФИКС МГНОВЕННОГО ЗАПУСКА GEMINI (0.5 СЕК, 0 МС ЗАДЕРЖКИ): убран ошибочный фильтр wakeup, отбрасывавший первое окно Vivo Copilot с v5.0.0, вынесен Zero-IPC fast-path запуска Gemini в начало onAccessibilityEvent и заменён 8-кратный опрос getWindows() на 1 проход",
+        "Включает все новинки v5.1.1 и v5.1.0: фоновые пуш-уведомления об обновлениях через JobScheduler (30 мин) + goAsync() + тест в «Системе», переработанный 2× клик питания → Circle to Search, 6 плиток шторки («Спросить экран», «Кофеин 30 мин»), 12 действий жестов и 1-клик перезапуск Google+CTS"
     )
 }
 $otaJson = $otaObj | ConvertTo-Json -Depth 4

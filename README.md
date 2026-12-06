@@ -11,13 +11,19 @@
 [![Root](https://img.shields.io/badge/Root-NOT%20REQUIRED-brightgreen?style=for-the-badge)](#)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
 
-[📖 Понятный пошаговый гайд (RU)](docs/GUIDE_RU.md) | [🛠️ Скрипт для ПК (1 клик)](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) | [📥 Скачать APK v5.1.1](releases/Gemini_by_kaiser_v5.1.1.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
+[📖 Понятный пошаговый гайд (RU)](docs/GUIDE_RU.md) | [🛠️ Скрипт для ПК (1 клик)](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) | [📥 Скачать APK v5.1.2](releases/Gemini_by_kaiser_v5.1.2.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
 
 ---
 
 </div>
 
-### 🆕 Что нового в v5.1.1 (Надёжные фоновые уведомления об обновлениях + Фикс 2× питания → Circle to Search):
+### 🆕 Что нового в v5.1.2 (Мгновенный запуск Gemini 0,5 с + Zero-IPC Fast-Path):
+- ⚡ **Исправлено запаздывание запуска Gemini по удержанию кнопки питания:**
+  - Убран ошибочный фильтр `c.contains("wakeup")` (попавший в `v5.0.0`), который отбрасывал первое системное окно пробуждения `Vivo Copilot` на 0,5 с;
+  - Перехват `Vivo Copilot` / `OPPO Breeno` вынесен в самый верх `onAccessibilityEvent()` (**Zero-IPC Fast-Path** — 0 вызовов `getWindows()` до запуска Gemini);
+  - 8-кратный циклический опрос `getWindows()` при поиске Wallet заменён на **1 быстрый проход** с анти-шторм защитой (`80 мс`).
+
+### Что было в v5.1.1 (Надёжные фоновые уведомления об обновлениях + Фикс 2× питания → Circle to Search):
 - 🔔 **Полностью переработанная фоновая доставка уведомлений об обновлениях (даже при закрытом приложении):**
   - Добавлен системный **`UpdateCheckJobService` (`JobScheduler`, каждые 30 мин, `setPersisted(true)` — работает после перезагрузки и Doze)** + исправлен `UpdateAlarmReceiver` с `goAsync()` (раньше Android обрывал фоновый HTTPS-запрос до завершения) и переведён на `ELAPSED_REALTIME_WAKEUP`;
   - Убран флаг `setOngoing(true)`, из-за которого OriginOS молча прятала пуш в свёрнутой фоновой шторке, создан чистый heads-up канал `kai_ota_alerts_v2`, интервал проверки сокращён с 90 мин до **25 мин**;
