@@ -2,9 +2,11 @@ package com.kaiserdev.geminitrigger;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
@@ -17,7 +19,81 @@ import android.widget.TextView;
  */
 public final class InfoModalsHelper {
 
+    public static final String TELEGRAM_CHANNEL_URL = "https://t.me/kaiStudi";
+
     private InfoModalsHelper() {
+    }
+
+    public static void openTelegramChannel(Activity activity) {
+        if (activity == null) return;
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(TELEGRAM_CHANNEL_URL));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity.startActivity(i);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * High-visibility Quiet Luxury Obsidian-Sapphire CTA banner inviting users to join https://t.me/kaiStudi.
+     */
+    public static LinearLayout createTelegramCommunityBanner(final Activity activity, float dp) {
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setPadding(dpInt(dp, 13), dpInt(dp, 11), dpInt(dp, 12), dpInt(dp, 11));
+        box.setBackground(new EliteUiComponents.MachinedGlassDrawable(
+                dp, 16f,
+                0xCC0E1C2D, 0xCC0A1320,
+                0x6638BDF8, 0x2638BDF8, 0x1038BDF8
+        ));
+        box.setClickable(true);
+        EliteUiComponents.attachPressPhysics(box, 0.965f);
+        box.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                HapticEngine.playClick(activity, v);
+                openTelegramChannel(activity);
+            }
+        });
+
+        LinearLayout txtCol = new LinearLayout(activity);
+        txtCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        tLp.setMargins(0, 0, dpInt(dp, 10), 0);
+        txtCol.setLayoutParams(tLp);
+
+        TextView tvTitle = new TextView(activity);
+        tvTitle.setText("Telegram-канал KAI Studio");
+        tvTitle.setTextSize(13f);
+        tvTitle.setTypeface(AppTypography.semiBold(activity));
+        tvTitle.setTextColor(0xFFF4F9FF);
+        txtCol.addView(tvTitle);
+
+        TextView tvLink = new TextView(activity);
+        tvLink.setText("t.me/kaiStudi · Обновления, фишки и поддержка");
+        tvLink.setTextSize(11f);
+        tvLink.setTypeface(AppTypography.regular(activity));
+        tvLink.setTextColor(0xFF7DD3FC);
+        tvLink.setPadding(0, dpInt(dp, 2), 0, 0);
+        txtCol.addView(tvLink);
+        box.addView(txtCol);
+
+        TextView btnJoin = new TextView(activity);
+        btnJoin.setText("Вступить ↗");
+        btnJoin.setTextSize(11.5f);
+        btnJoin.setTypeface(AppTypography.semiBold(activity));
+        btnJoin.setTextColor(0xFFFFFFFF);
+        btnJoin.setSingleLine(true);
+        btnJoin.setPadding(dpInt(dp, 12), dpInt(dp, 7), dpInt(dp, 12), dpInt(dp, 7));
+        GradientDrawable jBg = new GradientDrawable();
+        jBg.setShape(GradientDrawable.RECTANGLE);
+        jBg.setCornerRadius(999f);
+        jBg.setColor(0xFF229ED9);
+        btnJoin.setBackground(jBg);
+        box.addView(btnJoin);
+
+        return box;
     }
 
     public static LinearLayout createTriggerActionPickerRow(
@@ -194,7 +270,7 @@ public final class InfoModalsHelper {
             }
         }
 
-        final int codeToSave = (int) Math.max(56L, AppUpdateManager.getCurrentVersionCode(activity));
+        final int codeToSave = (int) Math.max(58L, AppUpdateManager.getCurrentVersionCode(activity));
         final Runnable markShown = new Runnable() {
             @Override
             public void run() {
@@ -245,48 +321,37 @@ public final class InfoModalsHelper {
                 EliteUiComponents.ICON_DOWNLOAD_UPDATE,
                 EliteUiComponents.PAL_INDIGO,
                 "OTA-движок 2.0: мгновенные уведомления об обновлениях",
-                "Живая проверка при возврате в приложение (90 сек TTL + обход прокси-кэша), Doze-устойчивый будильник для Android 14–16, точка-индикатор на вкладке «Система», диагностика заблокированных пушей и новый диалог обновления."
+                "Живая проверка при возврате в приложение (90 сек TTL + обход кэша), Doze-устойчивые пуши на Android 14–16, точка-индикатор в доке и диагностика заблокированных уведомлений."
+        ));
+        card.addView(createPillarRow(
+                activity, dp,
+                EliteUiComponents.ICON_SPEED_120,
+                EliteUiComponents.PAL_CYAN,
+                "OPPO / ColorOS: ускоренный в 5× перехват 2× питания",
+                "Вспышка кошелька сжата до едва заметного блика. Совет: в «Жесты → Двойное нажатие питания» можно переключить скорость на «Быстро», а для 0 мс всегда работают Нижняя планка и Двойной тап по спинке."
         ));
         card.addView(createPillarRow(
                 activity, dp,
                 EliteUiComponents.ICON_READINESS_SHIELD,
                 EliteUiComponents.PAL_EMERALD,
                 "Доктор Gemini + Журнал срабатываний",
-                "6-шаговая проверка в реальном времени (Google App, VIS, Accessibility, Shizuku, DNS/443, пуши OTA), кнопка авто-ремонта в 1 тап и журнал последних вызовов."
+                "6-шаговая живая проверка (Google App, VIS, Accessibility, Shizuku, DNS/443, OTA-пуши), авто-ремонт в 1 тап и история последних вызовов."
         ));
         card.addView(createPillarRow(
                 activity, dp,
                 EliteUiComponents.ICON_PALETTE_GLASS,
                 EliteUiComponents.PAL_AMETHYST,
-                "Стеклянный виджет 4×1 + Quiet Luxury Obsidian",
-                "Нативный виджет на рабочий стол OriginOS / ColorOS (Голос ИИ, Поиск экрана, AI-Студия, Пауза) в единой эстетике Quiet Luxury; классика v5.7.0 полностью сохранена."
-        ));
-        card.addView(createPillarRow(
-                activity, dp,
-                EliteUiComponents.ICON_VOICE_WAVE,
-                EliteUiComponents.PAL_CYAN,
-                "Максимальная стабильность Gemini (Google App 17.80+)",
-                "Авто-восстановление voice_interaction_service без цикла Jovi/Breeno, защита микрофона от ложного выключения и неблокирующий ретрай."
+                "Виджет 4×1 Obsidian + Quiet Luxury дизайн",
+                "Нативный стеклянный виджет на рабочий стол OriginOS / ColorOS (Голос, Поиск, Студия, Пауза), оболочки OriginOS 7 и ColorOS 17 + полное сохранение классики v5.7.0."
         ));
 
-        TextView tvThanks = new TextView(activity);
-        tvThanks.setText("Особая благодарность тестировщику Hongmi за поиск багов и вклад в развитие приложения.");
-        tvThanks.setTextSize(12f);
-        tvThanks.setTypeface(AppTypography.medium(activity));
-        tvThanks.setLineSpacing(dpInt(dp, 2), 1f);
-        tvThanks.setGravity(Gravity.CENTER);
-        tvThanks.setTextColor(EliteUiComponents.COL_PLATINUM);
-        tvThanks.setPadding(dpInt(dp, 12), dpInt(dp, 11), dpInt(dp, 12), dpInt(dp, 11));
+        LinearLayout tgBanner = createTelegramCommunityBanner(activity, dp);
         LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         );
         thLp.setMargins(0, dpInt(dp, 8), 0, dpInt(dp, 14));
-        tvThanks.setLayoutParams(thLp);
-        tvThanks.setBackground(new EliteUiComponents.MachinedGlassDrawable(
-                dp, 14f, EliteUiComponents.COL_WELL, EliteUiComponents.COL_WELL,
-                0x24FFFFFF, 0x18FFFFFF, 0x16FFFFFF
-        ));
-        card.addView(tvThanks);
+        tgBanner.setLayoutParams(thLp);
+        card.addView(tgBanner);
 
         TextView btnOk = new TextView(activity);
         btnOk.setText("Отлично");

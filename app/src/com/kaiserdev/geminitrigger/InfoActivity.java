@@ -1531,6 +1531,57 @@ public class InfoActivity extends Activity {
         guideRow.addView(gcChev);
         actionsSheet.addView(guideRow);
 
+        actionsSheet.addView(createRowDivider(dpInt(64)));
+        LinearLayout tgRow = new LinearLayout(this);
+        tgRow.setOrientation(LinearLayout.HORIZONTAL);
+        tgRow.setGravity(Gravity.CENTER_VERTICAL);
+        tgRow.setPadding(dpInt(16), dpInt(12), dpInt(14), dpInt(12));
+        tgRow.setClickable(true);
+        EliteUiComponents.attachPressPhysics(tgRow, 0.975f);
+        tgRow.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                HapticEngine.playClick(InfoActivity.this, v);
+                InfoModalsHelper.openTelegramChannel(InfoActivity.this);
+            }
+        });
+        tgRow.addView(new EliteUiComponents.ChromaticSquircleIconView(
+                this, EliteUiComponents.ICON_OTA_LIVE, 36, EliteUiComponents.PAL_CYAN));
+
+        LinearLayout tgTxt = new LinearLayout(this);
+        tgTxt.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams tgtLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        tgtLp.setMargins(dpInt(14), 0, dpInt(8), 0);
+        tgTxt.setLayoutParams(tgtLp);
+
+        TextView tvTgT = new TextView(this);
+        tvTgT.setText("Telegram-канал KAI Studio");
+        AppTypography.applyRowTitle(tvTgT);
+        tgTxt.addView(tvTgT);
+
+        TextView tvTgS = new TextView(this);
+        tvTgS.setText("t.me/kaiStudi · Обновления и советы");
+        AppTypography.applyBody(tvTgS);
+        tvTgS.setTextColor(0xFF7DD3FC);
+        tvTgS.setPadding(0, dpInt(2), 0, 0);
+        tgTxt.addView(tvTgS);
+        tgRow.addView(tgTxt);
+
+        TextView btnTgJoin = new TextView(this);
+        btnTgJoin.setText("Вступить ↗");
+        btnTgJoin.setTextSize(11.5f);
+        btnTgJoin.setTypeface(AppTypography.semiBold(this));
+        btnTgJoin.setTextColor(0xFFFFFFFF);
+        btnTgJoin.setSingleLine(true);
+        btnTgJoin.setPadding(dpInt(11), dpInt(6), dpInt(11), dpInt(6));
+        GradientDrawable tgPill = new GradientDrawable();
+        tgPill.setShape(GradientDrawable.RECTANGLE);
+        tgPill.setCornerRadius(999f);
+        tgPill.setColor(0xFF229ED9);
+        btnTgJoin.setBackground(tgPill);
+        tgRow.addView(btnTgJoin);
+        actionsSheet.addView(tgRow);
+
         page.addView(actionsSheet);
         sv.addView(page);
         return sv;
@@ -2933,9 +2984,23 @@ public class InfoActivity extends Activity {
         updateSheet.addView(createUpdateNotifCheckRow());
         updateSheet.addView(createRowDivider(dpInt(64)));
         updateSheet.addView(createSheetNavRow(
+                EliteUiComponents.ICON_OTA_LIVE,
+                "Telegram-канал KAI Studio",
+                "t.me/kaiStudi · Обновления, советы OPPO/Vivo и поддержка — вступить ↗",
+                true,
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        HapticEngine.playClick(InfoActivity.this, v);
+                        InfoModalsHelper.openTelegramChannel(InfoActivity.this);
+                    }
+                }
+        ));
+        updateSheet.addView(createRowDivider(dpInt(64)));
+        updateSheet.addView(createSheetNavRow(
                 EliteUiComponents.ICON_INFO_STUDIO,
                 "Что нового в v" + shortCurVer,
-                "Список изменений и благодарности релиза",
+                "Список изменений релиза",
                 false,
                 new View.OnClickListener() {
                     @Override
@@ -5754,7 +5819,21 @@ public class InfoActivity extends Activity {
                 dp, 12f, EliteUiComponents.COL_WELL, EliteUiComponents.COL_WELL,
                 0x1AFFFFFF, 0x0CFFFFFF, 0x06FFFFFF
         ));
+        tvNotes.setLinkTextColor(0xFF38BDF8);
+        try {
+            android.text.util.Linkify.addLinks(tvNotes, android.text.util.Linkify.WEB_URLS);
+            tvNotes.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+        } catch (Throwable ignored) {
+        }
         card.addView(tvNotes);
+
+        LinearLayout tgOtaCard = InfoModalsHelper.createTelegramCommunityBanner(this, dp);
+        LinearLayout.LayoutParams tgOtaLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        tgOtaLp.setMargins(0, dpInt(10), 0, 0);
+        tgOtaCard.setLayoutParams(tgOtaLp);
+        card.addView(tgOtaCard);
 
         // Progress Bar + Status (initially hidden until download starts)
         final LinearLayout progWrap = new LinearLayout(this);
@@ -6435,24 +6514,13 @@ public class InfoActivity extends Activity {
         });
         card.addView(btnContinue);
 
-        TextView tvHongmi = new TextView(this);
-        tvHongmi.setText("Особая благодарность тестировщику Hongmi за поиск багов и вклад в развитие приложения.");
-        tvHongmi.setTextSize(11.8f);
-        tvHongmi.setTypeface(AppTypography.medium(this));
-        tvHongmi.setLineSpacing(dpInt(2), 1f);
-        tvHongmi.setGravity(Gravity.CENTER);
-        tvHongmi.setTextColor(EliteUiComponents.COL_PLATINUM);
-        tvHongmi.setPadding(dpInt(12), dpInt(11), dpInt(12), dpInt(11));
+        LinearLayout tgWelcome = InfoModalsHelper.createTelegramCommunityBanner(this, dp);
         LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         );
         hLp.setMargins(0, dpInt(12), 0, 0);
-        tvHongmi.setLayoutParams(hLp);
-        tvHongmi.setBackground(new EliteUiComponents.MachinedGlassDrawable(
-                dp, 14f, EliteUiComponents.COL_WELL, EliteUiComponents.COL_WELL,
-                0x24FFFFFF, 0x18FFFFFF, 0x16FFFFFF
-        ));
-        card.addView(tvHongmi);
+        tgWelcome.setLayoutParams(hLp);
+        card.addView(tgWelcome);
 
         outer.addView(card);
         scrollOuter.addView(outer);
