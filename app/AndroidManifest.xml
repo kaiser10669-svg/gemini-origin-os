@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.kaiserdev.geminitrigger"
-    android:versionCode="55"
-    android:versionName="5.8.2-by-kaiser">
+    android:versionCode="56"
+    android:versionName="5.9.0-by-kaiser">
 
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="34" />
 
@@ -486,6 +486,20 @@
             android:name=".UpdateAlarmReceiver"
             android:enabled="true"
             android:exported="false" />
+
+        <receiver
+            android:name=".KaiAssistWidgetProvider"
+            android:label="@string/widget_label"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.kaiserdev.geminitrigger.WIDGET_TOGGLE_MASTER" />
+                <action android:name="com.kaiserdev.geminitrigger.WIDGET_LAUNCH_VOICE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_kaiassist_info" />
+        </receiver>
 
         <service
             android:name=".UpdateCheckJobService"

@@ -158,6 +158,7 @@ public class InfoActivity extends Activity {
     private TextView tvUpdateSub;
     private TextView tvNotifStateSub;
     private AppUpdateManager.UpdateInfo latestUpdateInfo;
+    private Dialog activeUpdateDialog;
     private boolean pendingInstallAfterPermission = false;
     private boolean awaitingShizukuReturn = false;
     private boolean pendingAutoConfigAfterGrant = false;
@@ -434,15 +435,20 @@ public class InfoActivity extends Activity {
         refreshLabMiniDashboard();
         UpdateNotificationHelper.ensureChannel(this);
         UpdateNotificationHelper.schedulePeriodicAlarm(this);
-        if (Build.VERSION.SDK_INT >= 33 && !UpdateNotificationHelper.hasRuntimeNotificationPermission(this)) {
-            try {
-                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, REQ_POST_NOTIFICATIONS);
-            } catch (Throwable ignored) {
-            }
-        }
         TelemetryHelper.ensureInitialized(this);
         openUpdateDialogOnResult = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_UPDATE_DIALOG, false);
         if (TelemetryHelper.isLegalAccepted(this)) {
+            if (Build.VERSION.SDK_INT >= 33 && !UpdateNotificationHelper.hasRuntimeNotificationPermission(this)) {
+                try {
+                    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, REQ_POST_NOTIFICATIONS);
+                } catch (Throwable ignored) {
+                }
+            }
+            AppUpdateManager.UpdateInfo cached = AppUpdateManager.getCachedUpdate(this);
+            if (cached != null) {
+                latestUpdateInfo = cached;
+                applyUpdateUi(cached, false, false);
+            }
             checkUpdatesAndApplyUi(openUpdateDialogOnResult);
         }
 
@@ -468,6 +474,7 @@ public class InfoActivity extends Activity {
     }
 
     private void showPostConsentIntroIfNeeded(View anchor) {
+        long curCode = AppUpdateManager.getCurrentVersionCode(this);
         if (GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WELCOME_SHOWN_CODE, 0) < 19) {
             anchor.postDelayed(new Runnable() {
                 @Override
@@ -477,7 +484,7 @@ public class InfoActivity extends Activity {
                     }
                 }
             }, 220L);
-        } else if (GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WHATS_NEW_SHOWN_CODE, 0) < 52) {
+        } else if (curCode > 0 && GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WHATS_NEW_SHOWN_CODE, 0) < (int) curCode) {
             anchor.postDelayed(new Runnable() {
                 @Override
                 public void run() {
@@ -2877,6 +2884,26 @@ public class InfoActivity extends Activity {
         ));
         updateSheet.addView(createRowDivider(dpInt(64)));
         updateSheet.addView(createSheetNavRow(
+                EliteUiComponents.ICON_READINESS_SHIELD,
+                "Доктор Gemini и журнал",
+                "6 проверок в реальном времени, авто-ремонт и лог триггеров",
+                true,
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        GeminiPowerService.performHaptic(InfoActivity.this);
+                        GeminiDoctorDialog.show(InfoActivity.this, new Runnable() {
+                            @Override
+                            public void run() {
+                                updateStatusIndicators();
+                                refreshLabMiniDashboard();
+                            }
+                        });
+                    }
+                }
+        ));
+        updateSheet.addView(createRowDivider(dpInt(64)));
+        updateSheet.addView(createSheetNavRow(
                 EliteUiComponents.ICON_EXPORT,
                 "Отчёт 4PDA и профиль JSON",
                 "Копировать диагностику (с Support ID) или бэкап настроек",
@@ -3343,6 +3370,19 @@ public class InfoActivity extends Activity {
 
         LinearLayout extraSysContent = new LinearLayout(this);
         extraSysContent.setOrientation(LinearLayout.VERTICAL);
+        extraSysContent.addView(ModernShellRenderer.createChromaticSheetNavRow(
+                this, dp, EliteUiComponents.ICON_READINESS_SHIELD, EliteUiComponents.PAL_EMERALD,
+                "Доктор Gemini · Авто-ремонт", "6 проверок и журнал срабатываний", true, new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        HapticEngine.playClick(InfoActivity.this, v);
+                        GeminiDoctorDialog.show(InfoActivity.this, new Runnable() {
+                            @Override public void run() {
+                                updateStatusIndicators();
+                                refreshLabMiniDashboard();
+                            }
+                        });
+                    }
+                }));
         extraSysContent.addView(createAutoUpdateToggleRow());
         extraSysContent.addView(createRowDivider(dpInt(64)));
         extraSysContent.addView(createTelemetryConsentToggleRow());
@@ -4075,13 +4115,24 @@ public class InfoActivity extends Activity {
         updateStatusIndicators();
         SetupGuideDialog.refreshIfShowing();
         refreshLabMiniDashboard();
+        refreshNotificationPermissionRowUi();
+        KaiAssistWidgetProvider.requestUpdate(this);
+        if (TelemetryHelper.isLegalAccepted(this)) {
+            AppUpdateManager.UpdateInfo cachedUpd = AppUpdateManager.getCachedUpdate(this);
+            if (cachedUpd != null) {
+                latestUpdateInfo = cachedUpd;
+                applyUpdateUi(cachedUpd, false, false);
+            }
+            checkUpdatesAndApplyUi(false);
+        }
         ProLicenseManager.syncIfDueAsync(this, 15_000L, new ProLicenseManager.ActivateCallback() {
             @Override
             public void onResult(boolean ok, String message, ProLicenseManager.LicenseStatus status) {
                 if (!isFinishing() && !isDestroyed()) {
                     refreshAiEraserUi();
+                    long curCode = AppUpdateManager.getCurrentVersionCode(InfoActivity.this);
                     if (status != null && status.isPro
-                            && GeminiPowerService.getPrefInt(InfoActivity.this, GeminiPowerService.PREF_WHATS_NEW_SHOWN_CODE, 0) >= 52) {
+                            && GeminiPowerService.getPrefInt(InfoActivity.this, GeminiPowerService.PREF_WHATS_NEW_SHOWN_CODE, 0) >= (int) Math.max(52L, curCode)) {
                         ProCelebrationDialog.showIfNeeded(InfoActivity.this);
                     }
                 }
@@ -4259,6 +4310,28 @@ public class InfoActivity extends Activity {
             } else {
                 Toast.makeText(this, "Без доступа к геолокации монитор спутников и XTRA недоступны", Toast.LENGTH_LONG).show();
             }
+        } else if (requestCode == REQ_POST_NOTIFICATIONS) {
+            refreshNotificationPermissionRowUi();
+            if (latestUpdateInfo != null) {
+                applyUpdateUi(latestUpdateInfo, false, false);
+                if (latestUpdateInfo.updateAvailable && UpdateNotificationHelper.hasNotificationPermission(this)) {
+                    UpdateNotificationHelper.showUpdateNotification(this, latestUpdateInfo, true);
+                }
+            }
+        }
+    }
+
+    private void refreshNotificationPermissionRowUi() {
+        if (tvNotifStateSub == null) {
+            return;
+        }
+        String blockReason = UpdateNotificationHelper.getNotificationBlockReason(this);
+        if (blockReason == null) {
+            tvNotifStateSub.setText("Разрешены · фоновая проверка каждые 25–30 мин (тап — тест)");
+            tvNotifStateSub.setTextColor(EliteUiComponents.COL_LED_GREEN);
+        } else {
+            tvNotifStateSub.setText(blockReason + " · нажмите, чтобы включить");
+            tvNotifStateSub.setTextColor(EliteUiComponents.COL_LED_AMBER);
         }
     }
 
@@ -5520,45 +5593,74 @@ public class InfoActivity extends Activity {
     }
 
     private void applyUpdateUi(AppUpdateManager.UpdateInfo info, boolean openDialogIfAvailable) {
+        applyUpdateUi(info, openDialogIfAvailable, true);
+    }
+
+    private void applyUpdateUi(AppUpdateManager.UpdateInfo info, boolean openDialogIfAvailable, boolean allowAutoPopup) {
         String curVer = AppUpdateManager.getShortCurrentVersion(this);
         if (info != null && info.updateAvailable) {
             String verLabel = TextUtils.isEmpty(info.shortVersion) ? info.remoteVersionName : info.shortVersion;
+            if (bottomDock != null) {
+                bottomDock.setTabBadge(3, true);
+            }
             if (cockpitUpdateBanner != null) {
                 cockpitUpdateBanner.setVisibility(View.VISIBLE);
             }
             if (tvCockpitUpdateText != null) {
-                tvCockpitUpdateText.setText("Доступно обновление v" + verLabel);
+                tvCockpitUpdateText.setText("Доступно обновление v" + verLabel + " · " + formatByteSize(info.apkSizeBytes));
             }
             if (tvUpdateTitle != null) {
-                tvUpdateTitle.setText("Доступна версия v" + verLabel);
-                tvUpdateTitle.setTextColor(EliteUiComponents.COL_GOLD);
+                tvUpdateTitle.setText("Доступна v" + verLabel);
+                tvUpdateTitle.setTextColor(modernShellActive ? EliteUiComponents.COL_CYAN_ICE : EliteUiComponents.COL_GOLD);
             }
             if (tvUpdateSub != null) {
-                tvUpdateSub.setText("Текущая " + curVer + " → Новая " + verLabel + " (" + formatByteSize(info.apkSizeBytes) + ") · Установить");
+                tvUpdateSub.setText(modernShellActive
+                        ? ("Установить · " + formatByteSize(info.apkSizeBytes))
+                        : ("Текущая " + curVer + " → Новая " + verLabel + " (" + formatByteSize(info.apkSizeBytes) + ") · Установить"));
+                tvUpdateSub.setTextColor(EliteUiComponents.COL_SECONDARY);
             }
             UpdateNotificationHelper.showUpdateNotification(this, info, false);
+            long curCode = AppUpdateManager.getCurrentVersionCode(this);
+            boolean introPending = !TelemetryHelper.isLegalAccepted(this)
+                    || GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WELCOME_SHOWN_CODE, 0) < 19
+                    || (curCode > 0 && GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WHATS_NEW_SHOWN_CODE, 0) < (int) curCode);
             boolean shouldPop = openDialogIfAvailable
                     || openUpdateDialogOnResult
-                    || UpdateNotificationHelper.shouldAutoOpenInAppPopup(this, info.remoteVersionCode);
+                    || (allowAutoPopup && !introPending && UpdateNotificationHelper.shouldAutoOpenInAppPopup(this, info.remoteVersionCode));
             openUpdateDialogOnResult = false;
-            if (shouldPop) {
-                UpdateNotificationHelper.markInAppPopupShown(this, info.remoteVersionCode);
-                openUpdateDialog(info);
+            if (shouldPop && (activeUpdateDialog == null || !activeUpdateDialog.isShowing())) {
+                if (openUpdateDialog(info)) {
+                    UpdateNotificationHelper.markInAppPopupShown(this, info.remoteVersionCode);
+                }
             }
         } else {
             openUpdateDialogOnResult = false;
             UpdateNotificationHelper.cancelUpdateNotification(this);
+            if (bottomDock != null) {
+                bottomDock.setTabBadge(3, false);
+            }
             if (cockpitUpdateBanner != null) {
                 cockpitUpdateBanner.setVisibility(View.GONE);
             }
             if (tvUpdateTitle != null) {
-                tvUpdateTitle.setText("Проверить обновления");
+                tvUpdateTitle.setText(modernShellActive ? "Обновления OTA" : "Проверить обновления");
                 tvUpdateTitle.setTextColor(EliteUiComponents.COL_INK);
             }
             if (tvUpdateSub != null) {
-                tvUpdateSub.setText(modernShellActive
-                        ? ("Актуальна · v" + AppUpdateManager.getShortCurrentVersion(this))
-                        : ("Установлена актуальная сборка " + curVer + " · kaistudio.ru"));
+                String notifWarn = AppUpdateManager.isAutoCheckEnabled(this)
+                        ? UpdateNotificationHelper.getNotificationBlockReason(this)
+                        : null;
+                if (notifWarn != null) {
+                    tvUpdateSub.setText(modernShellActive
+                            ? ("Пуши отключены · v" + curVer)
+                            : ("v" + curVer + " · " + notifWarn));
+                    tvUpdateSub.setTextColor(EliteUiComponents.COL_LED_AMBER);
+                } else {
+                    tvUpdateSub.setText(modernShellActive
+                            ? ("Актуальна · v" + curVer)
+                            : ("Установлена актуальная сборка " + curVer + " · kaistudio.ru"));
+                    tvUpdateSub.setTextColor(EliteUiComponents.COL_SECONDARY);
+                }
             }
             if (openDialogIfAvailable) {
                 Toast.makeText(this, "Установлена актуальная версия " + curVer, Toast.LENGTH_SHORT).show();
@@ -5566,11 +5668,25 @@ public class InfoActivity extends Activity {
         }
     }
 
-    private void openUpdateDialog(final AppUpdateManager.UpdateInfo info) {
+    private boolean openUpdateDialog(final AppUpdateManager.UpdateInfo info) {
+        if (info == null || isFinishing() || isDestroyed()) {
+            return false;
+        }
+        if (activeUpdateDialog != null && activeUpdateDialog.isShowing()) {
+            return false;
+        }
         final Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            dialog.getWindow().setDimAmount(0.70f);
+            if (Build.VERSION.SDK_INT >= 31) {
+                try {
+                    dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+                    dialog.getWindow().getAttributes().setBlurBehindRadius(36);
+                } catch (Throwable ignored) {
+                }
+            }
         }
 
         LinearLayout outer = new LinearLayout(this);
@@ -5581,16 +5697,22 @@ public class InfoActivity extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dpInt(18), dpInt(18), dpInt(18), dpInt(18));
         card.setBackground(new EliteUiComponents.MachinedGlassDrawable(
-                dp, 22f,
+                dp, modernShellActive ? EliteUiComponents.COL_HERO_RADIUS_DP : 22f,
                 EliteUiComponents.COL_SOLID_SURFACE_TOP, EliteUiComponents.COL_SOLID_SURFACE_BOT,
-                0x48D6B370, 0x1AFFFFFF, 0x0AFFFFFF
+                modernShellActive ? EliteUiComponents.COL_RIM_ACCENT : 0x48D6B370, 0x1AFFFFFF, 0x0AFFFFFF
         ));
 
         // Header
         LinearLayout hdr = new LinearLayout(this);
         hdr.setOrientation(LinearLayout.HORIZONTAL);
         hdr.setGravity(Gravity.CENTER_VERTICAL);
-        hdr.addView(new EliteUiComponents.MonochromeIconWell(this, EliteUiComponents.ICON_DOWNLOAD_UPDATE, 38, true));
+        if (modernShellActive) {
+            hdr.addView(new EliteUiComponents.ChromaticSquircleIconView(
+                    this, EliteUiComponents.ICON_DOWNLOAD_UPDATE, 38, EliteUiComponents.PAL_INDIGO));
+        } else {
+            hdr.addView(new EliteUiComponents.MonochromeIconWell(
+                    this, EliteUiComponents.ICON_DOWNLOAD_UPDATE, 38, true));
+        }
 
         LinearLayout hdrTxt = new LinearLayout(this);
         hdrTxt.setOrientation(LinearLayout.VERTICAL);
@@ -5680,7 +5802,22 @@ public class InfoActivity extends Activity {
         bbLp.setMargins(0, dpInt(16), 0, 0);
         btnBar.setLayoutParams(bbLp);
 
+        final TextView btnSkip = createDialogPillButton("Пропустить", false);
+        btnSkip.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                AppUpdateManager.setSkippedVersionCode(InfoActivity.this, info.remoteVersionCode);
+                dialog.dismiss();
+            }
+        });
+        btnBar.addView(btnSkip);
+
         final TextView btnLater = createDialogPillButton("Позже", false);
+        LinearLayout.LayoutParams ltLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        ltLp.setMargins(dpInt(6), 0, 0, 0);
+        btnLater.setLayoutParams(ltLp);
         btnLater.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -5702,6 +5839,7 @@ public class InfoActivity extends Activity {
             public void onClick(View v) {
                 btnUpdate.setEnabled(false);
                 btnLater.setEnabled(false);
+                btnSkip.setEnabled(false);
                 dialog.setCancelable(false);
                 progWrap.setVisibility(View.VISIBLE);
                 tvProg.setTextColor(EliteUiComponents.COL_GOLD);
@@ -5730,6 +5868,7 @@ public class InfoActivity extends Activity {
                             btnUpdate.setText("Повторить");
                             btnUpdate.setEnabled(true);
                             btnLater.setEnabled(true);
+                            btnSkip.setEnabled(true);
                             return;
                         }
                         if (!AppUpdateManager.canInstallPackages(InfoActivity.this)) {
@@ -5742,6 +5881,7 @@ public class InfoActivity extends Activity {
                             btnUpdate.setText("Установить");
                             btnUpdate.setEnabled(true);
                             btnLater.setEnabled(true);
+                            btnSkip.setEnabled(true);
                             return;
                         }
                         dialog.dismiss();
@@ -5766,7 +5906,17 @@ public class InfoActivity extends Activity {
                     LinearLayout.LayoutParams.WRAP_CONTENT
             );
         }
+        dialog.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(android.content.DialogInterface d) {
+                if (activeUpdateDialog == dialog) {
+                    activeUpdateDialog = null;
+                }
+            }
+        });
+        activeUpdateDialog = dialog;
         dialog.show();
+        return true;
     }
 
     /**
@@ -5951,6 +6101,12 @@ public class InfoActivity extends Activity {
                     TelemetryHelper.setTelemetryConsentGranted(InfoActivity.this, telemetryChecked[0]);
                     refreshTelemetryConsentUi();
                     AppUpdateManager.onPackageReplaced(InfoActivity.this);
+                    if (Build.VERSION.SDK_INT >= 33 && !UpdateNotificationHelper.hasRuntimeNotificationPermission(InfoActivity.this)) {
+                        try {
+                            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, REQ_POST_NOTIFICATIONS);
+                        } catch (Throwable ignored) {
+                        }
+                    }
                     checkUpdatesAndApplyUi(false);
                     if (ProLicenseManager.shouldAllowAutoSync(InfoActivity.this)) {
                         ProLicenseManager.syncIfDueAsync(InfoActivity.this, 0L, new ProLicenseManager.ActivateCallback() {

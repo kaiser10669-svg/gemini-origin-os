@@ -45,6 +45,7 @@ public class BootReceiver extends BroadcastReceiver {
             CaffeineTileService.requestSync(context);
             UpdateNotificationHelper.schedulePeriodicAlarm(context);
             UpdateNotificationHelper.checkAndNotifyInBackground(context, false);
+            KaiAssistWidgetProvider.requestUpdate(context);
         } catch (Throwable ignored) {
         }
     }

@@ -14,4 +14,6 @@
     <string name="eraser_edit_label">AI-Студия (Офлайн)</string>
     <string name="a11y_name">KaiAssist · Служба жестов</string>
     <string name="a11y_desc">Перехватывает кнопку питания (0.5 сек) для вызова выбранного ИИ-ассистента (Google Gemini, ChatGPT, Perplexity, Яндекс Алиса), обеспечивает 3 способа быстрого поиска по экрану (двойной клик питания, двойной тап по крышке, удержание нижней планки), двойное зажатие для меню выключения и перехват Vivo VTouch. Независимая утилита KAI Studio (kaistudio.ru).</string>
+    <string name="widget_label">KaiAssist · Пульт 4×1</string>
+    <string name="widget_desc">Стеклянная панель быстрого запуска Голосового ИИ, Поиска экрана, AI-Студии и Главного рубильника.</string>
 </resources>

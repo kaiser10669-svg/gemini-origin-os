@@ -194,7 +194,7 @@ public final class InfoModalsHelper {
             }
         }
 
-        final int codeToSave = (int) Math.max(54L, AppUpdateManager.getCurrentVersionCode(activity));
+        final int codeToSave = (int) Math.max(56L, AppUpdateManager.getCurrentVersionCode(activity));
         final Runnable markShown = new Runnable() {
             @Override
             public void run() {
@@ -242,31 +242,31 @@ public final class InfoModalsHelper {
 
         card.addView(createPillarRow(
                 activity, dp,
+                EliteUiComponents.ICON_DOWNLOAD_UPDATE,
+                EliteUiComponents.PAL_INDIGO,
+                "OTA-движок 2.0: мгновенные уведомления об обновлениях",
+                "Живая проверка при возврате в приложение (90 сек TTL + обход прокси-кэша), Doze-устойчивый будильник для Android 14–16, точка-индикатор на вкладке «Система», диагностика заблокированных пушей и новый диалог обновления."
+        ));
+        card.addView(createPillarRow(
+                activity, dp,
+                EliteUiComponents.ICON_READINESS_SHIELD,
+                EliteUiComponents.PAL_EMERALD,
+                "Доктор Gemini + Журнал срабатываний",
+                "6-шаговая проверка в реальном времени (Google App, VIS, Accessibility, Shizuku, DNS/443, пуши OTA), кнопка авто-ремонта в 1 тап и журнал последних вызовов."
+        ));
+        card.addView(createPillarRow(
+                activity, dp,
                 EliteUiComponents.ICON_PALETTE_GLASS,
                 EliteUiComponents.PAL_AMETHYST,
-                "Единая архитектура «2 в 1»: OriginOS 7, ColorOS 17 и Классика v5.7",
-                "Мгновенное переключение стиля интерфейса в 1 тап из шапки или 2×2-студии во вкладке «Лаб» без потери настроек: сумеречный AGSL-шейдер OriginOS 7, акваморфный ColorOS 17 и классический реактор v5.7.0."
+                "Стеклянный виджет 4×1 + Quiet Luxury Obsidian",
+                "Нативный виджет на рабочий стол OriginOS / ColorOS (Голос ИИ, Поиск экрана, AI-Студия, Пауза) в единой эстетике Quiet Luxury; классика v5.7.0 полностью сохранена."
         ));
         card.addView(createPillarRow(
                 activity, dp,
                 EliteUiComponents.ICON_VOICE_WAVE,
-                EliteUiComponents.PAL_EMERALD,
-                "Исправление багов Gemini (Google App 17.80+ / Android 14–16)",
-                "Добавлена авто-проверка и мгновенное восстановление voice_interaction_service (исключён цикл перезапуска Jovi/Breeno), защита микрофона от ложного отключения, неблокирующий ретрай без подвисания UI и резервный запуск ACTION_VOICE_COMMAND."
-        ));
-        card.addView(createPillarRow(
-                activity, dp,
-                EliteUiComponents.ICON_DESIGN_CRAFT,
-                EliteUiComponents.PAL_CORAL,
-                "AI-Студия Pro прямо на Главной + 4 быстрых инструмента",
-                "Прямой запуск сразу на выбранный инструмент (Ластик, Прохожие, Блюр, Фон) в 1 тап, глубокий контраст оптического стекла и индикатор готовности системы."
-        ));
-        card.addView(createPillarRow(
-                activity, dp,
-                EliteUiComponents.ICON_LOCK_SHIELD,
                 EliteUiComponents.PAL_CYAN,
-                "Стабильность 120 Гц, OPPO ColorOS и анти-сон",
-                "Свободный от утечек жизненный цикл GPU-шейдеров и аниматоров, корректное обновление карточки OTA и полная поддержка OPPO / ColorOS (Щит от выгрузки, 2× питания → CTS, фикс нижней планки)."
+                "Максимальная стабильность Gemini (Google App 17.80+)",
+                "Авто-восстановление voice_interaction_service без цикла Jovi/Breeno, защита микрофона от ложного выключения и неблокирующий ретрай."
         ));
 
         TextView tvThanks = new TextView(activity);

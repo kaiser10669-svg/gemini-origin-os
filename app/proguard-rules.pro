@@ -53,6 +53,9 @@
 -keep class com.kaiserdev.geminitrigger.UpdateNotificationHelper { *; }
 -keep class com.kaiserdev.geminitrigger.UpdateAlarmReceiver { *; }
 -keep class com.kaiserdev.geminitrigger.UpdateCheckJobService { *; }
+-keep class com.kaiserdev.geminitrigger.KaiAssistWidgetProvider { *; }
+-keep class com.kaiserdev.geminitrigger.GeminiDoctorDialog { *; }
+-keep class com.kaiserdev.geminitrigger.GeminiDoctorDialog$* { *; }
 -keep public class * extends android.app.job.JobService {
     public *;
 }

@@ -1,15 +1,15 @@
 {
-    "versionCode":  55,
-    "versionName":  "5.8.2-by-kaiser",
-    "shortVersion":  "5.8.2",
-    "apkUrl":  "https://kaistudio.ru/dl/Gemini_by_kaiser_v5.8.2.apk",
-    "apkSizeBytes":  9582992,
-    "sha256":  "4f8435619c5f6c3f558fc9375b2c05bc6592c4e08c71ba1d2e140b4d422c8831",
+    "versionCode":  56,
+    "versionName":  "5.9.0-by-kaiser",
+    "shortVersion":  "5.9.0",
+    "apkUrl":  "https://kaistudio.ru/dl/Gemini_by_kaiser_v5.9.0.apk",
+    "apkSizeBytes":  9599940,
+    "sha256":  "839635b08d56f98d4fe621ebc160835ff5b1c2694cb0d7db57fc64ae0e1ed332",
     "releasedAt":  "2026-12-07",
     "changelog":  [
-                      "Quiet Luxury \u0026 Obsidian Optics (v5.8.2): глубокая бархатная тьма OLED (#05060A / #04080B) с ювелирной верхней дымкой OriginOS 7 и шёлковыми каустиками ColorOS 17, волосяные световые канты 0.75dp и ювелирные тонированные иконки",
-                      "Переработанный невесомый док с чистым зазором над системной полосой жестов, единая стеклянная мини-консоль в шапке, свёрнутые модульные «Жесты» с капсульными 26dp-слайдерами и паспорт устройства в «Системе»",
-                      "Фикс критических багов Gemini (Google App 17.80+ / Android 14–16): авто-восстановление voice_interaction_service (без цикла Jovi/Breeno), умная защита микрофона от ложного отключения и неблокирующий ретрай",
-                      "Классический интерфейс KaiAssist v5.7.0 полностью сохранён · эталонная плавность 120 Гц (GPU 50th ≤ 5ms, 99th ≤ 8ms)"
+                      "OTA-движок 2.0 (v5.9.0): исправлены предупреждения о новых версиях — живая проверка в onResume (90 сек TTL + обход прокси-кэша), Doze-устойчивые пуши на Android 14–16, точка-индикатор в доке, диагностика заблокированных уведомлений и Quiet Luxury окно обновления",
+                      "Доктор Gemini + Журнал срабатываний: 6-шаговая проверка (Google App, VIS, Accessibility, Shizuku, DNS/443, OTA-пуши) и авто-ремонт всех узлов в 1 тап",
+                      "Нативный стеклянный виджет рабочего стола 4×1 (Quiet Luxury Obsidian): Голос ИИ, Поиск экрана, AI-Студия и Пауза прямо с главного экрана OriginOS / ColorOS",
+                      "Quiet Luxury дизайн OriginOS 7 / ColorOS 17 + все фиксы Gemini (Google App 17.80+) + полное сохранение классики v5.7.0"
                   ]
 }

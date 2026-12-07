@@ -2912,8 +2912,23 @@ public final class OriginOsLabDialogs {
         btnBar.setGravity(Gravity.END);
         btnBar.setPadding(0, dp(a, 14), 0, 0);
 
+        TextView btnDoctor = createPillBtn(a, "Доктор Gemini", false);
+        btnDoctor.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                GeminiPowerService.performHaptic(a);
+                dialog.dismiss();
+                GeminiDoctorDialog.show(a, null);
+            }
+        });
+        btnBar.addView(btnDoctor);
+
         if (audit.scorePercent < 100) {
-            TextView btnFix = createPillBtn(a, "Открыть мастер", false);
+            TextView btnFix = createPillBtn(a, "Мастер", false);
+            LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            fLp.setMargins(dp(a, 6), 0, 0, 0);
+            btnFix.setLayoutParams(fLp);
             btnFix.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {

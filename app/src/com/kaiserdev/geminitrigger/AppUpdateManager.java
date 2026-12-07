@@ -48,8 +48,10 @@ public final class AppUpdateManager {
     private static final String KEY_CACHED_SHA256 = "cached_sha256";
     private static final String KEY_CACHED_DATE = "cached_date";
     private static final String KEY_CACHED_NOTES = "cached_changelog";
+    private static final String KEY_SKIPPED_POPUP_CODE = "skipped_popup_ver_code";
 
-    private static final long AUTO_CHECK_INTERVAL_MS = 25L * 60L * 1000L; // 25 minutes for fast background OTA notifications
+    private static final long AUTO_CHECK_INTERVAL_MS = 25L * 60L * 1000L; // 25 minutes for background checks
+    private static final long UI_CHECK_INTERVAL_MS = 90L * 1000L;         // 90 seconds for interactive UI open/resume
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
 
@@ -106,8 +108,48 @@ public final class AppUpdateManager {
                     .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                     .edit()
                     .putLong(KEY_LAST_CHECK_TS, 0L)
+                    .putLong(KEY_SKIPPED_POPUP_CODE, 0L)
                     .apply();
         } catch (Throwable ignored) {
+        }
+    }
+
+    public static void setSkippedVersionCode(Context context, long versionCode) {
+        if (context == null) return;
+        try {
+            context.getApplicationContext()
+                    .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putLong(KEY_SKIPPED_POPUP_CODE, versionCode)
+                    .apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static boolean isVersionSkipped(Context context, long versionCode) {
+        if (context == null || versionCode <= 0L) return false;
+        try {
+            long skipped = context.getApplicationContext()
+                    .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .getLong(KEY_SKIPPED_POPUP_CODE, 0L);
+            return skipped == versionCode;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static boolean isBackgroundCheckDue(Context context) {
+        if (context == null) return false;
+        try {
+            SharedPreferences sp = context.getApplicationContext()
+                    .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            if (!sp.getBoolean(PREF_AUTO_CHECK, true)) {
+                return false;
+            }
+            long lastTs = sp.getLong(KEY_LAST_CHECK_TS, 0L);
+            return (System.currentTimeMillis() - lastTs) >= AUTO_CHECK_INTERVAL_MS;
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 
@@ -193,9 +235,13 @@ public final class AppUpdateManager {
                     }
                     long lastTs = sp.getLong(KEY_LAST_CHECK_TS, 0L);
                     long now = System.currentTimeMillis();
-                    if (now - lastTs < AUTO_CHECK_INTERVAL_MS) {
+                    long minInterval = "ui".equals(checkSource) ? UI_CHECK_INTERVAL_MS : AUTO_CHECK_INTERVAL_MS;
+                    if (now - lastTs < minInterval) {
                         UpdateInfo cached = getCachedUpdate(appCtx);
                         if (cached != null) {
+                            if (cached.updateAvailable) {
+                                UpdateNotificationHelper.showUpdateNotification(appCtx, cached, false);
+                            }
                             postCheck(callback, true, cached, null);
                             return;
                         }
@@ -204,13 +250,15 @@ public final class AppUpdateManager {
 
                 HttpURLConnection conn = null;
                 try {
-                    URL url = new URL(MANIFEST_URL);
+                    String cacheBuster = "?t=" + System.currentTimeMillis();
+                    URL url = new URL(MANIFEST_URL + cacheBuster);
                     conn = (HttpURLConnection) url.openConnection();
                     conn.setRequestMethod("GET");
                     conn.setConnectTimeout(8000);
                     conn.setReadTimeout(10000);
                     conn.setUseCaches(false);
-                    conn.setRequestProperty("Cache-Control", "no-cache");
+                    conn.setRequestProperty("Cache-Control", "no-cache, no-store");
+                    conn.setRequestProperty("Pragma", "no-cache");
                     conn.setRequestProperty("User-Agent", buildUserAgent(appCtx));
                     TelemetryHelper.applyOtaHeaders(conn, appCtx, checkSource);
 

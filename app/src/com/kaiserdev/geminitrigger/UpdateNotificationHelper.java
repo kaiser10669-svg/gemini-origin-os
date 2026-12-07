@@ -84,6 +84,40 @@ public final class UpdateNotificationHelper {
         return true;
     }
 
+    /**
+     * Returns null when OTA heads-up push notifications are fully permitted,
+     * or a concise Russian diagnostic explaining what OEM/Android blocked.
+     */
+    public static String getNotificationBlockReason(Context context) {
+        if (context == null) {
+            return "Контекст недоступен";
+        }
+        if (Build.VERSION.SDK_INT >= 33
+                && context.checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                != PackageManager.PERMISSION_GRANTED) {
+            return "Не выдано разрешение на уведомления (Android 13+)";
+        }
+        try {
+            NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null && !nm.areNotificationsEnabled()) {
+                return "Уведомления KaiAssist отключены в настройках системы";
+            }
+            if (nm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationChannel ch = nm.getNotificationChannel(CHANNEL_ID);
+                if (ch != null) {
+                    if (ch.getImportance() == NotificationManager.IMPORTANCE_NONE) {
+                        return "Канал «Обновления KaiAssist» отключён в системе";
+                    }
+                    if (ch.getImportance() < NotificationManager.IMPORTANCE_DEFAULT) {
+                        return "Канал обновлений в тихом режиме (без баннера)";
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
     public static void openNotificationSettings(Context context) {
         if (context == null) return;
         try {
@@ -154,6 +188,9 @@ public final class UpdateNotificationHelper {
 
     public static boolean shouldAutoOpenInAppPopup(Context context, long remoteCode) {
         if (context == null || remoteCode <= 0L) {
+            return false;
+        }
+        if (AppUpdateManager.isVersionSkipped(context, remoteCode)) {
             return false;
         }
         try {
@@ -382,7 +419,27 @@ public final class UpdateNotificationHelper {
         } catch (Throwable ignored) {
         }
 
-        // 2. Secondary backup: Wakeup AlarmManager with goAsync() receiver
+        // 2. Secondary backup: Doze-resilient setAndAllowWhileIdle alarm.
+        // Only arm if not already pending so opening InfoActivity never pushes the trigger forward!
+        try {
+            Intent intent = new Intent(appCtx, UpdateAlarmReceiver.class);
+            int checkFlags = PendingIntent.FLAG_NO_CREATE;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                checkFlags |= PendingIntent.FLAG_IMMUTABLE;
+            }
+            if (PendingIntent.getBroadcast(appCtx, 38109, intent, checkFlags) == null) {
+                scheduleNextAlarm(appCtx, 25L * 60L * 1000L);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** Arms the next Doze-resilient wakeup alarm (called after each alarm fires). */
+    public static void scheduleNextAlarm(Context context, long delayMs) {
+        if (context == null) {
+            return;
+        }
+        Context appCtx = context.getApplicationContext();
         try {
             AlarmManager am = (AlarmManager) appCtx.getSystemService(Context.ALARM_SERVICE);
             if (am == null) {
@@ -394,8 +451,12 @@ public final class UpdateNotificationHelper {
                 flags |= PendingIntent.FLAG_IMMUTABLE;
             }
             PendingIntent pi = PendingIntent.getBroadcast(appCtx, 38109, intent, flags);
-            long firstTrigger = SystemClock.elapsedRealtime() + (20L * 60L * 1000L);
-            am.setInexactRepeating(AlarmManager.ELAPSED_REALTIME_WAKEUP, firstTrigger, ALARM_INTERVAL_MS, pi);
+            long triggerAt = SystemClock.elapsedRealtime() + Math.max(15L * 60L * 1000L, delayMs);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi);
+            } else {
+                am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi);
+            }
         } catch (Throwable ignored) {
         }
     }

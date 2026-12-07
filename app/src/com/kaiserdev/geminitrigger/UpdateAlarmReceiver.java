@@ -26,6 +26,8 @@ public class UpdateAlarmReceiver extends BroadcastReceiver {
         // Always self-heal zombie/killed AccessibilityService & KeepAliveShield on ColorOS/OriginOS wakeup
         TriggerActivity.healAccessibilityIfDeadAsync(appCtx, false);
         KeepAliveShieldService.syncState(appCtx);
+        // Re-arm next Doze-resilient alarm immediately so the cycle stays alive
+        UpdateNotificationHelper.scheduleNextAlarm(appCtx, 35L * 60L * 1000L);
 
         if (!AppUpdateManager.isAutoCheckEnabled(appCtx)
                 || !TelemetryHelper.isLegalAccepted(appCtx)) {

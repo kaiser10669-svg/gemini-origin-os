@@ -2150,6 +2150,9 @@ public final class EliteUiComponents {
         private ValueAnimator slideAnim;
         private ValueAnimator hopAnim;
         private OnTabSelectedListener listener;
+        private final boolean[] tabBadges = new boolean[4];
+        private final Paint badgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint badgeRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         public SegmentedDockView(Context context) {
             super(context);
@@ -2190,6 +2193,16 @@ public final class EliteUiComponents {
 
         public void setOnTabSelectedListener(OnTabSelectedListener l) {
             this.listener = l;
+        }
+
+        public void setTabBadge(int tabIndex, boolean visible) {
+            if (tabIndex < 0 || tabIndex >= tabBadges.length) {
+                return;
+            }
+            if (tabBadges[tabIndex] != visible) {
+                tabBadges[tabIndex] = visible;
+                invalidate();
+            }
         }
 
         public void selectTab(int index, boolean animate) {
@@ -2403,6 +2416,16 @@ public final class EliteUiComponents {
                         tmpRect,
                         tmpPath
                 );
+                if (i < tabBadges.length && tabBadges[i]) {
+                    float bx = segCenter + 9.5f * dp;
+                    float by = iconCy - 6.0f * dp;
+                    badgeRingPaint.setStyle(Paint.Style.FILL);
+                    badgeRingPaint.setColor(0xE80A0D14);
+                    canvas.drawCircle(bx, by, 4.3f * dp, badgeRingPaint);
+                    badgePaint.setStyle(Paint.Style.FILL);
+                    badgePaint.setColor(modern ? (isColorOsSkinActive() ? 0xFF34D399 : 0xFF60A5FA) : COL_GOLD);
+                    canvas.drawCircle(bx, by, 2.8f * dp, badgePaint);
+                }
                 canvas.drawText(labels[i], segCenter, textCy + textBaselineOffset, textPaint);
             }
         }

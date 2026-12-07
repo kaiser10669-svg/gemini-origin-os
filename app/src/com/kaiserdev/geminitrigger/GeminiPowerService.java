@@ -41,6 +41,7 @@ import java.io.File;
 import java.io.FileDescriptor;
 import java.io.FileOutputStream;
 import java.io.PrintWriter;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
@@ -63,6 +64,38 @@ public class GeminiPowerService extends AccessibilityService {
     private long lastFloatyAppearMs = 0L;
     private boolean copilotSettingsActive = false;
     private long copilotSettingsIgnoreUntilMs = 0L;
+
+    public static final class TriggerLogEntry {
+        public final long timeMs;
+        public final String source;
+        public final String action;
+        public final String detail;
+
+        public TriggerLogEntry(long timeMs, String source, String action, String detail) {
+            this.timeMs = timeMs;
+            this.source = source != null ? source : "";
+            this.action = action != null ? action : "";
+            this.detail = detail != null ? detail : "";
+        }
+    }
+
+    private static final int MAX_TRIGGER_LOG = 8;
+    private static final List<TriggerLogEntry> TRIGGER_HISTORY = new ArrayList<>();
+
+    public static void recordTriggerHistory(String source, String action, String detail) {
+        synchronized (TRIGGER_HISTORY) {
+            TRIGGER_HISTORY.add(0, new TriggerLogEntry(System.currentTimeMillis(), source, action, detail));
+            while (TRIGGER_HISTORY.size() > MAX_TRIGGER_LOG) {
+                TRIGGER_HISTORY.remove(TRIGGER_HISTORY.size() - 1);
+            }
+        }
+    }
+
+    public static List<TriggerLogEntry> getRecentTriggerHistory() {
+        synchronized (TRIGGER_HISTORY) {
+            return new ArrayList<>(TRIGGER_HISTORY);
+        }
+    }
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     // Deterministic Wallet/VTouch dismissal before Circle to Search screenshot capture
@@ -314,6 +347,7 @@ public class GeminiPowerService extends AccessibilityService {
         masterCacheLoaded = true;
         if (context != null) {
             setPrefEnabled(context, PREF_MASTER_ENABLED, enabled);
+            KaiAssistWidgetProvider.requestUpdate(context);
         }
         final GeminiPowerService svc = instance;
         if (svc != null) {
@@ -1229,6 +1263,11 @@ public class GeminiPowerService extends AccessibilityService {
             return;
         }
         TelemetryHelper.recordTriggerAsync(context);
+        recordTriggerHistory(
+                source != null ? source : "trigger",
+                getTriggerActionLabel(action),
+                TriggerActivity.getLastLaunchState()
+        );
         switch (action) {
             case ACTION_GEMINI: {
                 performHaptic(context);
@@ -1725,8 +1764,11 @@ public class GeminiPowerService extends AccessibilityService {
             if (!masterEnabledCache) {
                 return;
             }
-            UpdateNotificationHelper.checkAndNotifyInBackground(GeminiPowerService.this, false);
-            handler.postDelayed(this, 30L * 60L * 1000L);
+            if (AppUpdateManager.isBackgroundCheckDue(GeminiPowerService.this)) {
+                UpdateNotificationHelper.checkAndNotifyInBackground(GeminiPowerService.this, false);
+            }
+            // Poll every 10 min of uptime; real interval is enforced by wall-clock System.currentTimeMillis()
+            handler.postDelayed(this, 10L * 60L * 1000L);
         }
     };
 
@@ -1878,7 +1920,8 @@ public class GeminiPowerService extends AccessibilityService {
                     reconcileInteractiveTriggers(fromUserPresent);
                     // Handle AOD fingerprint / Face Unlock / OriginOS keyguard dismissal races
                     scheduleStaggeredUnlockReconcile();
-                    if ((fromUserPresent || !isKeyguardLockedNow()) && masterEnabledCache) {
+                    if ((fromUserPresent || !isKeyguardLockedNow()) && masterEnabledCache
+                            && AppUpdateManager.isBackgroundCheckDue(GeminiPowerService.this)) {
                         UpdateNotificationHelper.checkAndNotifyInBackground(GeminiPowerService.this, false);
                     }
                 }
