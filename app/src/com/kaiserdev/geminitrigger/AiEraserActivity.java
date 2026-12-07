@@ -66,6 +66,14 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public class AiEraserActivity extends Activity {
 
+    public static final String EXTRA_INITIAL_TOOL = "extra_initial_tool";
+    public static final String TOOL_SMART = "smart";
+    public static final String TOOL_PEOPLE = "people";
+    public static final String TOOL_PRIVACY = "privacy";
+    public static final String TOOL_SCENE = "scene";
+    public static final String TOOL_REPLACE = "replace";
+    public static final String TOOL_STYLE = "style";
+
     private static final int REQ_PICK_IMAGE = 7201;
     private static final int MAX_DECODE_SIDE = 3840;
     private static final int MAX_HISTORY = 10;
@@ -168,6 +176,7 @@ public class AiEraserActivity extends Activity {
 
         buildLayout();
         configureWindow();
+        applyInitialToolFromIntent(getIntent());
         refreshLicenseBadge();
         refreshModelPanel();
         ProLicenseManager.syncIfDueAsync(this, 10_000L, new ProLicenseManager.ActivateCallback() {
@@ -188,10 +197,33 @@ public class AiEraserActivity extends Activity {
         }
     }
 
+    private void applyInitialToolFromIntent(Intent intent) {
+        if (intent == null) return;
+        String tool = intent.getStringExtra(EXTRA_INITIAL_TOOL);
+        if (tool == null || tool.isEmpty()) return;
+        if (TOOL_PRIVACY.equals(tool)) {
+            applyStudioMode(AiPromptPresets.STUDIO_ERASER, false);
+            applyPrivacyModeUi();
+        } else if (TOOL_PEOPLE.equals(tool)) {
+            applyStudioMode(AiPromptPresets.STUDIO_ERASER, false);
+            applyModeUi(AiEraserCanvasView.MODE_PEOPLE, false);
+        } else if (TOOL_SCENE.equals(tool)) {
+            applyStudioMode(AiPromptPresets.STUDIO_SCENE, false);
+        } else if (TOOL_REPLACE.equals(tool)) {
+            applyStudioMode(AiPromptPresets.STUDIO_REPLACE, false);
+        } else if (TOOL_STYLE.equals(tool)) {
+            applyStudioMode(AiPromptPresets.STUDIO_STYLE, false);
+        } else if (TOOL_SMART.equals(tool)) {
+            applyStudioMode(AiPromptPresets.STUDIO_ERASER, false);
+            applyModeUi(AiEraserCanvasView.MODE_SMART, false);
+        }
+    }
+
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        applyInitialToolFromIntent(intent);
         Uri uri = extractImageUri(intent);
         if (uri != null) {
             loadImageFromUri(uri);

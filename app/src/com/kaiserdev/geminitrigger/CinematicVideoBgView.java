@@ -52,12 +52,16 @@ public final class CinematicVideoBgView extends FrameLayout
 
     private static final float PARALLAX_OVERSCAN = 1.09f;
 
-    // Android 13+ (API 33+) SkSL/AGSL procedural Liquid Titanium & Optical Obsidian shader
+    // Android 13+ (API 33+) Unified 3-Mode SkSL/AGSL GPU Shader:
+    //  uRenderMode == 0.0 -> Classic KaiAssist v5.7.0 Liquid Titanium & Optical Obsidian
+    //  uRenderMode == 1.0 -> OriginOS 7 Cinematic Volumetric Twilight & Optical Vignette
+    //  uRenderMode == 2.0 -> ColorOS 17 Aquamorphic Luminous Cinema & Liquid Caustics
     private static final String TITANIUM_AGSL_SHADER =
             "uniform float2 uRes;\n"
                     + "uniform float uTime;\n"
                     + "uniform float2 uTilt;\n"
                     + "uniform float uEnergy;\n"
+                    + "uniform float uRenderMode;\n"
                     + "uniform float2 uShockPos;\n"
                     + "uniform float uShockProg;\n"
                     + "half4 main(float2 fragCoord) {\n"
@@ -65,54 +69,101 @@ public final class CinematicVideoBgView extends FrameLayout
                     + "    float2 uv = fragCoord / safeRes;\n"
                     + "    float aspect = safeRes.x / safeRes.y;\n"
                     + "    float2 p = float2((uv.x - 0.5) * aspect, uv.y - 0.5);\n"
-                    + "    float2 q = p + uTilt * 0.22;\n"
+                    + "    float2 q = p + uTilt * 0.18;\n"
                     + "    float shockGlow = 0.0;\n"
                     + "    if (uShockProg >= 0.0 && uShockProg < 1.0) {\n"
                     + "        float2 sc = float2((uShockPos.x - 0.5) * aspect, uShockPos.y - 0.5);\n"
                     + "        float sd = length(p - sc);\n"
-                    + "        float ringR = 0.06 + uShockProg * 0.92;\n"
-                    + "        float dd = (sd - ringR) * 18.0;\n"
+                    + "        float ringR = 0.05 + uShockProg * 0.94;\n"
+                    + "        float dd = (sd - ringR) * 18.5;\n"
                     + "        float band = exp(-(dd * dd));\n"
                     + "        float fade = (1.0 - uShockProg) * (1.0 - uShockProg);\n"
                     + "        shockGlow = band * fade;\n"
                     + "        float2 dir = (p - sc) / max(sd, 0.001);\n"
-                    + "        q -= dir * shockGlow * 0.034;\n"
+                    + "        q -= dir * shockGlow * 0.030;\n"
                     + "    }\n"
-                    + "    float t = uTime * 0.26;\n"
-                    + "    float w1 = sin(q.x * 2.5 + q.y * 1.9 + t) * cos(q.y * 2.1 - q.x * 1.35 - t * 0.72);\n"
-                    + "    float w2 = sin((q.x + w1 * 0.34) * 4.0 - q.y * 3.0 + t * 1.12);\n"
-                    + "    float w3 = cos((q.y - w2 * 0.24) * 3.3 + q.x * 2.35 - t * 0.84);\n"
-                    + "    float silk = clamp(0.5 + 0.32 * w1 + 0.24 * w2 + 0.16 * w3, 0.0, 1.0);\n"
-                    + "    float diag = q.x * 0.76 + q.y * 0.64;\n"
-                    + "    float dA = (diag - 0.24 + w1 * 0.14) * 3.7;\n"
-                    + "    float dB = (diag + 0.35 + w2 * 0.12) * 3.3;\n"
-                    + "    float crestA = exp(-(dA * dA));\n"
-                    + "    float crestB = exp(-(dB * dB));\n"
-                    + "    float centerCalm = mix(0.42, 1.0, smoothstep(0.08, 0.58, length(p * float2(1.0, 0.84))));\n"
-                    + "    float2 vSpec = float2(q.x + 0.16, q.y - 0.24);\n"
-                    + "    vSpec /= max(length(vSpec), 0.001);\n"
-                    + "    float2 tDir = float2(0.52 + uTilt.x * 0.68, -0.76 + uTilt.y * 0.56);\n"
-                    + "    tDir /= max(length(tDir), 0.001);\n"
-                    + "    float specRaw = clamp(dot(vSpec, tDir) * 0.5 + 0.5, 0.0, 1.0);\n"
-                    + "    float brushed = (specRaw * specRaw * specRaw) * smoothstep(0.40, 0.94, silk);\n"
-                    + "    float3 col = float3(0.023, 0.030, 0.048);\n"
-                    + "    float3 sapphire = float3(0.11, 0.27, 0.60);\n"
-                    + "    float3 platinum = float3(0.64, 0.75, 0.92);\n"
-                    + "    float3 cyanIce  = float3(0.32, 0.78, 0.95);\n"
-                    + "    float e = clamp(uEnergy, 0.14, 1.0);\n"
-                    + "    col += sapphire * (crestA * 0.54 + crestB * 0.36) * (0.55 + 0.45 * silk) * centerCalm * e;\n"
-                    + "    col += platinum * pow(max(crestA * silk, 0.0001), 2.15) * 0.42 * centerCalm * e;\n"
-                    + "    col += cyanIce  * pow(max(crestB * brushed, 0.0001), 2.3) * 0.44 * centerCalm * e;\n"
-                    + "    col += platinum * brushed * 0.13 * e;\n"
-                    + "    float dyTop = (uv.y - 0.04) * 4.2;\n"
-                    + "    float dxTop = (uv.x - 0.5 - uTilt.x * 0.18) * 1.9;\n"
-                    + "    float topCrown = exp(-(dyTop * dyTop)) * exp(-(dxTop * dxTop));\n"
-                    + "    col += float3(0.14, 0.29, 0.58) * topCrown * 0.30 * e;\n"
-                    + "    col += mix(cyanIce, platinum, 0.45) * shockGlow * 0.74;\n"
-                    + "    float vEdge = smoothstep(0.0, 0.22, uv.y) * smoothstep(1.0, 0.78, uv.y);\n"
-                    + "    col *= mix(0.62, 1.0, vEdge);\n"
-                    + "    float noise = fract(sin(dot(fragCoord, float2(12.9898, 78.233))) * 43758.5453);\n"
-                    + "    col += (noise - 0.5) * 0.013;\n"
+                    + "    float3 col;\n"
+                    + "    if (uRenderMode < 0.5) {\n"
+                    + "        // === MODE 0: CLASSIC v5.7.0 LIQUID TITANIUM ===\n"
+                    + "        float t = uTime * 0.26;\n"
+                    + "        float w1 = sin(q.x * 2.5 + q.y * 1.9 + t) * cos(q.y * 2.1 - q.x * 1.35 - t * 0.72);\n"
+                    + "        float w2 = sin((q.x + w1 * 0.34) * 4.0 - q.y * 3.0 + t * 1.12);\n"
+                    + "        float w3 = cos((q.y - w2 * 0.24) * 3.3 + q.x * 2.35 - t * 0.84);\n"
+                    + "        float silk = clamp(0.5 + 0.32 * w1 + 0.24 * w2 + 0.16 * w3, 0.0, 1.0);\n"
+                    + "        float diag = q.x * 0.76 + q.y * 0.64;\n"
+                    + "        float dA = (diag - 0.24 + w1 * 0.14) * 3.7;\n"
+                    + "        float dB = (diag + 0.35 + w2 * 0.12) * 3.3;\n"
+                    + "        float crestA = exp(-(dA * dA));\n"
+                    + "        float crestB = exp(-(dB * dB));\n"
+                    + "        float centerCalm = mix(0.42, 1.0, smoothstep(0.08, 0.58, length(p * float2(1.0, 0.84))));\n"
+                    + "        float2 vSpec = float2(q.x + 0.16, q.y - 0.24);\n"
+                    + "        vSpec /= max(length(vSpec), 0.001);\n"
+                    + "        float2 tDir = float2(0.52 + uTilt.x * 0.68, -0.76 + uTilt.y * 0.56);\n"
+                    + "        tDir /= max(length(tDir), 0.001);\n"
+                    + "        float specRaw = clamp(dot(vSpec, tDir) * 0.5 + 0.5, 0.0, 1.0);\n"
+                    + "        float brushed = (specRaw * specRaw * specRaw) * smoothstep(0.40, 0.94, silk);\n"
+                    + "        col = float3(0.023, 0.030, 0.048);\n"
+                    + "        float3 sapphire = float3(0.11, 0.27, 0.60);\n"
+                    + "        float3 platinum = float3(0.64, 0.75, 0.92);\n"
+                    + "        float3 cyanIce  = float3(0.32, 0.78, 0.95);\n"
+                    + "        float e = clamp(uEnergy, 0.14, 1.0);\n"
+                    + "        col += sapphire * (crestA * 0.54 + crestB * 0.36) * (0.55 + 0.45 * silk) * centerCalm * e;\n"
+                    + "        col += platinum * pow(max(crestA * silk, 0.0001), 2.15) * 0.42 * centerCalm * e;\n"
+                    + "        col += cyanIce  * pow(max(crestB * brushed, 0.0001), 2.3) * 0.44 * centerCalm * e;\n"
+                    + "        col += platinum * brushed * 0.13 * e;\n"
+                    + "        float dyTop = (uv.y - 0.04) * 4.2;\n"
+                    + "        float dxTop = (uv.x - 0.5 - uTilt.x * 0.18) * 1.9;\n"
+                    + "        float topCrown = exp(-(dyTop * dyTop)) * exp(-(dxTop * dxTop));\n"
+                    + "        col += float3(0.14, 0.29, 0.58) * topCrown * 0.30 * e;\n"
+                    + "        col += mix(cyanIce, platinum, 0.45) * shockGlow * 0.74;\n"
+                    + "        float vEdge = smoothstep(0.0, 0.22, uv.y) * smoothstep(1.0, 0.78, uv.y);\n"
+                    + "        col *= mix(0.62, 1.0, vEdge);\n"
+                    + "    } else {\n"
+                    + "        // === MODE 1 (ORIGINOS 7) & MODE 2 (COLOROS 17) CINEMATIC VOLUMETRIC LIGHT ===\n"
+                    + "        float skinMix = clamp(uRenderMode - 1.0, 0.0, 1.0);\n"
+                    + "        float t = uTime * 0.20;\n"
+                    + "        float w1 = sin(q.x * 2.1 + q.y * 1.45 + t) * cos(q.y * 1.65 - q.x * 1.1 - t * 0.62);\n"
+                    + "        float w2 = sin((q.x + w1 * 0.30) * 3.2 - q.y * 2.3 + t * 0.78);\n"
+                    + "        float silk = clamp(0.5 + 0.34 * w1 + 0.22 * w2, 0.0, 1.0);\n"
+                    + "        float e = clamp(uEnergy, 0.26, 1.0);\n"
+                    + "        float3 oCol = mix(float3(0.028, 0.038, 0.105), float3(0.062, 0.080, 0.210), smoothstep(0.0, 0.54, uv.y));\n"
+                    + "        oCol = mix(oCol, float3(0.075, 0.068, 0.235), smoothstep(0.48, 1.0, uv.y));\n"
+                    + "        float2 oB1 = float2(uv.x - (0.86 + uTilt.x * 0.07 + sin(t * 0.55) * 0.04), uv.y - (0.64 + uTilt.y * 0.05));\n"
+                    + "        float og1 = exp(-dot(oB1 * float2(1.42, 1.08), oB1 * float2(1.42, 1.08)) * 2.5);\n"
+                    + "        float2 oB2 = float2(uv.x - (0.20 - uTilt.x * 0.06), uv.y - (0.20 + cos(t * 0.48) * 0.03));\n"
+                    + "        float og2 = exp(-dot(oB2 * float2(1.22, 1.28), oB2 * float2(1.22, 1.28)) * 2.7);\n"
+                    + "        float2 oB3 = float2(uv.x - (0.48 + uTilt.x * 0.08), uv.y - (0.94 + uTilt.y * 0.04));\n"
+                    + "        float og3 = exp(-dot(oB3 * float2(1.08, 2.05), oB3 * float2(1.08, 2.05)) * 2.6);\n"
+                    + "        float bD = (q.x * 0.72 - q.y * 0.58 + 0.14 + w1 * 0.12) * 3.4;\n"
+                    + "        float beamO = exp(-(bD * bD));\n"
+                    + "        oCol += float3(0.40, 0.26, 0.84) * og1 * (0.62 + 0.38 * silk) * e;\n"
+                    + "        oCol += float3(0.16, 0.36, 0.82) * og2 * (0.58 + 0.42 * silk) * e;\n"
+                    + "        oCol += float3(0.50, 0.24, 0.68) * og3 * 0.48 * e;\n"
+                    + "        oCol += float3(0.28, 0.42, 0.94) * beamO * (0.14 + 0.12 * silk) * e;\n"
+                    + "        float3 cCol = mix(float3(0.018, 0.052, 0.086), float3(0.028, 0.105, 0.162), smoothstep(0.0, 0.52, uv.y));\n"
+                    + "        cCol = mix(cCol, float3(0.022, 0.075, 0.128), smoothstep(0.50, 1.0, uv.y));\n"
+                    + "        float2 cB1 = float2(uv.x - (0.84 + uTilt.x * 0.07), uv.y - (0.26 + sin(t * 0.52) * 0.04));\n"
+                    + "        float cg1 = exp(-dot(cB1 * float2(1.30, 1.10), cB1 * float2(1.30, 1.10)) * 2.4);\n"
+                    + "        float2 cB2 = float2(uv.x - (0.20 - uTilt.x * 0.06), uv.y - (0.74 + cos(t * 0.46) * 0.04));\n"
+                    + "        float cg2 = exp(-dot(cB2 * float2(1.18, 1.22), cB2 * float2(1.18, 1.22)) * 2.5);\n"
+                    + "        float2 cB3 = float2(uv.x - (0.54 + uTilt.x * 0.07), uv.y - 0.04);\n"
+                    + "        float cg3 = exp(-dot(cB3 * float2(1.20, 2.00), cB3 * float2(1.20, 2.00)) * 2.7);\n"
+                    + "        float caustA = sin(q.x * 4.6 + q.y * 2.8 + t * 0.95) * sin(q.y * 4.2 - q.x * 2.4 - t * 0.72);\n"
+                    + "        float caustic = smoothstep(0.42, 0.98, abs(caustA));\n"
+                    + "        cCol += float3(0.06, 0.56, 0.58) * cg1 * (0.62 + 0.38 * silk) * e;\n"
+                    + "        cCol += float3(0.08, 0.38, 0.76) * cg2 * (0.58 + 0.42 * silk) * e;\n"
+                    + "        cCol += float3(0.16, 0.70, 0.62) * cg3 * 0.36 * e;\n"
+                    + "        cCol += float3(0.24, 0.84, 0.86) * caustic * 0.11 * e;\n"
+                    + "        col = mix(oCol, cCol, skinMix);\n"
+                    + "        float2 vp = (uv - 0.5) * float2(1.12, 0.96);\n"
+                    + "        float vig = 1.0 - smoothstep(0.32, 0.96, dot(vp, vp) * 1.45) * 0.34;\n"
+                    + "        col *= vig;\n"
+                    + "        float3 shockTint = mix(float3(0.64, 0.76, 1.0), float3(0.36, 0.96, 0.88), skinMix);\n"
+                    + "        col += shockTint * shockGlow * 0.58;\n"
+                    + "    }\n"
+                    + "    float n1 = fract(sin(dot(fragCoord, float2(12.9898, 78.233))) * 43758.5453);\n"
+                    + "    float n2 = fract(sin(dot(fragCoord + float2(17.1, 31.7), float2(39.346, 11.135))) * 24634.6345);\n"
+                    + "    col += (n1 + n2 - 1.0) * 0.0085;\n"
                     + "    return half4(half3(clamp(col, 0.0, 1.0)), 1.0);\n"
                     + "}\n";
 
@@ -402,8 +453,14 @@ public final class CinematicVideoBgView extends FrameLayout
         hostResumed = false;
         unregisterPowerSaveReceiver();
         unregisterParallaxSensor();
-        atmosphereOverlay.setAnimating(false);
+        atmosphereOverlay.releaseResources();
         releasePlayer();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        onHostDestroy();
     }
 
     private void registerPowerSaveReceiver() {
@@ -859,51 +916,95 @@ public final class CinematicVideoBgView extends FrameLayout
             shockAnim.start();
         }
 
+        void releaseResources() {
+            setAnimating(false);
+            agslPaint.setShader(null);
+            titaniumShader = null;
+            agslReady = false;
+        }
+
         @Override
         protected void onSizeChanged(int w, int h, int oldw, int oldh) {
             super.onSizeChanged(w, h, oldw, oldh);
             if (w <= 0 || h <= 0) {
                 return;
             }
+            int style = EliteUiComponents.getActiveResolvedStyle();
+            int baseBg = (style == UiShellTheme.RESOLVED_COLOR17) ? 0x00071119
+                    : (style == UiShellTheme.RESOLVED_ORIGIN7 ? 0x000A0D1E : 0x00080A0F);
             // Layered vertical optical veil for video themes
             verticalScrimPaint.setShader(new LinearGradient(
                     0f, 0f, 0f, h,
-                    new int[]{0xDF080A0F, 0x58080A0F, 0x6A080A0F, 0xF0080A0F},
+                    new int[]{0xDF000000 | baseBg, 0x54000000 | baseBg, 0x66000000 | baseBg, 0xEE000000 | baseBg},
                     new float[]{0f, 0.24f, 0.72f, 1f},
                     Shader.TileMode.CLAMP
             ));
             radialVignettePaint.setShader(new RadialGradient(
                     w * 0.5f, h * 0.36f, Math.max(w, h) * 0.65f,
-                    new int[]{0x1C080A0F, 0x50080A0F, 0xB2080A0F},
+                    new int[]{0x18000000 | baseBg, 0x4A000000 | baseBg, 0xAE000000 | baseBg},
                     new float[]{0f, 0.54f, 1f},
                     Shader.TileMode.CLAMP
             ));
-            // Battery-saver Studio Matte obsidian fallback
-            matteStudioPaint.setShader(new RadialGradient(
-                    w * 0.5f, h * 0.14f, Math.max(w, h) * 0.72f,
-                    new int[]{0xFF131826, 0xFF0A0D14, 0xFF06080D},
-                    new float[]{0f, 0.45f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
-            auraPaint.setShader(new RadialGradient(
-                    w * 0.5f, h * 0.26f, w * 0.60f,
-                    new int[]{0x1E3B82F6, 0x0A67E8F9, 0x0006080D},
-                    new float[]{0f, 0.46f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
-            // API 30-32 fallback gradients for THEME_TITANIUM
-            titaniumFallbackA.setShader(new RadialGradient(
-                    w * 0.80f, h * 0.20f, Math.max(w, h) * 0.56f,
-                    new int[]{0x4A5B95FF, 0x1E67E8F9, 0x0006080D},
-                    new float[]{0f, 0.48f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
-            titaniumFallbackB.setShader(new RadialGradient(
-                    w * 0.18f, h * 0.78f, Math.max(w, h) * 0.54f,
-                    new int[]{0x3C8EA9D8, 0x183B82F6, 0x0006080D},
-                    new float[]{0f, 0.50f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
+            if (style == UiShellTheme.RESOLVED_CLASSIC) {
+                matteStudioPaint.setShader(new RadialGradient(
+                        w * 0.5f, h * 0.14f, Math.max(w, h) * 0.72f,
+                        new int[]{0xFF131826, 0xFF0A0D14, 0xFF06080D},
+                        new float[]{0f, 0.45f, 1f},
+                        Shader.TileMode.CLAMP
+                ));
+                auraPaint.setShader(new RadialGradient(
+                        w * 0.5f, h * 0.26f, w * 0.60f,
+                        new int[]{0x1E3B82F6, 0x0A67E8F9, 0x0006080D},
+                        new float[]{0f, 0.46f, 1f},
+                        Shader.TileMode.CLAMP
+                ));
+                titaniumFallbackA.setShader(new RadialGradient(
+                        w * 0.80f, h * 0.20f, Math.max(w, h) * 0.56f,
+                        new int[]{0x4A5B95FF, 0x1E67E8F9, 0x0006080D},
+                        new float[]{0f, 0.48f, 1f},
+                        Shader.TileMode.CLAMP
+                ));
+                titaniumFallbackB.setShader(new RadialGradient(
+                        w * 0.18f, h * 0.78f, Math.max(w, h) * 0.54f,
+                        new int[]{0x3C8EA9D8, 0x183B82F6, 0x0006080D},
+                        new float[]{0f, 0.50f, 1f},
+                        Shader.TileMode.CLAMP
+                ));
+            } else {
+                boolean isColor = (style == UiShellTheme.RESOLVED_COLOR17);
+                matteStudioPaint.setShader(new LinearGradient(
+                        0f, 0f, w * 0.35f, h,
+                        isColor
+                                ? new int[]{0xFF0A1B27, 0xFF0F2636, 0xFF0A1A25}
+                                : new int[]{0xFF0D122C, 0xFF171E45, 0xFF1D1C4A},
+                        new float[]{0f, 0.52f, 1f},
+                        Shader.TileMode.CLAMP
+                ));
+                auraPaint.setShader(new RadialGradient(
+                        w * 0.82f, h * 0.68f, Math.max(w, h) * 0.58f,
+                        isColor
+                                ? new int[]{0x382DD4BF, 0x1638BDF8, 0x00071119}
+                                : new int[]{0x427C62F5, 0x1E5B8CFF, 0x000A0D1E},
+                        new float[]{0f, 0.48f, 1f},
+                        Shader.TileMode.CLAMP
+                ));
+                titaniumFallbackA.setShader(new RadialGradient(
+                        w * 0.84f, h * 0.66f, Math.max(w, h) * 0.58f,
+                        isColor
+                                ? new int[]{0x582DD4BF, 0x2238BDF8, 0x00071119}
+                                : new int[]{0x64785CF2, 0x2A5B8CFF, 0x000A0D1E},
+                        new float[]{0f, 0.48f, 1f},
+                        Shader.TileMode.CLAMP
+                ));
+                titaniumFallbackB.setShader(new RadialGradient(
+                        w * 0.22f, h * 0.24f, Math.max(w, h) * 0.54f,
+                        isColor
+                                ? new int[]{0x4838BDF8, 0x1C14B8A6, 0x00071119}
+                                : new int[]{0x524A72E8, 0x208B7BFF, 0x000A0D1E},
+                        new float[]{0f, 0.50f, 1f},
+                        Shader.TileMode.CLAMP
+                ));
+            }
         }
 
         @Override
@@ -931,6 +1032,7 @@ public final class CinematicVideoBgView extends FrameLayout
                         titaniumShader.setFloatUniform("uTime", liveEnabled ? shaderTimeSec : 0.8f);
                         titaniumShader.setFloatUniform("uTilt", smoothTiltX, smoothTiltY);
                         titaniumShader.setFloatUniform("uEnergy", smoothEnergy);
+                        titaniumShader.setFloatUniform("uRenderMode", (float) EliteUiComponents.getActiveResolvedStyle());
                         titaniumShader.setFloatUniform("uShockPos", shockNormX, shockNormY);
                         titaniumShader.setFloatUniform("uShockProg", shockProgress);
                         canvas.drawRect(0f, 0f, w, h, agslPaint);

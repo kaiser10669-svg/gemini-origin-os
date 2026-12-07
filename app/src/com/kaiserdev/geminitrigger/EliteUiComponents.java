@@ -48,13 +48,18 @@ public final class EliteUiComponents {
     private EliteUiComponents() {
     }
 
-    // Spatial Titanium & Optical Obsidian Palette
-    public static final int COL_BG = 0xFF080A0F;
+    // Unified Shell Visual System:
+    //   RESOLVED_CLASSIC (0) -> Spatial Titanium & Optical Obsidian (KaiAssist v5.7.0)
+    //   RESOLVED_ORIGIN7 (1) -> OriginOS 7 Cinematic Atomic Twilight Frosted Glass
+    //   RESOLVED_COLOR17 (2) -> ColorOS 17 Aquamorphic Luminous Cinema
     public static final int GLASS_LIGHT = 0;
     public static final int GLASS_BALANCED = 1;
     public static final int GLASS_CONTRAST = 2;
 
-    // 0.68–0.76 obsidian optical glass depth so live background breathes through while maintaining crisp readability
+    private static volatile int activeResolvedStyle = UiShellTheme.RESOLVED_ORIGIN7;
+    private static volatile int currentGlassPreset = GLASS_BALANCED;
+
+    public static int COL_BG = 0xFF080A0F;
     public static int COL_SURFACE_TOP = 0xC40A0E17;
     public static int COL_SURFACE_BOT = 0xBC080B12;
     public static int COL_HERO_TOP = 0xCE0B101C;
@@ -64,40 +69,189 @@ public final class EliteUiComponents {
     public static int COL_WELL = 0xB0141926;
     public static final int COL_INK = 0xFFF6F8FC;
     public static final int COL_PLATINUM = 0xFFE8EEF8;
-    public static final int COL_SECONDARY = 0xFFB8C2D6;
-    public static final int COL_TERTIARY = 0xFF96A0B5;
+    public static int COL_SECONDARY = 0xFFB8C2D6;
+    public static int COL_TERTIARY = 0xFF96A0B5;
     public static final int COL_DIVIDER = 0x1EFFFFFF;
-    public static final int COL_ACCENT = 0xFF5B95FF;
-    public static final int COL_CYAN_ICE = 0xFF67E8F9;
-    public static final int COL_SAPPHIRE = 0xFF3B82F6;
-    public static final int COL_ACCENT_SOFT = 0x243B82F6;
+    public static int COL_ACCENT = 0xFF5B95FF;
+    public static int COL_CYAN_ICE = 0xFF67E8F9;
+    public static int COL_SAPPHIRE = 0xFF3B82F6;
+    public static int COL_ACCENT_SOFT = 0x243B82F6;
     public static final int COL_CTA_BG = 0xFFF4F6FA;
     public static final int COL_CTA_INK = 0xFF0A0B0E;
-    public static final int COL_GOLD = COL_ACCENT;
+    public static int COL_GOLD = COL_ACCENT;
     public static final int COL_LED_GREEN = 0xFF32D583;
     public static final int COL_LED_AMBER = 0xFFF5A524;
     public static final int COL_LED_RED = 0xFFF05252;
 
-    public static void applyGlassPreset(int preset) {
-        if (preset == GLASS_LIGHT) {
-            COL_SURFACE_TOP = 0x8F0D111A;
-            COL_SURFACE_BOT = 0x85090C13;
-            COL_HERO_TOP = 0x990E131E;
-            COL_HERO_BOT = 0x8F090C13;
-            COL_WELL = 0x80161B26;
-        } else if (preset == GLASS_CONTRAST) {
-            COL_SURFACE_TOP = 0xE60D111A;
-            COL_SURFACE_BOT = 0xE2090C13;
-            COL_HERO_TOP = 0xEC0E131E;
-            COL_HERO_BOT = 0xE6090C13;
-            COL_WELL = 0xCC161B26;
+    public static float COL_CARD_RADIUS_DP = 20f;
+    public static float COL_HERO_RADIUS_DP = 24f;
+    public static int COL_RIM_PEAK = 0x98E0F2FF;
+    public static int COL_RIM_ACCENT = 0x3667E8F9;
+    public static int COL_DOCK_TOP = 0xD80D111A;
+    public static int COL_DOCK_BOT = 0xE6080A10;
+    public static int COL_DOCK_PILL_TOP = 0xFF202A3F;
+    public static int COL_DOCK_PILL_BOT = 0xFF151C2C;
+    public static int COL_SWITCH_START = 0xFF3B82F6;
+    public static int COL_SWITCH_END = 0xFF5B95FF;
+
+    // Chromatic Squircle Palette (OriginOS 7 / ColorOS 17 Flagship Gradients: {start, end, glow})
+    public static final int[] PAL_CORAL    = new int[]{0xFFFF4B7D, 0xFFFF7A59, 0xFFFF5A6E};
+    public static final int[] PAL_AMETHYST = new int[]{0xFF8A4DFF, 0xFFC26BFF, 0xFFA45BFF};
+    public static final int[] PAL_CYAN     = new int[]{0xFF00D2FF, 0xFF2979FF, 0xFF14A8FF};
+    public static final int[] PAL_AMBER    = new int[]{0xFFFFB800, 0xFFFF6B00, 0xFFFF9200};
+    public static final int[] PAL_EMERALD  = new int[]{0xFF00E68A, 0xFF00B8A9, 0xFF00D09A};
+    public static final int[] PAL_SAPPHIRE = new int[]{0xFF3B82F6, 0xFF6366F1, 0xFF4F75F5};
+    public static final int[] PAL_ROSE     = new int[]{0xFFF43F5E, 0xFFEC4899, 0xFFF0447B};
+    public static final int[] PAL_INDIGO   = new int[]{0xFF6366F1, 0xFF4338CA, 0xFF5552E0};
+    public static final int[] PAL_LIME     = new int[]{0xFF22C55E, 0xFF0D9488, 0xFF16B074};
+
+    public static int getActiveResolvedStyle() {
+        return activeResolvedStyle;
+    }
+
+    public static boolean isModernShellActive() {
+        return activeResolvedStyle != UiShellTheme.RESOLVED_CLASSIC;
+    }
+
+    public static boolean isColorOsSkinActive() {
+        return activeResolvedStyle == UiShellTheme.RESOLVED_COLOR17;
+    }
+
+    public static String getActiveOsDesignLabel() {
+        return UiShellTheme.getFullDesignLabel(activeResolvedStyle);
+    }
+
+    public static void applyShellTheme(int resolvedStyle, int glassPreset) {
+        activeResolvedStyle = resolvedStyle;
+        currentGlassPreset = glassPreset;
+        if (resolvedStyle == UiShellTheme.RESOLVED_CLASSIC) {
+            // Original KaiAssist v5.7.0 Spatial Titanium & Optical Obsidian
+            COL_BG = 0xFF080A0F;
+            COL_SECONDARY = 0xFFB8C2D6;
+            COL_TERTIARY = 0xFF96A0B5;
+            COL_ACCENT = 0xFF5B95FF;
+            COL_CYAN_ICE = 0xFF67E8F9;
+            COL_SAPPHIRE = 0xFF3B82F6;
+            COL_ACCENT_SOFT = 0x243B82F6;
+            COL_GOLD = COL_ACCENT;
+            COL_CARD_RADIUS_DP = 20f;
+            COL_HERO_RADIUS_DP = 24f;
+            COL_RIM_PEAK = 0x98E0F2FF;
+            COL_RIM_ACCENT = 0x3667E8F9;
+            COL_DOCK_TOP = 0xD80D111A;
+            COL_DOCK_BOT = 0xE6080A10;
+            COL_DOCK_PILL_TOP = 0xFF202A3F;
+            COL_DOCK_PILL_BOT = 0xFF151C2C;
+            COL_SWITCH_START = 0xFF3B82F6;
+            COL_SWITCH_END = 0xFF5B95FF;
+        } else if (resolvedStyle == UiShellTheme.RESOLVED_COLOR17) {
+            // ColorOS 17 Aquamorphic Luminous Cinema
+            COL_BG = 0xFF071119;
+            COL_SECONDARY = 0xFFBDD8E6;
+            COL_TERTIARY = 0xFF8BAAB9;
+            COL_ACCENT = 0xFF2DD4BF;
+            COL_CYAN_ICE = 0xFF67E8F9;
+            COL_SAPPHIRE = 0xFF14B8A6;
+            COL_ACCENT_SOFT = 0x2E2DD4BF;
+            COL_GOLD = COL_ACCENT;
+            COL_CARD_RADIUS_DP = 24f;
+            COL_HERO_RADIUS_DP = 26f;
+            COL_RIM_PEAK = 0x76D6FFF9;
+            COL_RIM_ACCENT = 0x4E38BDF8;
+            COL_DOCK_TOP = 0xCE142836;
+            COL_DOCK_BOT = 0xDF0C1A24;
+            COL_DOCK_PILL_TOP = 0x582DD4BF;
+            COL_DOCK_PILL_BOT = 0x340EA5E9;
+            COL_SWITCH_START = 0xFF10B981;
+            COL_SWITCH_END = 0xFF2DD4BF;
         } else {
-            // Balanced Spatial Optical Obsidian (0.68-0.76 depth over bright cosmic waves)
-            COL_SURFACE_TOP = 0xC40A0E17;
-            COL_SURFACE_BOT = 0xBC080B12;
-            COL_HERO_TOP = 0xCE0B101C;
-            COL_HERO_BOT = 0xC2080B12;
-            COL_WELL = 0xB0141926;
+            // OriginOS 7 Cinematic Atomic Twilight Frosted Glass
+            COL_BG = 0xFF0A0D1E;
+            COL_SECONDARY = 0xFFC5CFE8;
+            COL_TERTIARY = 0xFF98A5C4;
+            COL_ACCENT = 0xFF6E9BFF;
+            COL_CYAN_ICE = 0xFFA5C4FF;
+            COL_SAPPHIRE = 0xFF5B7FFF;
+            COL_ACCENT_SOFT = 0x2E6E9BFF;
+            COL_GOLD = COL_ACCENT;
+            COL_CARD_RADIUS_DP = 26f;
+            COL_HERO_RADIUS_DP = 28f;
+            COL_RIM_PEAK = 0x7AE6EDFF;
+            COL_RIM_ACCENT = 0x4E8EA6FF;
+            COL_DOCK_TOP = 0xCE20284A;
+            COL_DOCK_BOT = 0xDF141A34;
+            COL_DOCK_PILL_TOP = 0x5C8DA6FF;
+            COL_DOCK_PILL_BOT = 0x366474E8;
+            COL_SWITCH_START = 0xFF5B7FFF;
+            COL_SWITCH_END = 0xFF8B7BFF;
+        }
+        applyGlassPreset(glassPreset);
+    }
+
+    public static void applyGlassPreset(int preset) {
+        currentGlassPreset = preset;
+        if (activeResolvedStyle == UiShellTheme.RESOLVED_CLASSIC) {
+            if (preset == GLASS_LIGHT) {
+                COL_SURFACE_TOP = 0x8F0D111A;
+                COL_SURFACE_BOT = 0x85090C13;
+                COL_HERO_TOP = 0x990E131E;
+                COL_HERO_BOT = 0x8F090C13;
+                COL_WELL = 0x80161B26;
+            } else if (preset == GLASS_CONTRAST) {
+                COL_SURFACE_TOP = 0xE60D111A;
+                COL_SURFACE_BOT = 0xE2090C13;
+                COL_HERO_TOP = 0xEC0E131E;
+                COL_HERO_BOT = 0xE6090C13;
+                COL_WELL = 0xCC161B26;
+            } else {
+                COL_SURFACE_TOP = 0xC40A0E17;
+                COL_SURFACE_BOT = 0xBC080B12;
+                COL_HERO_TOP = 0xCE0B101C;
+                COL_HERO_BOT = 0xC2080B12;
+                COL_WELL = 0xB0141926;
+            }
+            return;
+        }
+        if (activeResolvedStyle == UiShellTheme.RESOLVED_COLOR17) {
+            if (preset == GLASS_LIGHT) {
+                COL_SURFACE_TOP = 0x861A3142;
+                COL_SURFACE_BOT = 0x78112330;
+                COL_HERO_TOP = 0x9E214156;
+                COL_HERO_BOT = 0x8A152C3C;
+                COL_WELL = 0x78224054;
+            } else if (preset == GLASS_CONTRAST) {
+                COL_SURFACE_TOP = 0xDC132533;
+                COL_SURFACE_BOT = 0xD40D1B26;
+                COL_HERO_TOP = 0xE6193244;
+                COL_HERO_BOT = 0xDC112432;
+                COL_WELL = 0xC41C3446;
+            } else {
+                COL_SURFACE_TOP = 0xAE172D3E;
+                COL_SURFACE_BOT = 0x9E10202E;
+                COL_HERO_TOP = 0xC21F3D52;
+                COL_HERO_BOT = 0xAE142838;
+                COL_WELL = 0x92203B4F;
+            }
+            return;
+        }
+        if (preset == GLASS_LIGHT) {
+            COL_SURFACE_TOP = 0x862B355C;
+            COL_SURFACE_BOT = 0x781E2646;
+            COL_HERO_TOP = 0x9E384578;
+            COL_HERO_BOT = 0x8A252E56;
+            COL_WELL = 0x7834406E;
+        } else if (preset == GLASS_CONTRAST) {
+            COL_SURFACE_TOP = 0xDC1C233F;
+            COL_SURFACE_BOT = 0xD4141A30;
+            COL_HERO_TOP = 0xE6263056;
+            COL_HERO_BOT = 0xDC1B2240;
+            COL_WELL = 0xC4273154;
+        } else {
+            COL_SURFACE_TOP = 0xAE273156;
+            COL_SURFACE_BOT = 0x9E1B2340;
+            COL_HERO_TOP = 0xC2344070;
+            COL_HERO_BOT = 0xAE21294E;
+            COL_WELL = 0x922E3962;
         }
     }
 
@@ -181,8 +335,60 @@ public final class EliteUiComponents {
         });
     }
 
+    /** Hardware-accelerated colored ambient/spot shadow (API 28+, zero software blur overhead). */
+    public static void applyColoredShadow(View v, int glowColor, float elevationDp, float dp) {
+        if (v == null) return;
+        v.setElevation(elevationDp * dp);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                int spot = (glowColor & 0x00FFFFFF) | 0xD8000000;
+                int amb = (glowColor & 0x00FFFFFF) | 0x90000000;
+                v.setOutlineSpotShadowColor(spot);
+                v.setOutlineAmbientShadowColor(amb);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /** Gentle living breathing animation for active status LED dots (cleanly detached on stop/pause). */
+    public static void attachBreathingPulse(final View dot, boolean active) {
+        if (dot == null) return;
+        Object old = dot.getTag(0x7F0A0091);
+        if (old instanceof ValueAnimator) {
+            ((ValueAnimator) old).cancel();
+            dot.setTag(0x7F0A0091, null);
+        }
+        dot.setScaleX(1f);
+        dot.setScaleY(1f);
+        dot.setAlpha(1f);
+        if (!active) {
+            return;
+        }
+        ValueAnimator pulse = ValueAnimator.ofFloat(0f, 1f);
+        pulse.setDuration(2200L);
+        pulse.setRepeatCount(ValueAnimator.INFINITE);
+        pulse.setInterpolator(new LinearInterpolator());
+        pulse.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(ValueAnimator animation) {
+                if (!dot.isAttachedToWindow()) {
+                    animation.cancel();
+                    return;
+                }
+                float t = (Float) animation.getAnimatedValue();
+                float wave = 0.5f - 0.5f * (float) Math.cos(t * Math.PI * 2.0);
+                float sc = 1.0f + 0.24f * wave;
+                dot.setScaleX(sc);
+                dot.setScaleY(sc);
+                dot.setAlpha(0.72f + 0.28f * wave);
+            }
+        });
+        dot.setTag(0x7F0A0091, pulse);
+        pulse.start();
+    }
+
     /**
-     * Staggered entrance choreography (14dp -> 0, alpha 0.15 -> 1.0, 35ms delay between blocks).
+     * Cinematic Staggered Entrance Choreography (12dp rise + 0.975 -> 1.0 micro-scale + fade, 260ms).
      */
     public static void animateStaggeredEntrance(ViewGroup container, float dp) {
         if (container == null) {
@@ -195,15 +401,19 @@ public final class EliteUiComponents {
                 continue;
             }
             child.animate().cancel();
-            child.setAlpha(0.18f);
-            child.setTranslationY(14f * dp);
-            long delay = Math.min(240L, delayIdx * 35L);
+            child.setAlpha(0.10f);
+            child.setTranslationY(12f * dp);
+            child.setScaleX(0.975f);
+            child.setScaleY(0.975f);
+            long delay = Math.min(210L, delayIdx * 30L);
             child.animate()
                     .alpha(1f)
                     .translationY(0f)
+                    .scaleX(1f)
+                    .scaleY(1f)
                     .setStartDelay(delay)
-                    .setDuration(240L)
-                    .setInterpolator(new DecelerateInterpolator(2.0f))
+                    .setDuration(260L)
+                    .setInterpolator(new DecelerateInterpolator(2.15f))
                     .start();
             delayIdx++;
         }
@@ -388,6 +598,7 @@ public final class EliteUiComponents {
                         + "uniform float4 uBaseTop;"
                         + "uniform float4 uBaseBot;"
                         + "uniform float uAccentStrength;"
+                        + "uniform float uStyleMode;"
                         + "float sdRoundedRect(float2 p, float2 b, float r) {"
                         + "  float2 q = abs(p) - b + float2(r);"
                         + "  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;"
@@ -399,14 +610,17 @@ public final class EliteUiComponents {
                         + "  float2 p = fragCoord - center;"
                         + "  float d = sdRoundedRect(p, center, uRadius);"
                         + "  float edgeDist = clamp(1.0 - abs(d) / max(18.0, min(uRes.x, uRes.y) * 0.24), 0.0, 1.0);"
-                        + "  float fresnel = pow(edgeDist, 2.35);"
+                        + "  float fresnel = pow(max(edgeDist, 0.0001), 2.35);"
                         + "  float2 dir = normalize(uTilt + float2(0.001, -0.001));"
                         + "  float2 pNorm = normalize(p + float2(0.001, 0.001));"
                         + "  float rimBias = clamp(dot(pNorm, dir) * 0.5 + 0.5, 0.0, 1.0);"
-                        + "  float3 iceSpec = mix(float3(0.23, 0.51, 0.96), float3(0.78, 0.92, 1.0), rimBias);"
-                        + "  float sheen = smoothstep(0.32, 0.0, uv.y) * 0.065;"
+                        + "  float3 classicSpec = mix(float3(0.23, 0.51, 0.96), float3(0.78, 0.92, 1.0), rimBias);"
+                        + "  float3 originSpec  = mix(float3(0.46, 0.54, 0.96), float3(0.86, 0.91, 1.0), rimBias);"
+                        + "  float3 colorSpec   = mix(float3(0.16, 0.78, 0.74), float3(0.78, 0.98, 1.0), rimBias);"
+                        + "  float3 iceSpec = uStyleMode < 0.5 ? classicSpec : mix(originSpec, colorSpec, clamp(uStyleMode - 1.0, 0.0, 1.0));"
+                        + "  float sheen = smoothstep(0.35, 0.0, uv.y) * (uStyleMode < 0.5 ? 0.065 : 0.085);"
                         + "  float3 col = body.rgb + iceSpec * (fresnel * rimBias * uAccentStrength) + float3(sheen);"
-                        + "  float outA = clamp(body.a + fresnel * 0.05, 0.0, 1.0);"
+                        + "  float outA = clamp(body.a + fresnel * 0.045, 0.0, 1.0);"
                         + "  return half4(col * outA, outA);"
                         + "}";
 
@@ -443,6 +657,7 @@ public final class EliteUiComponents {
                         (botCol & 0xFF) / 255f,
                         ((botCol >>> 24) & 0xFF) / 255f);
                 shader.setFloatUniform("uAccentStrength", strength);
+                shader.setFloatUniform("uStyleMode", (float) activeResolvedStyle);
                 return true;
             } catch (Throwable ignored) {
                 return false;
@@ -595,9 +810,9 @@ public final class EliteUiComponents {
                 float angleRad = (float) Math.atan2(tiltY - 0.35f, tiltX + 0.15f);
                 float dx = (float) Math.cos(angleRad) * w * 0.55f;
                 float dy = (float) Math.sin(angleRad) * h * 0.55f;
-                int specPeak = isAccentGlass ? 0x98E0F2FF : 0x68EEF4FF;
-                int specMid = isAccentGlass ? 0x3667E8F9 : 0x20FFFFFF;
-                int specShadow = 0x0CFFFFFF;
+                int specPeak = isAccentGlass ? COL_RIM_PEAK : (isModernShellActive() ? 0x5CECF2FF : 0x68EEF4FF);
+                int specMid = isAccentGlass ? COL_RIM_ACCENT : 0x20FFFFFF;
+                int specShadow = isModernShellActive() ? 0x10FFFFFF : 0x0CFFFFFF;
                 strokePaint.setShader(new LinearGradient(
                         cx + dx, cy + dy,
                         cx - dx, cy - dy,
@@ -625,6 +840,472 @@ public final class EliteUiComponents {
         @Override
         public int getOpacity() {
             return PixelFormat.TRANSLUCENT;
+        }
+    }
+
+    /**
+     * Native OriginOS 7 / ColorOS 17 Atomic Hero Card Drawable (AI-Студия Pro).
+     */
+    public static final class StudioAtomicHeroDrawable extends Drawable {
+        private final float dp;
+        private final float radiusPx;
+        private final float strokePx;
+        private final Paint basePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint bloomPrimary = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint bloomSecondary = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint sweepPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint grainPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+        private final long startMs = SystemClock.uptimeMillis();
+
+        public StudioAtomicHeroDrawable(float dp, float radiusDp) {
+            this.dp = dp;
+            this.radiusPx = radiusDp * dp;
+            this.strokePx = Math.max(1f, 1.05f * dp);
+            basePaint.setStyle(Paint.Style.FILL);
+            bloomPrimary.setStyle(Paint.Style.FILL);
+            bloomSecondary.setStyle(Paint.Style.FILL);
+            sheenPaint.setStyle(Paint.Style.FILL);
+            sweepPaint.setStyle(Paint.Style.FILL);
+            grainPaint.setShader(CinematicVideoBgView.getSharedOpticalGrainShader());
+            grainPaint.setFilterBitmap(false);
+            rimPaint.setStyle(Paint.Style.STROKE);
+            rimPaint.setStrokeWidth(strokePx);
+        }
+
+        public static StudioAtomicHeroDrawable attach(View v, float dp) {
+            StudioAtomicHeroDrawable d = new StudioAtomicHeroDrawable(dp, COL_HERO_RADIUS_DP);
+            if (v != null) {
+                v.setBackground(d);
+                applyColoredShadow(v, isColorOsSkinActive() ? 0xFF00D2C4 : 0xFF6E7BFF, 10f, dp);
+                TiltLightController.registerView(v);
+            }
+            return d;
+        }
+
+        @Override
+        protected void onBoundsChange(Rect bounds) {
+            super.onBoundsChange(bounds);
+            float half = strokePx * 0.5f;
+            rect.set(bounds.left + half, bounds.top + half, bounds.right - half, bounds.bottom - half);
+            float w = Math.max(1f, rect.width());
+            float h = Math.max(1f, rect.height());
+            boolean colorSkin = isColorOsSkinActive();
+
+            basePaint.setShader(new LinearGradient(
+                    rect.left, rect.top, rect.right * 0.25f, rect.bottom,
+                    colorSkin
+                            ? new int[]{0xD8193E54, 0xCA132D40, 0xC20C1F2E}
+                            : new int[]{0xD8313D72, 0xCA232D58, 0xC2181F42},
+                    new float[]{0f, 0.52f, 1f},
+                    Shader.TileMode.CLAMP
+            ));
+            bloomPrimary.setShader(new RadialGradient(
+                    rect.left + w * 0.86f, rect.top + h * 0.14f, Math.max(w, h) * 0.70f,
+                    colorSkin
+                            ? new int[]{0x702DD4BF, 0x2E38BDF8, 0x00000000}
+                            : new int[]{0x748A6BFF, 0x326E9BFF, 0x00000000},
+                    new float[]{0f, 0.44f, 1f},
+                    Shader.TileMode.CLAMP
+            ));
+            bloomSecondary.setShader(new RadialGradient(
+                    rect.left + w * 0.14f, rect.top + h * 0.06f, Math.max(w, h) * 0.56f,
+                    colorSkin
+                            ? new int[]{0x4867E8F9, 0x1800E68A, 0x00000000}
+                            : new int[]{0x4EA5C4FF, 0x1A5B7FFF, 0x00000000},
+                    new float[]{0f, 0.48f, 1f},
+                    Shader.TileMode.CLAMP
+            ));
+            sheenPaint.setShader(new LinearGradient(
+                    0f, rect.top, 0f, rect.top + h * 0.46f,
+                    0x2CFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
+            ));
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            float w = rect.width();
+            float h = rect.height();
+            if (w <= 0f || h <= 0f) return;
+
+            canvas.drawRoundRect(rect, radiusPx, radiusPx, basePaint);
+            canvas.drawRoundRect(rect, radiusPx, radiusPx, bloomPrimary);
+            canvas.drawRoundRect(rect, radiusPx, radiusPx, bloomSecondary);
+            canvas.drawRoundRect(rect, radiusPx, radiusPx, sheenPaint);
+
+            long elapsed = (SystemClock.uptimeMillis() - startMs) % 5600L;
+            if (elapsed < 950L) {
+                float t = elapsed / 950f;
+                float sx = rect.left - w * 0.35f + (w * 1.70f) * t;
+                float bw = Math.max(w * 0.24f, 44f * dp);
+                sweepPaint.setShader(new LinearGradient(
+                        sx - bw, rect.top, sx + bw, rect.bottom * 0.65f,
+                        new int[]{0x00FFFFFF, 0x22E8F2FF, 0x00FFFFFF},
+                        new float[]{0f, 0.5f, 1f},
+                        Shader.TileMode.CLAMP
+                ));
+                canvas.drawRoundRect(rect, radiusPx, radiusPx, sweepPaint);
+            }
+
+            canvas.drawRoundRect(rect, radiusPx, radiusPx, grainPaint);
+
+            float tiltX = TiltLightController.getTiltX();
+            float shiftX = tiltX * w * 0.22f;
+            rimPaint.setShader(new LinearGradient(
+                    rect.centerX() + shiftX, rect.top,
+                    rect.centerX() - shiftX, rect.bottom,
+                    new int[]{0x96FFFFFF, COL_RIM_ACCENT, 0x12FFFFFF},
+                    new float[]{0f, 0.36f, 1f},
+                    Shader.TileMode.CLAMP
+            ));
+            canvas.drawRoundRect(rect, radiusPx, radiusPx, rimPaint);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            basePaint.setAlpha(alpha);
+            rimPaint.setAlpha(alpha);
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter colorFilter) {
+            basePaint.setColorFilter(colorFilter);
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
+    }
+
+    /**
+     * Cinematic Bento Card with Localized Micro-Atmosphere Corner Glow & 1px Studio Specular Rim.
+     */
+    public static final class BentoAtmosphereDrawable extends Drawable {
+        private final float radiusPx;
+        private final float strokePx;
+        private final int glowRgb;
+        private final float glowXFrac;
+        private final float glowYFrac;
+        private final float glowIntensity;
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint grainPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+
+        public BentoAtmosphereDrawable(float dp, float radiusDp, int glowColor, float glowXFrac, float glowYFrac, float glowIntensity) {
+            this.radiusPx = radiusDp * dp;
+            this.strokePx = Math.max(1f, 0.95f * dp);
+            this.glowRgb = glowColor & 0x00FFFFFF;
+            this.glowXFrac = glowXFrac;
+            this.glowYFrac = glowYFrac;
+            this.glowIntensity = glowIntensity;
+            fillPaint.setStyle(Paint.Style.FILL);
+            glowPaint.setStyle(Paint.Style.FILL);
+            sheenPaint.setStyle(Paint.Style.FILL);
+            grainPaint.setShader(CinematicVideoBgView.getSharedOpticalGrainShader());
+            grainPaint.setFilterBitmap(false);
+            rimPaint.setStyle(Paint.Style.STROKE);
+            rimPaint.setStrokeWidth(strokePx);
+        }
+
+        public static BentoAtmosphereDrawable attach(View v, float dp, float radiusDp, int glowColor, float glowXFrac, float glowYFrac, float intensity) {
+            BentoAtmosphereDrawable d = new BentoAtmosphereDrawable(dp, radiusDp, glowColor, glowXFrac, glowYFrac, intensity);
+            if (v != null) {
+                v.setBackground(d);
+                TiltLightController.registerView(v);
+            }
+            return d;
+        }
+
+        @Override
+        protected void onBoundsChange(Rect bounds) {
+            super.onBoundsChange(bounds);
+            float half = strokePx * 0.5f;
+            rect.set(bounds.left + half, bounds.top + half, bounds.right - half, bounds.bottom - half);
+            float w = Math.max(1f, rect.width());
+            float h = Math.max(1f, rect.height());
+
+            fillPaint.setShader(new LinearGradient(
+                    0f, rect.top, 0f, rect.bottom,
+                    COL_SURFACE_TOP, COL_SURFACE_BOT, Shader.TileMode.CLAMP
+            ));
+            int peakA = Math.min(0xFF, Math.max(0, Math.round(255f * glowIntensity)));
+            int midA = Math.min(0xFF, Math.max(0, Math.round(255f * glowIntensity * 0.38f)));
+            glowPaint.setShader(new RadialGradient(
+                    rect.left + w * glowXFrac, rect.top + h * glowYFrac, Math.max(w, h) * 0.85f,
+                    new int[]{(peakA << 24) | glowRgb, (midA << 24) | glowRgb, 0x00000000},
+                    new float[]{0f, 0.45f, 1f},
+                    Shader.TileMode.CLAMP
+            ));
+            sheenPaint.setShader(new LinearGradient(
+                    0f, rect.top, 0f, rect.top + h * 0.42f,
+                    0x1EFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
+            ));
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            float w = rect.width();
+            float h = rect.height();
+            if (w <= 0f || h <= 0f) return;
+
+            canvas.drawRoundRect(rect, radiusPx, radiusPx, fillPaint);
+            canvas.drawRoundRect(rect, radiusPx, radiusPx, glowPaint);
+            canvas.drawRoundRect(rect, radiusPx, radiusPx, sheenPaint);
+            canvas.drawRoundRect(rect, radiusPx, radiusPx, grainPaint);
+
+            int midRim = (0x3A << 24) | glowRgb;
+            float shiftX = TiltLightController.getTiltX() * w * 0.20f;
+            rimPaint.setShader(new LinearGradient(
+                    rect.centerX() + shiftX, rect.top,
+                    rect.centerX() - shiftX, rect.bottom,
+                    new int[]{0x76FFFFFF, midRim, 0x10FFFFFF},
+                    new float[]{0f, 0.40f, 1f},
+                    Shader.TileMode.CLAMP
+            ));
+            canvas.drawRoundRect(rect, radiusPx, radiusPx, rimPaint);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            fillPaint.setAlpha(alpha);
+            rimPaint.setAlpha(alpha);
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter colorFilter) {
+            fillPaint.setColorFilter(colorFilter);
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
+    }
+
+    /**
+     * Chromatic Multi-Stop Gradient Drawable for Vivid Flagship Buttons, Studio Tiles & CTA Capsules.
+     */
+    public static final class ChromaticGradientDrawable extends Drawable {
+        private final float radiusPx;
+        private final float strokePx;
+        private final int startCol;
+        private final int endCol;
+        private final boolean enableSweep;
+        private final Paint gradPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glossPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint sweepPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+        private final long startMs = SystemClock.uptimeMillis();
+
+        public ChromaticGradientDrawable(float dp, float radiusDp, int startCol, int endCol, boolean enableSweep) {
+            this.radiusPx = radiusDp * dp;
+            this.strokePx = Math.max(1f, 0.95f * dp);
+            this.startCol = startCol;
+            this.endCol = endCol;
+            this.enableSweep = enableSweep;
+            gradPaint.setStyle(Paint.Style.FILL);
+            glossPaint.setStyle(Paint.Style.FILL);
+            sweepPaint.setStyle(Paint.Style.FILL);
+            rimPaint.setStyle(Paint.Style.STROKE);
+            rimPaint.setStrokeWidth(strokePx);
+        }
+
+        @Override
+        protected void onBoundsChange(Rect bounds) {
+            super.onBoundsChange(bounds);
+            float half = strokePx * 0.5f;
+            rect.set(bounds.left + half, bounds.top + half, bounds.right - half, bounds.bottom - half);
+            float h = Math.max(1f, rect.height());
+            gradPaint.setShader(new LinearGradient(
+                    rect.left, rect.top, rect.right, rect.bottom,
+                    startCol, endCol, Shader.TileMode.CLAMP
+            ));
+            glossPaint.setShader(new LinearGradient(
+                    0f, rect.top, 0f, rect.top + h * 0.52f,
+                    0x36FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
+            ));
+            rimPaint.setShader(new LinearGradient(
+                    0f, rect.top, 0f, rect.bottom,
+                    new int[]{0x94FFFFFF, 0x30FFFFFF, 0x12000000},
+                    new float[]{0f, 0.45f, 1f},
+                    Shader.TileMode.CLAMP
+            ));
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            float w = rect.width();
+            float h = rect.height();
+            if (w <= 0f || h <= 0f) return;
+            float r = Math.min(radiusPx, Math.min(w, h) * 0.5f);
+            canvas.drawRoundRect(rect, r, r, gradPaint);
+            canvas.drawRoundRect(rect, r, r, glossPaint);
+
+            if (enableSweep) {
+                long elapsed = (SystemClock.uptimeMillis() - startMs) % 4800L;
+                if (elapsed < 860L) {
+                    float t = elapsed / 860f;
+                    float sx = rect.left - w * 0.35f + (w * 1.70f) * t;
+                    float bw = Math.max(w * 0.25f, 34f);
+                    sweepPaint.setShader(new LinearGradient(
+                            sx - bw, rect.top, sx + bw, rect.bottom,
+                            new int[]{0x00FFFFFF, 0x4CFFFFFF, 0x00FFFFFF},
+                            new float[]{0f, 0.5f, 1f},
+                            Shader.TileMode.CLAMP
+                    ));
+                    canvas.drawRoundRect(rect, r, r, sweepPaint);
+                }
+            }
+            canvas.drawRoundRect(rect, r, r, rimPaint);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            gradPaint.setAlpha(alpha);
+            rimPaint.setAlpha(alpha);
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter colorFilter) {
+            gradPaint.setColorFilter(colorFilter);
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
+    }
+
+    /**
+     * OriginOS 7 / ColorOS 17 Chromatic Squircle Icon Badge.
+     */
+    public static final class ChromaticSquircleIconView extends View {
+        private final float dp;
+        private final int sizePx;
+        private final int iconType;
+        private final int startCol;
+        private final int endCol;
+        private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glossPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF boxRect = new RectF();
+        private final RectF glyphRect = new RectF();
+        private final Path glyphPath = new Path();
+
+        public ChromaticSquircleIconView(Context context, int iconType, int sizeDp, int[] palette) {
+            this(context, iconType, sizeDp, palette[0], palette[1]);
+        }
+
+        public ChromaticSquircleIconView(Context context, int iconType, int sizeDp, int startCol, int endCol) {
+            super(context);
+            this.dp = context.getResources().getDisplayMetrics().density;
+            this.sizePx = (int) (sizeDp * dp + 0.5f);
+            this.iconType = iconType;
+            this.startCol = startCol;
+            this.endCol = endCol;
+
+            bgPaint.setStyle(Paint.Style.FILL);
+            glossPaint.setStyle(Paint.Style.FILL);
+            rimPaint.setStyle(Paint.Style.STROKE);
+            rimPaint.setStrokeWidth(Math.max(1f, 0.9f * dp));
+
+            strokePaint.setStyle(Paint.Style.STROKE);
+            strokePaint.setStrokeWidth(1.65f * dp);
+            strokePaint.setStrokeCap(Paint.Cap.ROUND);
+            strokePaint.setStrokeJoin(Paint.Join.ROUND);
+            strokePaint.setColor(0xFFFFFFFF);
+
+            fillPaint.setStyle(Paint.Style.FILL);
+            fillPaint.setColor(0xFFFFFFFF);
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            if (w <= 0 || h <= 0) return;
+            float inset = 0.6f * dp;
+            boxRect.set(inset, inset, w - inset, h - inset);
+            bgPaint.setShader(new LinearGradient(
+                    0f, 0f, w, h,
+                    startCol, endCol, Shader.TileMode.CLAMP
+            ));
+            glossPaint.setShader(new LinearGradient(
+                    0f, 0f, 0f, h * 0.55f,
+                    0x3CFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
+            ));
+            rimPaint.setShader(new LinearGradient(
+                    0f, 0f, 0f, h,
+                    new int[]{0x8CFFFFFF, 0x24FFFFFF, 0x0E000000},
+                    new float[]{0f, 0.48f, 1f},
+                    Shader.TileMode.CLAMP
+            ));
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            setMeasuredDimension(sizePx, sizePx);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0f || h <= 0f) return;
+            float r = Math.min(w, h) * 0.32f;
+            canvas.drawRoundRect(boxRect, r, r, bgPaint);
+            canvas.drawRoundRect(boxRect, r, r, glossPaint);
+            canvas.drawRoundRect(boxRect, r, r, rimPaint);
+            drawVectorGlyph(canvas, iconType, w * 0.5f, h * 0.5f, w * 0.255f, strokePaint, fillPaint, glyphRect, glyphPath);
+        }
+    }
+
+    /**
+     * Pure crisp monochrome vector glyph with ZERO backdrop circle (ideal on top of vivid chromatic tiles/pills).
+     */
+    public static final class PureGlyphView extends View {
+        private final int sizePx;
+        private final int iconType;
+        private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF glyphRect = new RectF();
+        private final Path glyphPath = new Path();
+
+        public PureGlyphView(Context context, int iconType, int sizeDp, int color) {
+            super(context);
+            float dp = context.getResources().getDisplayMetrics().density;
+            this.sizePx = (int) (sizeDp * dp + 0.5f);
+            this.iconType = iconType;
+            strokePaint.setStyle(Paint.Style.STROKE);
+            strokePaint.setStrokeWidth(Math.max(1.35f * dp, sizeDp * 0.082f * dp));
+            strokePaint.setStrokeCap(Paint.Cap.ROUND);
+            strokePaint.setStrokeJoin(Paint.Join.ROUND);
+            strokePaint.setColor(color);
+            fillPaint.setStyle(Paint.Style.FILL);
+            fillPaint.setColor(color);
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            setMeasuredDimension(sizePx, sizePx);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0f || h <= 0f) return;
+            drawVectorGlyph(canvas, iconType, w * 0.5f, h * 0.5f, Math.min(w, h) * 0.42f, strokePaint, fillPaint, glyphRect, glyphPath);
         }
     }
 
@@ -1332,7 +2013,7 @@ public final class EliteUiComponents {
         }
 
         private final float dp;
-        private final String[] labels = new String[]{"Пульт", "Жесты", "Лаб", "Система"};
+        private final String[] labels;
         private final int[] icons = new int[]{ICON_TAB_COCKPIT, ICON_TAB_GESTURES, ICON_LAB_FLASK, ICON_TAB_SYSTEM};
 
         private final Paint shellFill = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1360,6 +2041,9 @@ public final class EliteUiComponents {
         public SegmentedDockView(Context context) {
             super(context);
             this.dp = context.getResources().getDisplayMetrics().density;
+            this.labels = isModernShellActive()
+                    ? new String[]{"Главная", "Жесты", "Лаб", "Система"}
+                    : new String[]{"Пульт", "Жесты", "Лаб", "Система"};
 
             shellFill.setStyle(Paint.Style.FILL);
             shellSheen.setStyle(Paint.Style.FILL);
@@ -1476,15 +2160,15 @@ public final class EliteUiComponents {
             }
             shellFill.setShader(new LinearGradient(
                     0f, 0f, 0f, h,
-                    0xD80D111A, 0xE6080A10, Shader.TileMode.CLAMP
+                    COL_DOCK_TOP, COL_DOCK_BOT, Shader.TileMode.CLAMP
             ));
             shellSheen.setShader(new LinearGradient(
-                    0f, 0f, 0f, h * 0.45f,
-                    0x1AFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
+                    0f, 0f, 0f, h * 0.48f,
+                    isModernShellActive() ? 0x24FFFFFF : 0x1AFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
             ));
             pillFill.setShader(new LinearGradient(
                     0f, 4f * dp, 0f, h - 4f * dp,
-                    0xFF202A3F, 0xFF151C2C, Shader.TileMode.CLAMP
+                    COL_DOCK_PILL_TOP, COL_DOCK_PILL_BOT, Shader.TileMode.CLAMP
             ));
         }
 
@@ -1513,7 +2197,9 @@ public final class EliteUiComponents {
             shellRim.setShader(new LinearGradient(
                     w * 0.5f + dx, h * 0.5f + dy,
                     w * 0.5f - dx, h * 0.5f - dy,
-                    new int[]{0x70DCEBFF, 0x285B95FF, 0x10FFFFFF},
+                    isModernShellActive()
+                            ? new int[]{COL_RIM_PEAK, COL_RIM_ACCENT, 0x16FFFFFF}
+                            : new int[]{0x70DCEBFF, 0x285B95FF, 0x10FFFFFF},
                     new float[]{0f, 0.48f, 1f},
                     Shader.TileMode.CLAMP
             ));
@@ -1526,10 +2212,25 @@ public final class EliteUiComponents {
             pillRect.set(pillLeft, pad, pillLeft + segW, h - pad);
             float pillR = pillRect.height() * 0.5f;
 
-            pillRim.setShader(new LinearGradient(
-                    pillRect.left, pillRect.top, pillRect.left, pillRect.bottom,
-                    0x4E8AB4F8, 0x14FFFFFF, Shader.TileMode.CLAMP
-            ));
+            boolean modern = isModernShellActive();
+            if (modern) {
+                int activeTabTint = getTabChromaticAccent(selectedIndex);
+                int pillTopCol = (0x62 << 24) | (activeTabTint & 0x00FFFFFF);
+                int pillBotCol = (0x32 << 24) | (activeTabTint & 0x00FFFFFF);
+                pillFill.setShader(new LinearGradient(
+                        pillRect.left, pillRect.top, pillRect.right, pillRect.bottom,
+                        pillTopCol, pillBotCol, Shader.TileMode.CLAMP
+                ));
+                pillRim.setShader(new LinearGradient(
+                        pillRect.left, pillRect.top, pillRect.left, pillRect.bottom,
+                        0x88FFFFFF, (0x24 << 24) | (activeTabTint & 0x00FFFFFF), Shader.TileMode.CLAMP
+                ));
+            } else {
+                pillRim.setShader(new LinearGradient(
+                        pillRect.left, pillRect.top, pillRect.left, pillRect.bottom,
+                        0x4E8AB4F8, 0x14FFFFFF, Shader.TileMode.CLAMP
+                ));
+            }
             canvas.drawRoundRect(pillRect, pillR, pillR, pillFill);
             canvas.drawRoundRect(pillRect, pillR, pillR, pillRim);
 
@@ -1540,8 +2241,8 @@ public final class EliteUiComponents {
                 float segCenter = pad + segW * (i + 0.5f);
                 float dist = Math.min(1f, Math.abs(indicatorPos - i));
                 boolean active = dist < 0.45f;
-                int fg = active ? 0xFFFFFFFF : 0xFF8B95AA;
-                int iconCol = active ? 0xFFFFFFFF : 0xFF8B95AA;
+                int fg = active ? 0xFFFFFFFF : (modern ? COL_SECONDARY : 0xFF8B95AA);
+                int iconCol = active ? 0xFFFFFFFF : (modern ? COL_SECONDARY : 0xFF8B95AA);
 
                 textPaint.setColor(fg);
                 iconStroke.setColor(iconCol);
@@ -1550,18 +2251,31 @@ public final class EliteUiComponents {
                 float hopWave = (i == selectedIndex && hopProgress > 0f)
                         ? (float) Math.sin(hopProgress * Math.PI)
                         : 0f;
-                float iconCy = h * 0.36f - 2.2f * dp * hopWave;
+                float iconCy = h * 0.36f - 2.3f * dp * hopWave;
                 float iconScale = 6.9f * dp * (1f + 0.14f * hopWave);
                 float textCy = h * 0.74f;
 
                 if (active) {
-                    iconGlow.setShader(new RadialGradient(
-                            segCenter, iconCy, 14f * dp,
-                            new int[]{0x4267E8F9, 0x163B82F6, 0x00000000},
-                            new float[]{0f, 0.55f, 1f},
-                            Shader.TileMode.CLAMP
-                    ));
-                    canvas.drawCircle(segCenter, iconCy, 14f * dp, iconGlow);
+                    if (modern) {
+                        int tabTint = getTabChromaticAccent(i);
+                        int glowInner = (0x66 << 24) | (tabTint & 0x00FFFFFF);
+                        int glowMid = (0x26 << 24) | (tabTint & 0x00FFFFFF);
+                        iconGlow.setShader(new RadialGradient(
+                                segCenter, iconCy, 15.5f * dp,
+                                new int[]{glowInner, glowMid, 0x00000000},
+                                new float[]{0f, 0.55f, 1f},
+                                Shader.TileMode.CLAMP
+                        ));
+                        canvas.drawCircle(segCenter, iconCy, 15.5f * dp, iconGlow);
+                    } else {
+                        iconGlow.setShader(new RadialGradient(
+                                segCenter, iconCy, 14f * dp,
+                                new int[]{0x4267E8F9, 0x163B82F6, 0x00000000},
+                                new float[]{0f, 0.55f, 1f},
+                                Shader.TileMode.CLAMP
+                        ));
+                        canvas.drawCircle(segCenter, iconCy, 14f * dp, iconGlow);
+                    }
                 }
 
                 drawVectorGlyph(
@@ -1577,6 +2291,13 @@ public final class EliteUiComponents {
                 );
                 canvas.drawText(labels[i], segCenter, textCy + textBaselineOffset, textPaint);
             }
+        }
+
+        private int getTabChromaticAccent(int idx) {
+            if (idx == 1) return 0xFF4F8BFF;
+            if (idx == 2) return 0xFFA855F7;
+            if (idx == 3) return 0xFF10B981;
+            return isColorOsSkinActive() ? 0xFF2DD4BF : 0xFF7B8BFF;
         }
     }
 
@@ -1793,7 +2514,7 @@ public final class EliteUiComponents {
             this.progress = initialChecked ? 1f : 0f;
 
             offPaint.setStyle(Paint.Style.FILL);
-            offPaint.setColor(0xFF212633);
+            offPaint.setColor(isModernShellActive() ? 0x52FFFFFF : 0xFF212633);
 
             onPaint.setStyle(Paint.Style.FILL);
 
@@ -1854,7 +2575,7 @@ public final class EliteUiComponents {
             if (w > 0 && h > 0) {
                 onPaint.setShader(new LinearGradient(
                         0f, 0f, w, h,
-                        0xFF3B82F6, 0xFF5B95FF, Shader.TileMode.CLAMP
+                        COL_SWITCH_START, COL_SWITCH_END, Shader.TileMode.CLAMP
                 ));
             }
         }
@@ -1924,18 +2645,20 @@ public final class EliteUiComponents {
             this.indicatorPos = this.selectedIndex;
 
             trackFill.setStyle(Paint.Style.FILL);
-            trackFill.setColor(0xA80A0D14);
+            trackFill.setColor(isModernShellActive() ? 0x580C1022 : 0xA80A0D14);
 
             trackRim.setStyle(Paint.Style.STROKE);
             trackRim.setStrokeWidth(0.85f * dp);
-            trackRim.setColor(0x1EFFFFFF);
+            trackRim.setColor(isModernShellActive() ? 0x28FFFFFF : 0x1EFFFFFF);
 
             activeFill.setStyle(Paint.Style.FILL);
-            activeFill.setColor(0xFF1F2739);
+            activeFill.setColor(isModernShellActive()
+                    ? (isColorOsSkinActive() ? 0xCC1E4458 : 0xCC3B4880)
+                    : 0xFF1F2739);
 
             activeRim.setStyle(Paint.Style.STROKE);
             activeRim.setStrokeWidth(0.85f * dp);
-            activeRim.setColor(0x408AB4F8);
+            activeRim.setColor(isModernShellActive() ? COL_RIM_ACCENT : 0x408AB4F8);
 
             textPaint.setTypeface(AppTypography.semiBold(context));
             float scaledDensity = context.getResources().getDisplayMetrics().scaledDensity;

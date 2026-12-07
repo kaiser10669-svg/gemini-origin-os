@@ -61,7 +61,12 @@ public final class BottomPillUiSection {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dpInt(dp, 16), dpInt(dp, 14), dpInt(dp, 16), dpInt(dp, 10));
 
-        row.addView(new EliteUiComponents.MonochromeIconWell(activity, EliteUiComponents.ICON_BOTTOM_PILL, 34, false));
+        if (EliteUiComponents.isModernShellActive()) {
+            row.addView(new EliteUiComponents.ChromaticSquircleIconView(
+                    activity, EliteUiComponents.ICON_BOTTOM_PILL, 38, EliteUiComponents.PAL_CYAN));
+        } else {
+            row.addView(new EliteUiComponents.MonochromeIconWell(activity, EliteUiComponents.ICON_BOTTOM_PILL, 34, false));
+        }
 
         LinearLayout col = new LinearLayout(activity);
         col.setOrientation(LinearLayout.VERTICAL);

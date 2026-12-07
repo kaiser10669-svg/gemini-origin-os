@@ -49,8 +49,13 @@ public final class InfoModalsHelper {
         final TextView tvVal = new TextView(activity);
         tvVal.setText(GeminiPowerService.getTriggerActionLabel(saved) + "  ›");
         tvVal.setTextSize(12f);
-        tvVal.setTypeface(AppTypography.medium());
-        tvVal.setTextColor(EliteUiComponents.COL_GOLD);
+        if (EliteUiComponents.isModernShellActive()) {
+            tvVal.setTypeface(AppTypography.semiBold(activity));
+            tvVal.setTextColor(EliteUiComponents.COL_CYAN_ICE);
+        } else {
+            tvVal.setTypeface(AppTypography.medium());
+            tvVal.setTextColor(EliteUiComponents.COL_GOLD);
+        }
         row.addView(tvVal);
 
         row.setClickable(true);
