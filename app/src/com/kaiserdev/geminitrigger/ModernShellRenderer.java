@@ -3,8 +3,19 @@ package com.kaiserdev.geminitrigger;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Intent;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
+import android.graphics.RadialGradient;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -171,30 +182,26 @@ public final class ModernShellRenderer {
 
         View swAuto = createThemeSwatchCard(
                 activity, dp, UiShellTheme.MODE_AUTO,
-                "Авто", "Под систему (" + osAutoSub + ")",
-                0xFF131B45, 0xFF1D4E70, 0xFF3E3580,
-                0xFF6E9BFF, 0xFF2DD4BF,
+                "Авто", osAutoSub,
+                0xFF060912, 0xFF5B86FF, 0xFF14B8A6,
                 false, UiShellTheme.MODE_AUTO.equals(savedMode), listener
         );
         View swClassic = createThemeSwatchCard(
                 activity, dp, UiShellTheme.MODE_CLASSIC,
-                "Классика", "Реактор v5.7 · Obsidian",
-                0xFF0A0D16, 0xFF11192C, 0xFF0C1220,
-                0xFF5B95FF, 0xFF67E8F9,
+                "Классика", "Реактор v5.7",
+                0xFF06080D, 0xFF5B95FF, 0xFF67E8F9,
                 true, UiShellTheme.MODE_CLASSIC.equals(savedMode), listener
         );
         View swOrigin = createThemeSwatchCard(
                 activity, dp, UiShellTheme.MODE_ORIGIN7,
-                "OriginOS 7", "Atomic Twilight",
-                0xFF10163B, 0xFF282E7A, 0xFF5C3CA8,
-                0xFF7B8BFF, 0xFFFF4B7D,
+                "OriginOS 7", "Obsidian Mist",
+                0xFF05060B, 0xFF637DFF, 0xFF8B6BFF,
                 false, UiShellTheme.MODE_ORIGIN7.equals(savedMode), listener
         );
         View swColor = createThemeSwatchCard(
                 activity, dp, UiShellTheme.MODE_COLOR17,
-                "ColorOS 17", "Aquamorphic Cinema",
-                0xFF0A2433, 0xFF0E4D5C, 0xFF157A75,
-                0xFF00E68A, 0xFF00D2FF,
+                "ColorOS 17", "Abyssal Teal",
+                0xFF04090C, 0xFF14B8A6, 0xFF38BDF8,
                 false, UiShellTheme.MODE_COLOR17.equals(savedMode), listener
         );
 
@@ -208,7 +215,7 @@ public final class ModernShellRenderer {
         row1.setClipToPadding(false);
         row1.setClipChildren(false);
         LinearLayout.LayoutParams r1Lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dpInt(dp, 108));
+                LinearLayout.LayoutParams.MATCH_PARENT, dpInt(dp, 98));
         r1Lp.setMargins(0, 0, 0, dpInt(dp, 10));
         row1.setLayoutParams(r1Lp);
         addGridPair(row1, swAuto, swClassic, dp);
@@ -219,7 +226,7 @@ public final class ModernShellRenderer {
         row2.setClipToPadding(false);
         row2.setClipChildren(false);
         LinearLayout.LayoutParams r2Lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dpInt(dp, 108));
+                LinearLayout.LayoutParams.MATCH_PARENT, dpInt(dp, 98));
         row2.setLayoutParams(r2Lp);
         addGridPair(row2, swOrigin, swColor, dp);
         grid.addView(row2);
@@ -239,27 +246,130 @@ public final class ModernShellRenderer {
         row.addView(right);
     }
 
+    /**
+     * Poetic Mini-Atmosphere Abstraction Drawable for Theme Swatches (NO clunky gray wireframe boxes or 2dp white rims).
+     */
+    private static final class AtmosphericSwatchDrawable extends Drawable {
+        private final float radiusPx;
+        private final float strokePx;
+        private final int baseCol;
+        private final int accentA;
+        private final int accentB;
+        private final boolean classicRing;
+        private final boolean selected;
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint mistAPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint mistBPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint arcPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+        private final Path clipPath = new Path();
+
+        AtmosphericSwatchDrawable(float dp, int baseCol, int accentA, int accentB, boolean classicRing, boolean selected) {
+            this.radiusPx = 20f * dp;
+            this.strokePx = Math.max(1f, (selected ? 1.25f : 0.75f) * dp);
+            this.baseCol = baseCol;
+            this.accentA = accentA & 0x00FFFFFF;
+            this.accentB = accentB & 0x00FFFFFF;
+            this.classicRing = classicRing;
+            this.selected = selected;
+
+            fillPaint.setStyle(Paint.Style.FILL);
+            mistAPaint.setStyle(Paint.Style.FILL);
+            mistBPaint.setStyle(Paint.Style.FILL);
+            arcPaint.setStyle(Paint.Style.STROKE);
+            arcPaint.setStrokeWidth(1.0f * dp);
+            rimPaint.setStyle(Paint.Style.STROKE);
+            rimPaint.setStrokeWidth(strokePx);
+        }
+
+        @Override
+        protected void onBoundsChange(Rect bounds) {
+            super.onBoundsChange(bounds);
+            float half = strokePx * 0.5f;
+            rect.set(bounds.left + half, bounds.top + half, bounds.right - half, bounds.bottom - half);
+            clipPath.reset();
+            clipPath.addRoundRect(rect, radiusPx, radiusPx, Path.Direction.CW);
+            float w = Math.max(1f, rect.width());
+            float h = Math.max(1f, rect.height());
+
+            fillPaint.setColor(baseCol);
+            mistAPaint.setShader(new RadialGradient(
+                    rect.left + w * 0.72f, rect.top + h * 0.22f, Math.max(w, h) * 0.72f,
+                    new int[]{(0x5C << 24) | accentA, (0x1C << 24) | accentA, 0x00000000},
+                    new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP
+            ));
+            mistBPaint.setShader(new RadialGradient(
+                    rect.left + w * 0.22f, rect.top + h * 0.34f, Math.max(w, h) * 0.62f,
+                    new int[]{(0x42 << 24) | accentB, (0x14 << 24) | accentB, 0x00000000},
+                    new float[]{0f, 0.50f, 1f}, Shader.TileMode.CLAMP
+            ));
+            arcPaint.setShader(new LinearGradient(
+                    rect.left, rect.top, rect.right, rect.bottom,
+                    new int[]{(0x4C << 24) | accentA, (0x24 << 24) | accentB, 0x00FFFFFF},
+                    new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP
+            ));
+            if (selected) {
+                rimPaint.setShader(new LinearGradient(
+                        rect.left, rect.top, rect.right, rect.bottom,
+                        new int[]{(0xCC << 24) | accentA, 0xAAFFFFFF, (0x88 << 24) | accentB},
+                        new float[]{0f, 0.50f, 1f}, Shader.TileMode.CLAMP
+                ));
+            } else {
+                rimPaint.setShader(new LinearGradient(
+                        rect.left, rect.top, rect.left, rect.bottom,
+                        new int[]{0x2CFFFFFF, 0x10FFFFFF, 0x04FFFFFF},
+                        new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP
+                ));
+            }
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            float w = rect.width();
+            float h = rect.height();
+            if (w <= 0f || h <= 0f) return;
+            canvas.drawRoundRect(rect, radiusPx, radiusPx, fillPaint);
+            canvas.drawRoundRect(rect, radiusPx, radiusPx, mistAPaint);
+            canvas.drawRoundRect(rect, radiusPx, radiusPx, mistBPaint);
+            // Minimalist optical silhouette clipped strictly inside card rounded contour
+            canvas.save();
+            canvas.clipPath(clipPath);
+            if (classicRing) {
+                float cx = rect.left + w * 0.74f;
+                float cy = rect.top + h * 0.34f;
+                canvas.drawCircle(cx, cy, h * 0.19f, arcPaint);
+                canvas.drawCircle(cx, cy, h * 0.10f, arcPaint);
+            } else {
+                canvas.drawArc(
+                        rect.left - w * 0.10f, rect.top + h * 0.16f,
+                        rect.right + w * 0.20f, rect.bottom + h * 0.65f,
+                        205f, 110f, false, arcPaint
+                );
+            }
+            canvas.restore();
+            canvas.drawRoundRect(rect, radiusPx, radiusPx, rimPaint);
+        }
+
+        @Override public void setAlpha(int alpha) { fillPaint.setAlpha(alpha); rimPaint.setAlpha(alpha); }
+        @Override public void setColorFilter(ColorFilter cf) { fillPaint.setColorFilter(cf); }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+
     private static LinearLayout createThemeSwatchCard(final Activity activity, float dp, final String targetMode,
                                                       String title, String subtitle,
-                                                      int gradTop, int gradMid, int gradBot,
-                                                      int dot1, int dot2,
+                                                      int baseCol, int accentA, int accentB,
                                                       boolean classicReactorPreview, boolean selected,
                                                       final OnShellModeSelectedListener listener) {
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dpInt(dp, 11), dpInt(dp, 10), dpInt(dp, 11), dpInt(dp, 10));
-        GradientDrawable bg = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{gradTop, gradMid, gradBot}
-        );
-        bg.setCornerRadius(dpInt(dp, 20));
-        bg.setStroke(dpInt(dp, selected ? 2 : 1), selected ? 0xFFFFFFFF : 0x44FFFFFF);
-        card.setBackground(bg);
+        card.setPadding(dpInt(dp, 14), dpInt(dp, 12), dpInt(dp, 14), dpInt(dp, 12));
+        card.setBackground(new AtmosphericSwatchDrawable(dp, baseCol, accentA, accentB, classicReactorPreview, selected));
         if (selected) {
-            EliteUiComponents.applyColoredShadow(card, dot1, 8f, dp);
+            EliteUiComponents.applyColoredShadow(card, accentA, 6f, dp);
         }
         card.setClickable(true);
-        EliteUiComponents.attachPressPhysics(card, 0.94f);
+        EliteUiComponents.attachPressPhysics(card, 0.95f);
         card.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -270,92 +380,32 @@ public final class ModernShellRenderer {
             }
         });
 
-        // Top mini bar inside swatch
-        LinearLayout miniTop = new LinearLayout(activity);
-        miniTop.setOrientation(LinearLayout.HORIZONTAL);
-        miniTop.setGravity(Gravity.CENTER_VERTICAL);
-        miniTop.setPadding(dpInt(dp, 7), dpInt(dp, 5), dpInt(dp, 7), dpInt(dp, 5));
-        GradientDrawable miniGlass = new GradientDrawable();
-        miniGlass.setCornerRadius(dpInt(dp, 10));
-        miniGlass.setColor(classicReactorPreview ? 0x26FFFFFF : 0x3AFFFFFF);
-        miniGlass.setStroke(dpInt(dp, 1), 0x44FFFFFF);
-        miniTop.setBackground(miniGlass);
-
-        if (classicReactorPreview) {
-            // Miniature glowing obsidian reactor circle preview
-            View miniDial = new View(activity);
-            GradientDrawable dialGd = new GradientDrawable();
-            dialGd.setShape(GradientDrawable.OVAL);
-            dialGd.setColor(0x403B82F6);
-            dialGd.setStroke(dpInt(dp, 1), 0xFF67E8F9);
-            miniDial.setBackground(dialGd);
-            LinearLayout.LayoutParams mdLp = new LinearLayout.LayoutParams(dpInt(dp, 13), dpInt(dp, 13));
-            mdLp.setMargins(0, 0, dpInt(dp, 6), 0);
-            miniDial.setLayoutParams(mdLp);
-            miniTop.addView(miniDial);
-
-            TextView tvTag = new TextView(activity);
-            tvTag.setText("v5.7");
-            tvTag.setTextSize(9.5f);
-            tvTag.setTypeface(AppTypography.monoSemiBold(activity));
-            tvTag.setTextColor(0xFF93C5FD);
-            miniTop.addView(tvTag);
-        } else {
-            View swDot1 = createLed(activity, dp, dot1, 9);
-            LinearLayout.LayoutParams d1Lp = new LinearLayout.LayoutParams(dpInt(dp, 9), dpInt(dp, 9));
-            d1Lp.setMargins(0, 0, dpInt(dp, 4), 0);
-            swDot1.setLayoutParams(d1Lp);
-            miniTop.addView(swDot1);
-
-            View swDot2 = createLed(activity, dp, dot2, 9);
-            swDot2.setLayoutParams(new LinearLayout.LayoutParams(dpInt(dp, 9), dpInt(dp, 9)));
-            miniTop.addView(swDot2);
-        }
+        LinearLayout topBadgeRow = new LinearLayout(activity);
+        topBadgeRow.setOrientation(LinearLayout.HORIZONTAL);
+        topBadgeRow.setGravity(Gravity.CENTER_VERTICAL);
+        View tinyDot = createLed(activity, dp, accentA, 6);
+        topBadgeRow.addView(tinyDot);
 
         View flex = new View(activity);
         flex.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
-        miniTop.addView(flex);
+        topBadgeRow.addView(flex);
 
         if (selected) {
             TextView tvCheck = new TextView(activity);
             tvCheck.setText("✓");
-            tvCheck.setTextSize(11f);
+            tvCheck.setTextSize(10.5f);
             tvCheck.setTypeface(AppTypography.bold(activity));
             tvCheck.setTextColor(0xFFFFFFFF);
-            miniTop.addView(tvCheck);
+            tvCheck.setGravity(Gravity.CENTER);
+            GradientDrawable chkBg = new GradientDrawable();
+            chkBg.setShape(GradientDrawable.OVAL);
+            chkBg.setColor((0x54 << 24) | (accentA & 0x00FFFFFF));
+            chkBg.setStroke(Math.max(1, dpInt(dp, 1)), (0x88 << 24) | (accentA & 0x00FFFFFF));
+            tvCheck.setBackground(chkBg);
+            tvCheck.setLayoutParams(new LinearLayout.LayoutParams(dpInt(dp, 19), dpInt(dp, 19)));
+            topBadgeRow.addView(tvCheck);
         }
-        card.addView(miniTop);
-
-        // Twin miniature Bento thumbnails (or subtle obsidian bar for Classic)
-        LinearLayout miniBento = new LinearLayout(activity);
-        miniBento.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams mbLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dpInt(dp, 16));
-        mbLp.setMargins(0, dpInt(dp, 5), 0, 0);
-        miniBento.setLayoutParams(mbLp);
-
-        View mLeft = new View(activity);
-        GradientDrawable mLeftBg = new GradientDrawable();
-        mLeftBg.setCornerRadius(dpInt(dp, 6));
-        mLeftBg.setColor((classicReactorPreview ? 0x2E000000 : (0x54 << 24)) | (dot1 & 0x00FFFFFF));
-        mLeftBg.setStroke(1, 0x3CFFFFFF);
-        mLeft.setBackground(mLeftBg);
-        LinearLayout.LayoutParams mlLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
-        mlLp.setMargins(0, 0, dpInt(dp, 3), 0);
-        mLeft.setLayoutParams(mlLp);
-        miniBento.addView(mLeft);
-
-        View mRight = new View(activity);
-        GradientDrawable mRightBg = new GradientDrawable();
-        mRightBg.setCornerRadius(dpInt(dp, 6));
-        mRightBg.setColor((classicReactorPreview ? 0x26000000 : (0x46 << 24)) | (dot2 & 0x00FFFFFF));
-        mRightBg.setStroke(1, 0x34FFFFFF);
-        mRight.setBackground(mRightBg);
-        LinearLayout.LayoutParams mrLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
-        mrLp.setMargins(dpInt(dp, 3), 0, 0, 0);
-        mRight.setLayoutParams(mrLp);
-        miniBento.addView(mRight);
-        card.addView(miniBento);
+        card.addView(topBadgeRow);
 
         View spacer = new View(activity);
         spacer.setLayoutParams(new LinearLayout.LayoutParams(1, 0, 1f));
@@ -363,25 +413,27 @@ public final class ModernShellRenderer {
 
         TextView tvT = new TextView(activity);
         tvT.setText(title);
-        tvT.setTextSize(13f);
-        tvT.setTypeface(AppTypography.bold(activity));
-        tvT.setTextColor(0xFFFFFFFF);
+        tvT.setTextSize(13.8f);
+        tvT.setTypeface(AppTypography.semiBold(activity));
+        tvT.setLetterSpacing(-0.015f);
+        tvT.setTextColor(0xFFF6F8FC);
         tvT.setSingleLine(true);
         card.addView(tvT);
 
         TextView tvS = new TextView(activity);
         tvS.setText(subtitle);
-        tvS.setTextSize(10.2f);
-        tvS.setTypeface(AppTypography.medium(activity));
-        tvS.setTextColor(0xD8EEF4FF);
+        tvS.setTextSize(10.6f);
+        tvS.setTypeface(AppTypography.regular(activity));
+        tvS.setTextColor(0xA8C8D4E8);
         tvS.setSingleLine(true);
         tvS.setEllipsize(TextUtils.TruncateAt.END);
+        tvS.setPadding(0, dpInt(dp, 1), 0, 0);
         card.addView(tvS);
         return card;
     }
 
     /**
-     * Native OriginOS 7 / ColorOS 17 Top Header Bar (zero clipped pills, 1-tap style switcher modal).
+     * Quiet Luxury Top Header Bar — Refined Brand Mark + Unified Smoked-Glass Mini-Console.
      */
     public static HeaderRefs buildModernTopHeader(final Activity activity, float dp,
                                                   final View.OnClickListener onSkinClick,
@@ -390,7 +442,7 @@ public final class ModernShellRenderer {
         LinearLayout bar = new LinearLayout(activity);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dpInt(dp, 16), dpInt(dp, 42), dpInt(dp, 16), dpInt(dp, 10));
+        bar.setPadding(dpInt(dp, 18), dpInt(dp, 42), dpInt(dp, 18), dpInt(dp, 12));
         bar.setBackgroundColor(Color.TRANSPARENT);
 
         LinearLayout brandCol = new LinearLayout(activity);
@@ -400,69 +452,78 @@ public final class ModernShellRenderer {
         TextView tvBrand = new TextView(activity);
         tvBrand.setText("KaiAssist");
         tvBrand.setTypeface(AppTypography.bold(activity));
-        tvBrand.setTextSize(25f);
-        tvBrand.setLetterSpacing(-0.03f);
+        tvBrand.setTextSize(23.5f);
+        tvBrand.setLetterSpacing(-0.025f);
         tvBrand.setTextColor(EliteUiComponents.COL_INK);
         tvBrand.setSingleLine(true);
         brandCol.addView(tvBrand);
 
         boolean colorSkin = EliteUiComponents.isColorOsSkinActive();
         TextView tvSub = new TextView(activity);
-        tvSub.setText(EliteUiComponents.getActiveOsDesignLabel() + " · Системный пульт");
-        tvSub.setTextSize(11.5f);
-        tvSub.setTypeface(AppTypography.medium(activity));
-        tvSub.setTextColor(colorSkin ? EliteUiComponents.COL_CYAN_ICE : EliteUiComponents.COL_SECONDARY);
+        tvSub.setText(EliteUiComponents.getActiveOsDesignLabel());
+        tvSub.setTextSize(11.2f);
+        tvSub.setTypeface(AppTypography.regular(activity));
+        tvSub.setLetterSpacing(0.01f);
+        tvSub.setTextColor(colorSkin ? 0xB88BE8E2 : 0xA8A2ADC2);
         tvSub.setSingleLine(true);
-        tvSub.setPadding(0, dpInt(dp, 1), 0, 0);
         brandCol.addView(tvSub);
         bar.addView(brandCol);
 
-        // 1-Tap Style Switcher Capsule (opens 4-mode Style Sheet: Auto / Classic / OriginOS 7 / ColorOS 17)
-        LinearLayout skinPill = new LinearLayout(activity);
-        skinPill.setOrientation(LinearLayout.HORIZONTAL);
-        skinPill.setGravity(Gravity.CENTER_VERTICAL);
-        skinPill.setPadding(dpInt(dp, 11), dpInt(dp, 7), dpInt(dp, 11), dpInt(dp, 7));
-        EliteUiComponents.MachinedGlassDrawable.attachSpatial(skinPill, dp, 999f, true);
-        LinearLayout.LayoutParams skLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        skLp.setMargins(0, 0, dpInt(dp, 8), 0);
-        skinPill.setLayoutParams(skLp);
-        skinPill.setClickable(true);
-        EliteUiComponents.attachPressPhysics(skinPill, 0.94f);
-        skinPill.setOnClickListener(onSkinClick);
+        // Unified Smoked-Glass Mini-Console (Skin Switcher | Hairline | Status LED)
+        LinearLayout console = new LinearLayout(activity);
+        console.setOrientation(LinearLayout.HORIZONTAL);
+        console.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable consBg = new GradientDrawable();
+        consBg.setCornerRadius(dpInt(dp, 999));
+        consBg.setColor(0x9E0E111A);
+        consBg.setStroke(Math.max(1, (int) (0.75f * dp + 0.5f)), 0x24FFFFFF);
+        console.setBackground(consBg);
+
+        LinearLayout skinSeg = new LinearLayout(activity);
+        skinSeg.setOrientation(LinearLayout.HORIZONTAL);
+        skinSeg.setGravity(Gravity.CENTER_VERTICAL);
+        skinSeg.setPadding(dpInt(dp, 12), dpInt(dp, 7), dpInt(dp, 10), dpInt(dp, 7));
+        skinSeg.setClickable(true);
+        EliteUiComponents.attachPressPhysics(skinSeg, 0.94f);
+        skinSeg.setOnClickListener(onSkinClick);
 
         TextView tvSkin = new TextView(activity);
-        tvSkin.setText(UiShellTheme.getShortHeaderBadge(EliteUiComponents.getActiveResolvedStyle()) + " ⇄");
-        tvSkin.setTextSize(11.3f);
-        tvSkin.setTypeface(AppTypography.semiBold(activity));
-        tvSkin.setTextColor(colorSkin ? EliteUiComponents.COL_CYAN_ICE : EliteUiComponents.COL_PLATINUM);
+        tvSkin.setText(UiShellTheme.getShortHeaderBadge(EliteUiComponents.getActiveResolvedStyle()) + " ▾");
+        tvSkin.setTextSize(11.2f);
+        tvSkin.setTypeface(AppTypography.medium(activity));
+        tvSkin.setTextColor(0xD8E2E8F5);
         tvSkin.setSingleLine(true);
-        skinPill.addView(tvSkin);
-        bar.addView(skinPill);
+        skinSeg.addView(tvSkin);
+        console.addView(skinSeg);
 
-        // Frosted Status Capsule
-        LinearLayout statusPill = new LinearLayout(activity);
-        statusPill.setOrientation(LinearLayout.HORIZONTAL);
-        statusPill.setGravity(Gravity.CENTER_VERTICAL);
-        statusPill.setPadding(dpInt(dp, 11), dpInt(dp, 7), dpInt(dp, 12), dpInt(dp, 7));
-        EliteUiComponents.MachinedGlassDrawable.attachSpatial(statusPill, dp, 999f, false);
-        statusPill.setClickable(true);
-        EliteUiComponents.attachPressPhysics(statusPill, 0.95f);
-        statusPill.setOnClickListener(onStatusClick);
+        View sep = new View(activity);
+        sep.setBackgroundColor(0x1CFFFFFF);
+        sep.setLayoutParams(new LinearLayout.LayoutParams(1, dpInt(dp, 14)));
+        console.addView(sep);
+
+        LinearLayout statusSeg = new LinearLayout(activity);
+        statusSeg.setOrientation(LinearLayout.HORIZONTAL);
+        statusSeg.setGravity(Gravity.CENTER_VERTICAL);
+        statusSeg.setPadding(dpInt(dp, 10), dpInt(dp, 7), dpInt(dp, 12), dpInt(dp, 7));
+        statusSeg.setClickable(true);
+        EliteUiComponents.attachPressPhysics(statusSeg, 0.94f);
+        statusSeg.setOnClickListener(onStatusClick);
 
         View dot = createLed(activity, dp, EliteUiComponents.COL_LED_GREEN, 6);
         LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dpInt(dp, 6), dpInt(dp, 6));
-        dotLp.setMargins(0, 0, dpInt(dp, 7), 0);
+        dotLp.setMargins(0, 0, dpInt(dp, 6), 0);
         dot.setLayoutParams(dotLp);
-        statusPill.addView(dot);
+        statusSeg.addView(dot);
 
         TextView tvStatus = new TextView(activity);
-        tvStatus.setTextSize(11.5f);
-        tvStatus.setTypeface(AppTypography.semiBold(activity));
+        tvStatus.setTextSize(11.2f);
+        tvStatus.setTypeface(AppTypography.medium(activity));
         tvStatus.setTextColor(EliteUiComponents.COL_INK);
         tvStatus.setSingleLine(true);
-        statusPill.addView(tvStatus);
-        bar.addView(statusPill);
+        statusSeg.addView(tvStatus);
+        console.addView(statusSeg);
+
+        bar.addView(console);
 
         refs.bar = bar;
         refs.statusDot = dot;
@@ -563,7 +624,7 @@ public final class ModernShellRenderer {
         }
         card.addView(toolsRow);
 
-        // Primary Gradient CTA + Frosted PRO Pill
+        // Primary Silky Platinum Capsule + Smoked Obsidian PRO Pill
         LinearLayout btnRow = new LinearLayout(activity);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
         btnRow.setClipToPadding(false);
@@ -571,22 +632,24 @@ public final class ModernShellRenderer {
         btnRow.setLayoutParams(new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dpInt(dp, 46)));
 
-        boolean colorSkin = EliteUiComponents.isColorOsSkinActive();
-        int[] studioCtaPal = colorSkin
-                ? new int[]{0xFF00DFAA, 0xFF0EA5E9, 0xFF00C9B8}
-                : new int[]{0xFF5B86FF, 0xFF9B5CFF, 0xFF7B6FFF};
         TextView btnOpen = new TextView(activity);
         btnOpen.setText("Открыть студию");
         btnOpen.setGravity(Gravity.CENTER);
         btnOpen.setSingleLine(true);
         btnOpen.setTextSize(13.8f);
-        btnOpen.setTypeface(AppTypography.bold(activity));
-        btnOpen.setTextColor(colorSkin ? 0xFF04221C : 0xFFFFFFFF);
-        btnOpen.setBackground(new EliteUiComponents.ChromaticGradientDrawable(dp, 999f, studioCtaPal[0], studioCtaPal[1], true));
-        EliteUiComponents.applyColoredShadow(btnOpen, studioCtaPal[2], 9f, dp);
-        EliteUiComponents.TiltLightController.registerView(btnOpen);
+        btnOpen.setTypeface(AppTypography.semiBold(activity));
+        btnOpen.setLetterSpacing(-0.01f);
+        btnOpen.setTextColor(0xFF090C14);
+        GradientDrawable silkCtaBg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xFFF8FAFF, 0xFFE2E8F4}
+        );
+        silkCtaBg.setCornerRadius(dpInt(dp, 999));
+        silkCtaBg.setStroke(Math.max(1, (int) (0.75f * dp + 0.5f)), 0xFFFFFFFF);
+        btnOpen.setBackground(silkCtaBg);
+        EliteUiComponents.applyColoredShadow(btnOpen, 0xFFCBD9F5, 6f, dp);
         btnOpen.setClickable(true);
-        EliteUiComponents.attachPressPhysics(btnOpen, 0.95f);
+        EliteUiComponents.attachPressPhysics(btnOpen, 0.96f);
         btnOpen.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -594,7 +657,7 @@ public final class ModernShellRenderer {
                 activity.startActivity(new Intent(activity, AiEraserActivity.class));
             }
         });
-        LinearLayout.LayoutParams openLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.32f);
+        LinearLayout.LayoutParams openLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.38f);
         openLp.setMargins(0, 0, dpInt(dp, 10), 0);
         btnOpen.setLayoutParams(openLp);
         btnRow.addView(btnOpen);
@@ -603,13 +666,13 @@ public final class ModernShellRenderer {
         btnKey.setText("PRO · ID");
         btnKey.setGravity(Gravity.CENTER);
         btnKey.setSingleLine(true);
-        btnKey.setTextSize(13.0f);
-        btnKey.setTypeface(AppTypography.semiBold(activity));
-        btnKey.setTextColor(EliteUiComponents.COL_INK);
+        btnKey.setTextSize(12.8f);
+        btnKey.setTypeface(AppTypography.medium(activity));
+        btnKey.setTextColor(0xE8EEF2FA);
         GradientDrawable keyBg = new GradientDrawable();
         keyBg.setCornerRadius(dpInt(dp, 999));
-        keyBg.setColor(0x2AFFFFFF);
-        keyBg.setStroke(dpInt(dp, 1), 0x36FFFFFF);
+        keyBg.setColor(0x78141824);
+        keyBg.setStroke(Math.max(1, (int) (0.75f * dp + 0.5f)), 0x24FFFFFF);
         btnKey.setBackground(keyBg);
         btnKey.setClickable(true);
         EliteUiComponents.attachPressPhysics(btnKey, 0.96f);
@@ -620,7 +683,7 @@ public final class ModernShellRenderer {
                 ProLicenseDialogs.showProLicenseDialog(activity, onProLicenseUpdated);
             }
         });
-        btnKey.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.68f));
+        btnKey.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.66f));
         btnRow.addView(btnKey);
         card.addView(btnRow);
 
@@ -646,7 +709,7 @@ public final class ModernShellRenderer {
         bentoRow.setClipToPadding(false);
         LinearLayout.LayoutParams bentoLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        bentoLp.setMargins(0, dpInt(dp, 12), 0, 0);
+        bentoLp.setMargins(0, dpInt(dp, 14), 0, 0);
         bentoRow.setLayoutParams(bentoLp);
 
         // Left Atomic Widget: Голосовой мост (Emerald Micro-Atmosphere)
@@ -719,7 +782,7 @@ public final class ModernShellRenderer {
         brMid.addView(tvSub);
         bridgeCard.addView(brMid);
 
-        TextView btnVoice = createChromaticCtaCapsule(activity, dp, "Голосовой ИИ  ›", EliteUiComponents.PAL_EMERALD, true, false);
+        TextView btnVoice = createChromaticCtaCapsule(activity, dp, "Голосовой ИИ  ›", EliteUiComponents.PAL_EMERALD, false, false);
         btnVoice.setOnClickListener(onVoiceClick);
         bridgeCard.addView(btnVoice);
         bentoRow.addView(bridgeCard);
@@ -820,22 +883,87 @@ public final class ModernShellRenderer {
         return refs;
     }
 
+    /**
+     * Quiet Luxury Tinted Obsidian Glass Capsule CTA (replaces loud neon buttons inside Atomic widgets).
+     */
     public static TextView createChromaticCtaCapsule(Activity activity, float dp, String label,
                                                      int[] palette, boolean darkInk, boolean enableSweep) {
         TextView btn = new TextView(activity);
         btn.setText(label);
         btn.setGravity(Gravity.CENTER);
         btn.setSingleLine(true);
-        btn.setTextSize(12.3f);
-        btn.setTypeface(AppTypography.bold(activity));
-        btn.setTextColor(darkInk ? 0xFF04221A : 0xFFFFFFFF);
-        btn.setBackground(new EliteUiComponents.ChromaticGradientDrawable(dp, 999f, palette[0], palette[1], enableSweep));
-        EliteUiComponents.applyColoredShadow(btn, palette[2], 7f, dp);
+        btn.setTextSize(12.2f);
+        btn.setTypeface(AppTypography.semiBold(activity));
+        btn.setTextColor(0xF2F6F9FF);
+        int rgb = palette[0] & 0x00FFFFFF;
+        GradientDrawable glassPill = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{(0x2A << 24) | rgb, (0x14 << 24) | rgb}
+        );
+        glassPill.setCornerRadius(dpInt(dp, 999));
+        glassPill.setStroke(Math.max(1, (int) (0.75f * dp + 0.5f)), (0x4A << 24) | rgb);
+        btn.setBackground(glassPill);
         btn.setClickable(true);
-        EliteUiComponents.attachPressPhysics(btn, 0.95f);
+        EliteUiComponents.attachPressPhysics(btn, 0.96f);
         btn.setLayoutParams(new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dpInt(dp, 38)));
         return btn;
+    }
+
+    /**
+     * Luxury Smoked-Obsidian Crystal Key for the 4 Home AI Studio Quick Tools:
+     * deep dark crystal tile + subtle internal jewel aura + hairline jewel rim + glowing vector glyph.
+     */
+    private static final class CrystalKeyDrawable extends Drawable {
+        private final float radiusPx;
+        private final float strokePx;
+        private final int jewelRgb;
+        private final Paint basePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+
+        CrystalKeyDrawable(float dp, int startCol) {
+            this.radiusPx = 18f * dp;
+            this.strokePx = Math.max(1f, 0.75f * dp);
+            this.jewelRgb = startCol & 0x00FFFFFF;
+            basePaint.setStyle(Paint.Style.FILL);
+            basePaint.setColor(0xC80D111A);
+            glowPaint.setStyle(Paint.Style.FILL);
+            rimPaint.setStyle(Paint.Style.STROKE);
+            rimPaint.setStrokeWidth(strokePx);
+        }
+
+        @Override
+        protected void onBoundsChange(Rect bounds) {
+            super.onBoundsChange(bounds);
+            float half = strokePx * 0.5f;
+            rect.set(bounds.left + half, bounds.top + half, bounds.right - half, bounds.bottom - half);
+            float w = Math.max(1f, rect.width());
+            float h = Math.max(1f, rect.height());
+            glowPaint.setShader(new RadialGradient(
+                    rect.centerX(), rect.top + h * 0.24f, Math.max(w, h) * 0.78f,
+                    new int[]{(0x3A << 24) | jewelRgb, (0x14 << 24) | jewelRgb, 0x00000000},
+                    new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP
+            ));
+            rimPaint.setShader(new LinearGradient(
+                    0f, rect.top, 0f, rect.bottom,
+                    new int[]{(0x52 << 24) | jewelRgb, 0x18FFFFFF, 0x06FFFFFF},
+                    new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP
+            ));
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            if (rect.width() <= 0f || rect.height() <= 0f) return;
+            canvas.drawRoundRect(rect, radiusPx, radiusPx, basePaint);
+            canvas.drawRoundRect(rect, radiusPx, radiusPx, glowPaint);
+            canvas.drawRoundRect(rect, radiusPx, radiusPx, rimPaint);
+        }
+
+        @Override public void setAlpha(int alpha) { basePaint.setAlpha(alpha); rimPaint.setAlpha(alpha); }
+        @Override public void setColorFilter(ColorFilter cf) { basePaint.setColorFilter(cf); }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 
     public static LinearLayout createStudioQuickToolTile(final Activity activity, float dp,
@@ -844,11 +972,10 @@ public final class ModernShellRenderer {
         LinearLayout tile = new LinearLayout(activity);
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setGravity(Gravity.CENTER);
-        tile.setPadding(dpInt(dp, 4), dpInt(dp, 10), dpInt(dp, 4), dpInt(dp, 9));
-        tile.setBackground(new EliteUiComponents.ChromaticGradientDrawable(dp, 18f, palette[0], palette[1], false));
-        EliteUiComponents.applyColoredShadow(tile, palette[2], 7f, dp);
+        tile.setPadding(dpInt(dp, 4), dpInt(dp, 11), dpInt(dp, 4), dpInt(dp, 10));
+        tile.setBackground(new CrystalKeyDrawable(dp, palette[0]));
         tile.setClickable(true);
-        EliteUiComponents.attachPressPhysics(tile, 0.93f);
+        EliteUiComponents.attachPressPhysics(tile, 0.94f);
         tile.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -859,17 +986,25 @@ public final class ModernShellRenderer {
             }
         });
 
-        tile.addView(new EliteUiComponents.PureGlyphView(activity, iconType, 22, 0xFFFFFFFF));
+        // Luminous jewel-platinum vector glyph
+        int r = (palette[0] >> 16) & 0xFF;
+        int g = (palette[0] >> 8) & 0xFF;
+        int b = palette[0] & 0xFF;
+        int glyphCol = 0xFF000000
+                | (Math.min(255, (int) (r + (255 - r) * 0.36f)) << 16)
+                | (Math.min(255, (int) (g + (255 - g) * 0.36f)) << 8)
+                | Math.min(255, (int) (b + (255 - b) * 0.36f));
+        tile.addView(new EliteUiComponents.PureGlyphView(activity, iconType, 21, glyphCol));
 
         TextView tv = new TextView(activity);
         tv.setText(label);
-        tv.setTextSize(11.3f);
-        tv.setTypeface(AppTypography.bold(activity));
-        tv.setTextColor(0xFFFFFFFF);
+        tv.setTextSize(11.1f);
+        tv.setTypeface(AppTypography.medium(activity));
+        tv.setTextColor(0xE8F2F6FF);
         tv.setSingleLine(true);
         tv.setEllipsize(TextUtils.TruncateAt.END);
         tv.setGravity(Gravity.CENTER);
-        tv.setPadding(0, dpInt(dp, 6), 0, 0);
+        tv.setPadding(0, dpInt(dp, 7), 0, 0);
         tile.addView(tv);
         return tile;
     }
@@ -891,10 +1026,10 @@ public final class ModernShellRenderer {
         TileRefs refs = new TileRefs();
         LinearLayout tile = new LinearLayout(activity);
         tile.setOrientation(LinearLayout.VERTICAL);
-        tile.setPadding(dpInt(dp, 14), dpInt(dp, 14), dpInt(dp, 14), dpInt(dp, 13));
+        tile.setPadding(dpInt(dp, 17), dpInt(dp, 17), dpInt(dp, 17), dpInt(dp, 16));
         EliteUiComponents.BentoAtmosphereDrawable.attach(
                 tile, dp, EliteUiComponents.COL_CARD_RADIUS_DP - 2f,
-                palette[2], 0.14f, 0.14f, 0.26f
+                palette[2], 0.14f, 0.14f, 0.16f
         );
         tile.setClickable(true);
         EliteUiComponents.attachPressPhysics(tile, 0.96f);
@@ -914,18 +1049,19 @@ public final class ModernShellRenderer {
         TextView chevron = new TextView(activity);
         chevron.setText("›");
         chevron.setTextSize(17f);
-        chevron.setTextColor(EliteUiComponents.COL_SECONDARY);
+        chevron.setTextColor(0x59FFFFFF);
         top.addView(chevron);
         tile.addView(top);
 
         TextView tvT = new TextView(activity);
         tvT.setText(title);
-        tvT.setTextSize(13.3f);
+        tvT.setTextSize(13.4f);
         tvT.setTypeface(AppTypography.semiBold(activity));
+        tvT.setLetterSpacing(-0.01f);
         tvT.setTextColor(EliteUiComponents.COL_INK);
         tvT.setMaxLines(1);
         tvT.setEllipsize(TextUtils.TruncateAt.END);
-        tvT.setPadding(0, dpInt(dp, 11), 0, dpInt(dp, 2));
+        tvT.setPadding(0, dpInt(dp, 13), 0, dpInt(dp, 2));
         tile.addView(tvT);
 
         TextView tvS = new TextView(activity);
@@ -1044,8 +1180,8 @@ public final class ModernShellRenderer {
 
         TextView chev = new TextView(activity);
         chev.setText("›");
-        chev.setTextSize(20f);
-        chev.setTextColor(EliteUiComponents.COL_TERTIARY);
+        chev.setTextSize(19f);
+        chev.setTextColor(0x59FFFFFF);
         row.addView(chev);
 
         wrap.addView(row);
@@ -1127,8 +1263,8 @@ public final class ModernShellRenderer {
         pill.setPadding(dpInt(dp, 10), dpInt(dp, 6), dpInt(dp, 10), dpInt(dp, 6));
         GradientDrawable idBg = new GradientDrawable();
         idBg.setCornerRadius(dpInt(dp, 999));
-        idBg.setColor(0x36FFFFFF);
-        idBg.setStroke(dpInt(dp, 1), 0x4CFFFFFF);
+        idBg.setColor(0x88111520);
+        idBg.setStroke(Math.max(1, (int) (0.75f * dp + 0.5f)), 0x24FFFFFF);
         pill.setBackground(idBg);
         pill.setClickable(true);
         EliteUiComponents.attachPressPhysics(pill, 0.94f);

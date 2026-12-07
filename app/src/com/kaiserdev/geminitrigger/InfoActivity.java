@@ -331,20 +331,20 @@ public class InfoActivity extends Activity {
         stageContainer.addView(tabLabView);
         stageContainer.addView(tabSystemView);
 
-        // 3. Smooth Bottom Gradient Floor Scrim + Floating Optical Glass 4-Segment Dock
+        // 3. Smooth Bottom Gradient Floor Scrim + Weightless Floating Glass 4-Segment Dock
         View bottomScrim = new View(this);
         int bgRgb = EliteUiComponents.COL_BG & 0x00FFFFFF;
         GradientDrawable bScrimGd = new GradientDrawable(
                 GradientDrawable.Orientation.BOTTOM_TOP,
                 modernShellActive
-                        ? new int[]{0xE8000000 | bgRgb, 0xB8000000 | bgRgb, 0x48000000 | bgRgb, 0x00000000 | bgRgb}
+                        ? new int[]{0xF4000000 | bgRgb, 0xCC000000 | bgRgb, 0x56000000 | bgRgb, 0x00000000 | bgRgb}
                         : new int[]{0xF2080A0F, 0xD8080A0F, 0x70080A0F, 0x00080A0F}
         );
         bottomScrim.setBackground(bScrimGd);
         bottomScrim.setClickable(false);
         final FrameLayout.LayoutParams bScrimLp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
-                dpInt(114),
+                dpInt(modernShellActive ? 128 : 114),
                 Gravity.BOTTOM
         );
         shell.addView(bottomScrim, bScrimLp);
@@ -353,10 +353,10 @@ public class InfoActivity extends Activity {
         bottomDock.setContentDescription("dock_navigation");
         final FrameLayout.LayoutParams dockLp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
-                dpInt(60),
+                dpInt(modernShellActive ? 58 : 60),
                 Gravity.BOTTOM
         );
-        dockLp.setMargins(dpInt(14), 0, dpInt(14), dpInt(20));
+        dockLp.setMargins(dpInt(modernShellActive ? 20 : 14), 0, dpInt(modernShellActive ? 20 : 14), dpInt(modernShellActive ? 28 : 20));
         bottomDock.setLayoutParams(dockLp);
         bottomDock.setOnTabSelectedListener(new EliteUiComponents.SegmentedDockView.OnTabSelectedListener() {
             @Override
@@ -372,12 +372,17 @@ public class InfoActivity extends Activity {
                 public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
                     int topInset = insets.getInsets(WindowInsets.Type.statusBars()).top;
                     int botInset = insets.getInsets(WindowInsets.Type.navigationBars()).bottom;
-                    int sidePad = dpInt(modernShellActive ? 16 : 18);
-                    int dockSide = dpInt(modernShellActive ? 16 : 14);
+                    int sidePad = dpInt(modernShellActive ? 18 : 18);
+                    int dockSide = dpInt(modernShellActive ? 20 : 14);
                     topBar.setPadding(sidePad, topInset + dpInt(12), sidePad, dpInt(10));
-                    dockLp.setMargins(dockSide, 0, dockSide, botInset + dpInt(14));
+                    // Guaranteed clean floating air above Android gesture pill (never touches bottom bar!)
+                    int dockBottomClearance = modernShellActive
+                            ? (Math.max(botInset, dpInt(18)) + dpInt(12))
+                            : (botInset + dpInt(14));
+                    dockLp.setMargins(dockSide, 0, dockSide, dockBottomClearance);
                     bottomDock.setLayoutParams(dockLp);
-                    bScrimLp.height = botInset + dpInt(108);
+                    bScrimLp.height = dockBottomClearance + dpInt(modernShellActive ? 92 : 94);
+                    bottomScrim.setLayoutParams(bScrimLp);
                     if (obsidianBanner != null && obsidianBanner.getLayoutParams() instanceof FrameLayout.LayoutParams) {
                         FrameLayout.LayoutParams obLp = (FrameLayout.LayoutParams) obsidianBanner.getLayoutParams();
                         obLp.topMargin = topInset + dpInt(62);
@@ -1457,7 +1462,7 @@ public class InfoActivity extends Activity {
         page.addView(bRefs.row);
 
         // 3. COMPACT NATIVE SYSTEM SHEET (Голос Jovi/Breeno + Мастер настройки)
-        page.addView(createSectionCaption("Система и ассистент"));
+        page.addView(createSectionCaption("Ассистент и настройка"));
 
         LinearLayout actionsSheet = createMachinedSheet();
         actionsSheet.addView(ModernShellRenderer.createChromaticSheetNavRow(
@@ -1465,7 +1470,7 @@ public class InfoActivity extends Activity {
                 EliteUiComponents.ICON_VOICE_WAVE,
                 EliteUiComponents.PAL_INDIGO,
                 "Голос " + RomProfile.getVoiceAssistantName(this),
-                "Пробуждение и системная клавиша " + RomProfile.getOsShortLabel(this),
+                "Клавиша и пробуждение " + RomProfile.getOsShortLabel(this),
                 true,
                 new View.OnClickListener() {
                     @Override
@@ -1500,22 +1505,22 @@ public class InfoActivity extends Activity {
         gcTxt.setLayoutParams(gctLp);
 
         tvCockpitGuideTitle = new TextView(this);
-        tvCockpitGuideTitle.setText("Мастер настройки и гайд");
+        tvCockpitGuideTitle.setText("Мастер настройки");
         AppTypography.applyRowTitle(tvCockpitGuideTitle);
         gcTxt.addView(tvCockpitGuideTitle);
 
         tvCockpitGuideSub = new TextView(this);
-        tvCockpitGuideSub.setText("Пошаговый чек-лист, 3 способа CTS и FAQ");
+        tvCockpitGuideSub.setText("Чек-лист, жесты и FAQ");
         AppTypography.applyBody(tvCockpitGuideSub);
-        tvCockpitGuideSub.setTextColor(EliteUiComponents.COL_CYAN_ICE);
+        tvCockpitGuideSub.setTextColor(EliteUiComponents.COL_SECONDARY);
         tvCockpitGuideSub.setPadding(0, dpInt(2), 0, 0);
         gcTxt.addView(tvCockpitGuideSub);
         guideRow.addView(gcTxt);
 
         TextView gcChev = new TextView(this);
         gcChev.setText("›");
-        gcChev.setTextSize(20f);
-        gcChev.setTextColor(EliteUiComponents.COL_TERTIARY);
+        gcChev.setTextSize(19f);
+        gcChev.setTextColor(0x59FFFFFF);
         guideRow.addView(gcChev);
         actionsSheet.addView(guideRow);
 
@@ -1736,12 +1741,14 @@ public class InfoActivity extends Activity {
         col.setLayoutParams(colLp);
 
         TextView tvT = new TextView(this);
-        tvT.setText("1. Двойной клик питания");
+        tvT.setText(modernShellActive ? "Двойной клик питания" : "1. Двойной клик питания");
         AppTypography.applyRowTitle(tvT);
         col.addView(tvT);
 
         TextView tvS = new TextView(this);
-        tvS.setText("Перехват " + RomProfile.getWalletName(this) + " · авто-повтор и защита настроек");
+        tvS.setText(modernShellActive
+                ? ("Перехват " + RomProfile.getWalletName(this))
+                : ("Перехват " + RomProfile.getWalletName(this) + " · авто-повтор и защита настроек"));
         AppTypography.applyBody(tvS);
         tvS.setPadding(0, dpInt(2), 0, 0);
         col.addView(tvS);
@@ -1908,7 +1915,11 @@ public class InfoActivity extends Activity {
         utilRow.addView(btnRepairWallet);
         subPanel.addView(utilRow);
 
-        block.addView(createCollapsibleSubToggle("Тюнер скорости, диагностика и действие", subPanel, walletDisabled));
+        block.addView(createCollapsibleSubToggle(
+                modernShellActive ? "Скорость и действие" : "Тюнер скорости, диагностика и действие",
+                subPanel,
+                !modernShellActive && walletDisabled
+        ));
         block.addView(subPanel);
         return block;
     }
@@ -1963,12 +1974,14 @@ public class InfoActivity extends Activity {
         col.setLayoutParams(colLp);
 
         TextView tvT = new TextView(this);
-        tvT.setText("2. Двойной тап по крышке");
+        tvT.setText(modernShellActive ? "Двойной тап по крышке" : "2. Двойной тап по крышке");
         AppTypography.applyRowTitle(tvT);
         col.addView(tvT);
 
         TextView tvS = new TextView(this);
-        tvS.setText("Акселерометр + гироскоп · автопауза при выкл. экрана");
+        tvS.setText(modernShellActive
+                ? "Акселерометр · автопауза"
+                : "Акселерометр + гироскоп · автопауза при выкл. экрана");
         AppTypography.applyBody(tvS);
         tvS.setPadding(0, dpInt(2), 0, 0);
         col.addView(tvS);
@@ -2110,7 +2123,11 @@ public class InfoActivity extends Activity {
                 GeminiPowerService.ACTION_CTS
         ));
 
-        block.addView(createCollapsibleSubToggle("Калибровка и действие жеста", subPanel, initialEnabled));
+        block.addView(createCollapsibleSubToggle(
+                modernShellActive ? "Калибровка и действие" : "Калибровка и действие жеста",
+                subPanel,
+                !modernShellActive && initialEnabled
+        ));
         block.addView(subPanel);
         return block;
     }
@@ -2119,7 +2136,7 @@ public class InfoActivity extends Activity {
         ScrollView sv = createCleanScrollView();
         LinearLayout page = createStageColumn();
 
-        page.addView(createSectionCaption("Триггеры экрана · 3 способа"));
+        page.addView(createSectionCaption("Триггеры экрана"));
 
         LinearLayout cardPower2x = ModernShellRenderer.createBentoTriggerWrapper(this, dp, EliteUiComponents.PAL_SAPPHIRE[2]);
         cardPower2x.addView(createPowerDoubleClickTriggerSection());
@@ -2143,7 +2160,7 @@ public class InfoActivity extends Activity {
         }));
         page.addView(cardBottomPill);
 
-        page.addView(createSectionCaption("Клавиши и голосовой отклик"));
+        page.addView(createSectionCaption("Клавиши и отклик"));
 
         LinearLayout sheetSwitches = createMachinedSheet();
         LinearLayout powerHoldWrap = new LinearLayout(this);
@@ -2151,7 +2168,7 @@ public class InfoActivity extends Activity {
         powerHoldWrap.setPadding(dpInt(16), dpInt(8), dpInt(16), dpInt(8));
         powerHoldWrap.addView(InfoModalsHelper.createTriggerActionPickerRow(
                 this,
-                "Удержание питания (0,5 с)",
+                "Удержание питания · 0,5 с",
                 GeminiPowerService.PREF_POWER_HOLD_ACTION,
                 GeminiPowerService.ACTION_GEMINI
         ));
@@ -2159,25 +2176,25 @@ public class InfoActivity extends Activity {
         sheetSwitches.addView(createRowDivider(dpInt(16)));
         sheetSwitches.addView(ModernShellRenderer.createChromaticSwitchRow(
                 this, dp, EliteUiComponents.ICON_HAPTIC, EliteUiComponents.PAL_CORAL,
-                "Тактильный отклик", "Короткий импульс вибромотора при вызове",
+                "Виброотклик", "Тактильный импульс при вызове",
                 GeminiPowerService.PREF_HAPTIC, true, true));
         sheetSwitches.addView(ModernShellRenderer.createChromaticSwitchRow(
                 this, dp, EliteUiComponents.ICON_SPEAKER, EliteUiComponents.PAL_AMBER,
-                "Озвучка ответов (Auto-TTS)", "Автоматическое чтение ответов ассистента вслух",
+                "Озвучка ответов", "Авто-чтение голосом (Auto-TTS)",
                 GeminiPowerService.PREF_AUTO_TTS, true, true));
         sheetSwitches.addView(ModernShellRenderer.createChromaticSwitchRow(
                 this, dp, EliteUiComponents.ICON_POWER, EliteUiComponents.PAL_ROSE,
-                "Двойное удержание питания", "Штатное меню выключения при повторном зажатии",
+                "Меню питания", "Повторное удержание для выключения",
                 GeminiPowerService.PREF_DOUBLE_POWER_MENU, true, true));
         sheetSwitches.addView(ModernShellRenderer.createChromaticSwitchRow(
                 this, dp, EliteUiComponents.ICON_VIEWFINDER, EliteUiComponents.PAL_AMETHYST,
                 "Перехват " + RomProfile.getTouchAssistantName(this),
-                "Глобальный поиск вместо китайского (камера и QR защищены)",
+                "Глобальный поиск вместо системного",
                 GeminiPowerService.PREF_VTOUCH_CTS, true, true));
         sheetSwitches.addView(ModernShellRenderer.createChromaticSheetNavRow(
                 this, dp, EliteUiComponents.ICON_DOUBLE_PRESS, EliteUiComponents.PAL_INDIGO,
-                "Кнопка питания " + RomProfile.getOsShortLabel(this),
-                "Системный параметр клавиши питания и жестов",
+                "Клавиша питания " + RomProfile.getOsShortLabel(this),
+                "Системные параметры кнопки",
                 false,
                 new View.OnClickListener() {
                     @Override
@@ -2188,7 +2205,7 @@ public class InfoActivity extends Activity {
         ));
         page.addView(sheetSwitches);
 
-        page.addView(createSectionCaption("Плитки шторки · быстрое добавление"));
+        page.addView(createSectionCaption("Плитки шторки"));
         View tileQsGemini = ModernShellRenderer.createChromaticTileCard(this, dp, EliteUiComponents.ICON_TILE, EliteUiComponents.PAL_EMERALD,
                 "Голосовой ИИ", "Вызов голосом из шторки", new View.OnClickListener() {
                     @Override public void onClick(View v) { requestAddTile(GeminiTileService.class, "Голосовой ИИ"); }
@@ -3064,42 +3081,64 @@ public class InfoActivity extends Activity {
         final String supportCode = TelemetryHelper.getSupportCode(this);
         String osNameSys = RomProfile.getOsShortLabel(this);
 
-        // 1. HERO SYSTEM STATUS, VERSION, SUPPORT ID & SHIZUKU CARD
+        // 1. LUXURY DEVICE PASSPORT HERO CARD (KaiAssist + Titanium Version Badge + Support ID + Status Row)
         LinearLayout heroSys = new LinearLayout(this);
         heroSys.setOrientation(LinearLayout.VERTICAL);
         EliteUiComponents.BentoAtmosphereDrawable.attach(
                 heroSys, dp, EliteUiComponents.COL_HERO_RADIUS_DP,
-                EliteUiComponents.PAL_EMERALD[2], 0.88f, 0.14f, 0.28f);
+                EliteUiComponents.PAL_EMERALD[2], 0.88f, 0.14f, 0.18f);
         LinearLayout.LayoutParams hsLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        hsLp.setMargins(0, dpInt(4), 0, dpInt(12));
+        hsLp.setMargins(0, dpInt(4), 0, dpInt(14));
         heroSys.setLayoutParams(hsLp);
 
         LinearLayout idBanner = new LinearLayout(this);
         idBanner.setOrientation(LinearLayout.HORIZONTAL);
         idBanner.setGravity(Gravity.CENTER_VERTICAL);
-        idBanner.setPadding(dpInt(16), dpInt(15), dpInt(16), dpInt(12));
+        idBanner.setPadding(dpInt(18), dpInt(18), dpInt(18), dpInt(15));
 
         LinearLayout verCol = new LinearLayout(this);
         verCol.setOrientation(LinearLayout.VERTICAL);
         verCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+
         TextView tvSysTitle = new TextView(this);
-        tvSysTitle.setText("KaiAssist · v" + shortCurVer);
-        tvSysTitle.setTextSize(17.5f);
+        tvSysTitle.setText("KaiAssist");
+        tvSysTitle.setTextSize(21f);
         tvSysTitle.setTypeface(AppTypography.bold(this));
-        tvSysTitle.setLetterSpacing(-0.02f);
+        tvSysTitle.setLetterSpacing(-0.025f);
         tvSysTitle.setTextColor(EliteUiComponents.COL_INK);
         tvSysTitle.setSingleLine(true);
-        verCol.addView(tvSysTitle);
+        titleRow.addView(tvSysTitle);
+
+        TextView tvVerBadge = new TextView(this);
+        tvVerBadge.setText(shortCurVer);
+        tvVerBadge.setTextSize(10.5f);
+        tvVerBadge.setTypeface(AppTypography.monoSemiBold(this));
+        tvVerBadge.setTextColor(0xE8D8E0F0);
+        tvVerBadge.setPadding(dpInt(7), dpInt(2), dpInt(7), dpInt(2));
+        GradientDrawable vbBg = new GradientDrawable();
+        vbBg.setCornerRadius(dpInt(99));
+        vbBg.setColor(0x1CFFFFFF);
+        vbBg.setStroke(Math.max(1, (int) (0.75f * dp + 0.5f)), 0x26FFFFFF);
+        tvVerBadge.setBackground(vbBg);
+        LinearLayout.LayoutParams vbLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        vbLp.setMargins(dpInt(8), 0, 0, 0);
+        tvVerBadge.setLayoutParams(vbLp);
+        titleRow.addView(tvVerBadge);
+        verCol.addView(titleRow);
 
         TextView tvSysRom = new TextView(this);
-        tvSysRom.setText(osNameSys + " · " + EliteUiComponents.getActiveOsDesignLabel() + " UI");
-        tvSysRom.setTextSize(11.6f);
-        tvSysRom.setTypeface(AppTypography.medium(this));
+        tvSysRom.setText(osNameSys + " · " + EliteUiComponents.getActiveOsDesignLabel());
+        tvSysRom.setTextSize(11.4f);
+        tvSysRom.setTypeface(AppTypography.regular(this));
         tvSysRom.setTextColor(EliteUiComponents.COL_SECONDARY);
         tvSysRom.setSingleLine(true);
-        tvSysRom.setPadding(0, dpInt(2), 0, 0);
+        tvSysRom.setPadding(0, dpInt(3), 0, 0);
         verCol.addView(tvSysRom);
         idBanner.addView(verCol);
 
@@ -3112,18 +3151,18 @@ public class InfoActivity extends Activity {
             }
         }));
         heroSys.addView(idBanner);
-        heroSys.addView(createRowDivider(dpInt(16)));
+        heroSys.addView(createRowDivider(dpInt(18)));
 
         LinearLayout privHeader = new LinearLayout(this);
         privHeader.setOrientation(LinearLayout.HORIZONTAL);
-        privHeader.setPadding(dpInt(16), dpInt(13), dpInt(16), dpInt(13));
+        privHeader.setPadding(dpInt(16), dpInt(14), dpInt(16), dpInt(14));
         secureDot = createLedDot(EliteUiComponents.COL_LED_GREEN);
         tvSecureState = new TextView(this);
-        privHeader.addView(createTelemetryCell("Системная запись", tvSecureState, secureDot));
+        privHeader.addView(createTelemetryCell("Запись", tvSecureState, secureDot));
         privHeader.addView(createVerticalHairline());
         shizukuDot = createLedDot(EliteUiComponents.COL_SECONDARY);
         tvShizukuState = new TextView(this);
-        privHeader.addView(createTelemetryCell("Сервер Shizuku", tvShizukuState, shizukuDot));
+        privHeader.addView(createTelemetryCell("Shizuku", tvShizukuState, shizukuDot));
         heroSys.addView(privHeader);
 
         shizukuActionSlot = new LinearLayout(this);
@@ -3240,19 +3279,19 @@ public class InfoActivity extends Activity {
         antiSleepSheet.addView(batRow);
         page.addView(antiSleepSheet);
 
-        // 3. CHROMATIC PERMISSIONS & TOOLS BENTO (2x2 — Zero duplicates)
+        // 3. JEWEL PERMISSIONS & TOOLS BENTO (2x2 — Generous Air, Crisp 1-Line Copy)
         page.addView(createSectionCaption("Разрешения и инструменты"));
         tvSystemGuideSub = null;
         View permA11y = ModernShellRenderer.createChromaticTileCard(this, dp, EliteUiComponents.ICON_SLIDERS, EliteUiComponents.PAL_EMERALD,
-                "Спец. возможности", "Служба перехвата питания", new View.OnClickListener() {
+                "Спец. возможности", "Служба перехвата", new View.OnClickListener() {
                     @Override public void onClick(View v) { openAccessibilitySettings(); }
                 });
         View permGoogle = ModernShellRenderer.createChromaticTileCard(this, dp, EliteUiComponents.ICON_LOCK_SHIELD, EliteUiComponents.PAL_SAPPHIRE,
-                "Google на локскрине", "Оверлей поверх пароля", new View.OnClickListener() {
+                "Локскрин Google", "Поверх экрана блокировки", new View.OnClickListener() {
                     @Override public void onClick(View v) { openOriginPermissions("com.google.android.googlequicksearchbox"); }
                 });
         View permUnblock = ModernShellRenderer.createChromaticTileCard(this, dp, EliteUiComponents.ICON_TERMINAL_BOLT, EliteUiComponents.PAL_CORAL,
-                "Снять блок (⋮)", "Ограниченные настройки APK", new View.OnClickListener() {
+                "Снять блок", "Ограниченные настройки", new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         try {
                             showObsidianBanner("Нажмите ⋮ сверху → «Разрешить ограниченные настройки»", true);
@@ -3264,7 +3303,7 @@ public class InfoActivity extends Activity {
                     }
                 });
         View tileScript = ModernShellRenderer.createChromaticTileCard(this, dp, EliteUiComponents.ICON_COPY, EliteUiComponents.PAL_CYAN,
-                "ПК / ADB-скрипт", "Setup_Gemini_OriginOS.bat", new View.OnClickListener() {
+                "ПК-скрипт ADB", "Автонастройка с ПК", new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         GeminiPowerService.performHaptic(InfoActivity.this);
                         openSetupGuide(SetupGuideDialog.TAB_SCRIPT);
@@ -3273,10 +3312,10 @@ public class InfoActivity extends Activity {
         page.addView(createCompactGrid2Col(permA11y, permGoogle, permUnblock, tileScript));
 
         // 4. OTA, BACKUP & COLLAPSIBLE PRIVACY/LEGAL
-        page.addView(createSectionCaption("Обновления, бэкап и право"));
+        page.addView(createSectionCaption("Обновления и бэкап"));
         ModernShellRenderer.TileRefs otaRefs = ModernShellRenderer.createChromaticTileCardWithRefs(
                 this, dp, EliteUiComponents.ICON_DOWNLOAD_UPDATE, EliteUiComponents.PAL_INDIGO,
-                "Обновления OTA", "Версия v" + shortCurVer + " · проверить", new View.OnClickListener() {
+                "Обновления OTA", "Версия " + shortCurVer, new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         HapticEngine.playClick(InfoActivity.this, v);
                         if (latestUpdateInfo != null && latestUpdateInfo.updateAvailable) {
@@ -3289,7 +3328,7 @@ public class InfoActivity extends Activity {
         tvUpdateTitle = otaRefs.tvTitle;
         tvUpdateSub = otaRefs.tvSub;
         View tileBackup = ModernShellRenderer.createChromaticTileCard(this, dp, EliteUiComponents.ICON_EXPORT, EliteUiComponents.PAL_LIME,
-                "Бэкап и отчёт 4PDA", "JSON профиль + Support ID", new View.OnClickListener() {
+                "Бэкап и отчёт", "Профиль JSON · ID", new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         GeminiPowerService.performHaptic(InfoActivity.this);
                         OriginOsLabDialogs.showBackupRestoreDialog(InfoActivity.this, new Runnable() {
@@ -3463,7 +3502,7 @@ public class InfoActivity extends Activity {
         col.setClipToPadding(false);
         col.setClipChildren(false);
         int side = dpInt(modernShellActive ? 16 : 18);
-        col.setPadding(side, dpInt(6), side, dpInt(114));
+        col.setPadding(side, dpInt(6), side, dpInt(modernShellActive ? 124 : 114));
         return col;
     }
 
@@ -3471,10 +3510,10 @@ public class InfoActivity extends Activity {
         TextView tv = new TextView(this);
         tv.setText(text);
         if (modernShellActive) {
-            tv.setTypeface(AppTypography.semiBold(this));
-            tv.setTextSize(12.2f);
-            tv.setLetterSpacing(0.02f);
-            tv.setTextColor(EliteUiComponents.COL_SECONDARY);
+            tv.setTypeface(AppTypography.medium(this));
+            tv.setTextSize(11.8f);
+            tv.setLetterSpacing(0.025f);
+            tv.setTextColor(0x88CFD8E8);
         } else {
             AppTypography.applySectionLabel(tv);
         }
@@ -3665,24 +3704,19 @@ public class InfoActivity extends Activity {
 
         TextView tvLbl = new TextView(this);
         tvLbl.setText(label);
-        tvLbl.setTextSize(11.6f);
+        tvLbl.setTextSize(modernShellActive ? 11.4f : 11.6f);
         tvLbl.setTypeface(AppTypography.medium(this));
-        tvLbl.setTextColor(modernShellActive ? EliteUiComponents.COL_CYAN_ICE : EliteUiComponents.COL_ACCENT);
+        tvLbl.setTextColor(modernShellActive ? EliteUiComponents.COL_TERTIARY : EliteUiComponents.COL_ACCENT);
         tvLbl.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         bar.addView(tvLbl);
 
         final TextView tvArrow = new TextView(this);
         tvArrow.setText(startExpanded ? "Свернуть ▴" : "Настроить ▾");
-        tvArrow.setTextSize(modernShellActive ? 10.8f : 11f);
-        tvArrow.setTypeface(AppTypography.semiBold(this));
+        tvArrow.setTextSize(modernShellActive ? 11.2f : 11f);
+        tvArrow.setTypeface(AppTypography.medium(this));
         if (modernShellActive) {
-            tvArrow.setTextColor(EliteUiComponents.COL_INK);
-            tvArrow.setPadding(dpInt(10), dpInt(4), dpInt(10), dpInt(4));
-            GradientDrawable chipBg = new GradientDrawable();
-            chipBg.setCornerRadius(dpInt(999));
-            chipBg.setColor(0x28FFFFFF);
-            chipBg.setStroke(dpInt(1), 0x36FFFFFF);
-            tvArrow.setBackground(chipBg);
+            tvArrow.setTextColor(0xA8DCE6F8);
+            tvArrow.setPadding(dpInt(6), dpInt(3), dpInt(2), dpInt(3));
         } else {
             tvArrow.setTextColor(EliteUiComponents.COL_SECONDARY);
         }
@@ -3708,9 +3742,10 @@ public class InfoActivity extends Activity {
 
         TextView tvLbl = new TextView(this);
         tvLbl.setText(label);
-        tvLbl.setTextSize(10.5f);
+        tvLbl.setTextSize(modernShellActive ? 10.0f : 10.5f);
         tvLbl.setTypeface(AppTypography.medium(this));
-        tvLbl.setTextColor(EliteUiComponents.COL_TERTIARY);
+        tvLbl.setLetterSpacing(modernShellActive ? 0.03f : 0f);
+        tvLbl.setTextColor(modernShellActive ? 0x7AFFFFFF : EliteUiComponents.COL_TERTIARY);
         tvLbl.setGravity(Gravity.CENTER);
         tvLbl.setSingleLine(true);
         cell.addView(tvLbl);
@@ -3718,7 +3753,7 @@ public class InfoActivity extends Activity {
         LinearLayout valRow = new LinearLayout(this);
         valRow.setOrientation(LinearLayout.HORIZONTAL);
         valRow.setGravity(Gravity.CENTER);
-        valRow.setPadding(0, dpInt(4), 0, 0);
+        valRow.setPadding(0, dpInt(modernShellActive ? 5 : 4), 0, 0);
 
         if (optionalLed != null) {
             LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(dpInt(6), dpInt(6));
@@ -3727,7 +3762,8 @@ public class InfoActivity extends Activity {
             valRow.addView(optionalLed);
         }
 
-        AppTypography.applyMonoData(tvVal, 12.5f, true);
+        AppTypography.applyMonoData(tvVal, modernShellActive ? 14.5f : 12.5f, false);
+        tvVal.setTypeface(AppTypography.monoMedium(this));
         tvVal.setTextColor(EliteUiComponents.COL_INK);
         tvVal.setSingleLine(true);
         valRow.addView(tvVal);
@@ -3738,7 +3774,7 @@ public class InfoActivity extends Activity {
 
     private View createVerticalHairline() {
         View v = new View(this);
-        v.setBackgroundColor(EliteUiComponents.COL_DIVIDER);
+        v.setBackgroundColor(modernShellActive ? 0x1AFFFFFF : EliteUiComponents.COL_DIVIDER);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(1, dpInt(26));
         lp.gravity = Gravity.CENTER_VERTICAL;
         v.setLayoutParams(lp);
@@ -4269,9 +4305,15 @@ public class InfoActivity extends Activity {
         updateVideoToggleIcon();
         if (tvBatteryOptSub != null) {
             boolean dozeOk = RomProfile.isIgnoringBatteryOptimizations(this);
-            tvBatteryOptSub.setText(dozeOk
-                    ? "Doze отключён ✓ · тапните для проверки автозапуска " + RomProfile.getOsShortLabel(this)
-                    : "Ограничено системой — нажмите, чтобы разрешить фоновую работу");
+            if (modernShellActive) {
+                tvBatteryOptSub.setText(dozeOk
+                        ? "Doze отключён ✓ · автозапуск " + RomProfile.getOsShortLabel(this)
+                        : "Ограничено системой · разрешить фон");
+            } else {
+                tvBatteryOptSub.setText(dozeOk
+                        ? "Doze отключён ✓ · тапните для проверки автозапуска " + RomProfile.getOsShortLabel(this)
+                        : "Ограничено системой — нажмите, чтобы разрешить фоновую работу");
+            }
             tvBatteryOptSub.setTextColor(dozeOk ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_LED_AMBER);
         }
         if (swKeepAliveShield != null) {
@@ -4280,11 +4322,19 @@ public class InfoActivity extends Activity {
                 swKeepAliveShield.setChecked(shieldOn, false);
             }
             if (tvKeepAliveShieldSub != null) {
-                tvKeepAliveShieldSub.setText(shieldOn
-                        ? (KeepAliveShieldService.isRunning()
-                                ? "Активен ✓ · служба защищена от сна (канал можно скрыть в шторке)"
-                                : "Включён · защита активируется при включённом Master Switch")
-                        : "Выключен · включите, если система усыпляет жесты или кнопку питания");
+                if (modernShellActive) {
+                    tvKeepAliveShieldSub.setText(shieldOn
+                            ? (KeepAliveShieldService.isRunning()
+                                    ? "Активен ✓ · служба защищена от сна"
+                                    : "Включён · активируется с Мостом ИИ")
+                            : "Выключен · защита службы от сна");
+                } else {
+                    tvKeepAliveShieldSub.setText(shieldOn
+                            ? (KeepAliveShieldService.isRunning()
+                                    ? "Активен ✓ · служба защищена от сна (канал можно скрыть в шторке)"
+                                    : "Включён · защита активируется при включённом Master Switch")
+                            : "Выключен · включите, если система усыпляет жесты или кнопку питания");
+                }
             }
         }
         if (tvBlacklistSub != null) {
@@ -4399,10 +4449,14 @@ public class InfoActivity extends Activity {
         int readySteps = guideDiag.getReadyCount();
         if (tvCockpitGuideSub != null) {
             if (readySteps == SetupGuideDialog.TOTAL_AUTO_CHECKS) {
-                tvCockpitGuideSub.setText("Все 4 проверки пройдены · Жесты, скрипт и FAQ");
+                tvCockpitGuideSub.setText(modernShellActive
+                        ? "4 из 4 готово · Жесты и FAQ"
+                        : "Все 4 проверки пройдены · Жесты, скрипт и FAQ");
                 tvCockpitGuideSub.setTextColor(EliteUiComponents.COL_SECONDARY);
             } else {
-                tvCockpitGuideSub.setText("Пройдено " + readySteps + " из " + SetupGuideDialog.TOTAL_AUTO_CHECKS + " · Автонастройка №1 Shizuku");
+                tvCockpitGuideSub.setText(modernShellActive
+                        ? (readySteps + " из " + SetupGuideDialog.TOTAL_AUTO_CHECKS + " готово · Настроить")
+                        : ("Пройдено " + readySteps + " из " + SetupGuideDialog.TOTAL_AUTO_CHECKS + " · Автонастройка №1 Shizuku"));
                 tvCockpitGuideSub.setTextColor(modernShellActive ? EliteUiComponents.COL_CYAN_ICE : EliteUiComponents.COL_ACCENT);
             }
         }
@@ -4450,7 +4504,9 @@ public class InfoActivity extends Activity {
             String actionSub;
             if (configDone) {
                 actionTitle = "Автонастройка выполнена";
-                actionSub = "Права WRITE_SECURE_SETTINGS и служба перехвата активны · Повторить";
+                actionSub = modernShellActive
+                        ? "Права и перехват активны · повторить"
+                        : "Права WRITE_SECURE_SETTINGS и служба перехвата активны · Повторить";
             } else if (sState == ShizukuHelper.State.NOT_INSTALLED) {
                 actionTitle = "Установить Shizuku";
                 actionSub = "Shizuku не установлен · Скачать с shizuku.rikka.app";
@@ -5500,7 +5556,9 @@ public class InfoActivity extends Activity {
                 tvUpdateTitle.setTextColor(EliteUiComponents.COL_INK);
             }
             if (tvUpdateSub != null) {
-                tvUpdateSub.setText("Установлена актуальная сборка " + curVer + " · kaistudio.ru");
+                tvUpdateSub.setText(modernShellActive
+                        ? ("Актуальна · v" + AppUpdateManager.getShortCurrentVersion(this))
+                        : ("Установлена актуальная сборка " + curVer + " · kaistudio.ru"));
             }
             if (openDialogIfAvailable) {
                 Toast.makeText(this, "Установлена актуальная версия " + curVer, Toast.LENGTH_SHORT).show();
@@ -6526,12 +6584,12 @@ public class InfoActivity extends Activity {
         btnCustomDns.setText("Свой DoT");
         AppTypography.applyButtonLabel(btnCustomDns, modernShellActive ? 11.2f : 11f);
         if (modernShellActive) {
-            btnCustomDns.setTextColor(EliteUiComponents.COL_INK);
+            btnCustomDns.setTextColor(0xE8EEF4FF);
             btnCustomDns.setPadding(dpInt(11), dpInt(6), dpInt(11), dpInt(6));
             GradientDrawable dnsBtnBg = new GradientDrawable();
             dnsBtnBg.setCornerRadius(dpInt(999));
-            dnsBtnBg.setColor(0x2EFFFFFF);
-            dnsBtnBg.setStroke(dpInt(1), 0x44FFFFFF);
+            dnsBtnBg.setColor(0x80121622);
+            dnsBtnBg.setStroke(Math.max(1, (int) (0.75f * dp + 0.5f)), 0x24FFFFFF);
             btnCustomDns.setBackground(dnsBtnBg);
         } else {
             btnCustomDns.setTextColor(EliteUiComponents.COL_ACCENT);

@@ -119,47 +119,42 @@ public final class CinematicVideoBgView extends FrameLayout
                     + "        float vEdge = smoothstep(0.0, 0.22, uv.y) * smoothstep(1.0, 0.78, uv.y);\n"
                     + "        col *= mix(0.62, 1.0, vEdge);\n"
                     + "    } else {\n"
-                    + "        // === MODE 1 (ORIGINOS 7) & MODE 2 (COLOROS 17) CINEMATIC VOLUMETRIC LIGHT ===\n"
+                    + "        // === MODE 1 (ORIGINOS 7: MIDNIGHT OBSIDIAN & SAPPHIRE MIST) & MODE 2 (COLOROS 17: ABYSSAL TEAL & PLATINUM) ===\n"
                     + "        float skinMix = clamp(uRenderMode - 1.0, 0.0, 1.0);\n"
-                    + "        float t = uTime * 0.20;\n"
-                    + "        float w1 = sin(q.x * 2.1 + q.y * 1.45 + t) * cos(q.y * 1.65 - q.x * 1.1 - t * 0.62);\n"
-                    + "        float w2 = sin((q.x + w1 * 0.30) * 3.2 - q.y * 2.3 + t * 0.78);\n"
-                    + "        float silk = clamp(0.5 + 0.34 * w1 + 0.22 * w2, 0.0, 1.0);\n"
-                    + "        float e = clamp(uEnergy, 0.26, 1.0);\n"
-                    + "        float3 oCol = mix(float3(0.028, 0.038, 0.105), float3(0.062, 0.080, 0.210), smoothstep(0.0, 0.54, uv.y));\n"
-                    + "        oCol = mix(oCol, float3(0.075, 0.068, 0.235), smoothstep(0.48, 1.0, uv.y));\n"
-                    + "        float2 oB1 = float2(uv.x - (0.86 + uTilt.x * 0.07 + sin(t * 0.55) * 0.04), uv.y - (0.64 + uTilt.y * 0.05));\n"
-                    + "        float og1 = exp(-dot(oB1 * float2(1.42, 1.08), oB1 * float2(1.42, 1.08)) * 2.5);\n"
-                    + "        float2 oB2 = float2(uv.x - (0.20 - uTilt.x * 0.06), uv.y - (0.20 + cos(t * 0.48) * 0.03));\n"
-                    + "        float og2 = exp(-dot(oB2 * float2(1.22, 1.28), oB2 * float2(1.22, 1.28)) * 2.7);\n"
-                    + "        float2 oB3 = float2(uv.x - (0.48 + uTilt.x * 0.08), uv.y - (0.94 + uTilt.y * 0.04));\n"
-                    + "        float og3 = exp(-dot(oB3 * float2(1.08, 2.05), oB3 * float2(1.08, 2.05)) * 2.6);\n"
-                    + "        float bD = (q.x * 0.72 - q.y * 0.58 + 0.14 + w1 * 0.12) * 3.4;\n"
-                    + "        float beamO = exp(-(bD * bD));\n"
-                    + "        oCol += float3(0.40, 0.26, 0.84) * og1 * (0.62 + 0.38 * silk) * e;\n"
-                    + "        oCol += float3(0.16, 0.36, 0.82) * og2 * (0.58 + 0.42 * silk) * e;\n"
-                    + "        oCol += float3(0.50, 0.24, 0.68) * og3 * 0.48 * e;\n"
-                    + "        oCol += float3(0.28, 0.42, 0.94) * beamO * (0.14 + 0.12 * silk) * e;\n"
-                    + "        float3 cCol = mix(float3(0.018, 0.052, 0.086), float3(0.028, 0.105, 0.162), smoothstep(0.0, 0.52, uv.y));\n"
-                    + "        cCol = mix(cCol, float3(0.022, 0.075, 0.128), smoothstep(0.50, 1.0, uv.y));\n"
-                    + "        float2 cB1 = float2(uv.x - (0.84 + uTilt.x * 0.07), uv.y - (0.26 + sin(t * 0.52) * 0.04));\n"
-                    + "        float cg1 = exp(-dot(cB1 * float2(1.30, 1.10), cB1 * float2(1.30, 1.10)) * 2.4);\n"
-                    + "        float2 cB2 = float2(uv.x - (0.20 - uTilt.x * 0.06), uv.y - (0.74 + cos(t * 0.46) * 0.04));\n"
-                    + "        float cg2 = exp(-dot(cB2 * float2(1.18, 1.22), cB2 * float2(1.18, 1.22)) * 2.5);\n"
-                    + "        float2 cB3 = float2(uv.x - (0.54 + uTilt.x * 0.07), uv.y - 0.04);\n"
-                    + "        float cg3 = exp(-dot(cB3 * float2(1.20, 2.00), cB3 * float2(1.20, 2.00)) * 2.7);\n"
-                    + "        float caustA = sin(q.x * 4.6 + q.y * 2.8 + t * 0.95) * sin(q.y * 4.2 - q.x * 2.4 - t * 0.72);\n"
-                    + "        float caustic = smoothstep(0.42, 0.98, abs(caustA));\n"
-                    + "        cCol += float3(0.06, 0.56, 0.58) * cg1 * (0.62 + 0.38 * silk) * e;\n"
-                    + "        cCol += float3(0.08, 0.38, 0.76) * cg2 * (0.58 + 0.42 * silk) * e;\n"
-                    + "        cCol += float3(0.16, 0.70, 0.62) * cg3 * 0.36 * e;\n"
-                    + "        cCol += float3(0.24, 0.84, 0.86) * caustic * 0.11 * e;\n"
+                    + "        float t = uTime * 0.14;\n"
+                    + "        float w1 = sin(q.x * 1.9 + q.y * 1.3 + t) * cos(q.y * 1.5 - q.x * 1.0 - t * 0.55);\n"
+                    + "        float w2 = sin((q.x + w1 * 0.24) * 2.8 - q.y * 2.0 + t * 0.65);\n"
+                    + "        float silk = clamp(0.5 + 0.30 * w1 + 0.20 * w2, 0.0, 1.0);\n"
+                    + "        float e = clamp(uEnergy, 0.24, 1.0);\n"
+                    + "        float upperCanopy = smoothstep(0.68, 0.0, uv.y);\n"
+                    + "        float3 oCol = mix(float3(0.026, 0.031, 0.056), float3(0.019, 0.023, 0.039), smoothstep(0.0, 0.45, uv.y));\n"
+                    + "        oCol = mix(oCol, float3(0.017, 0.020, 0.032), smoothstep(0.45, 1.0, uv.y));\n"
+                    + "        float2 oM1 = float2(uv.x - (0.54 + uTilt.x * 0.07 + sin(t * 0.45) * 0.05), uv.y - (0.11 + uTilt.y * 0.04));\n"
+                    + "        float og1 = exp(-dot(oM1 * float2(1.15, 2.25), oM1 * float2(1.15, 2.25)) * 2.6);\n"
+                    + "        float2 oM2 = float2(uv.x - (0.18 - uTilt.x * 0.05), uv.y - (0.24 + cos(t * 0.38) * 0.03));\n"
+                    + "        float og2 = exp(-dot(oM2 * float2(1.45, 2.15), oM2 * float2(1.45, 2.15)) * 3.0);\n"
+                    + "        float bD = (q.x * 0.68 - q.y * 0.52 + 0.10 + w1 * 0.10) * 3.8;\n"
+                    + "        float silkRibbonO = exp(-(bD * bD)) * upperCanopy;\n"
+                    + "        oCol += float3(0.098, 0.148, 0.335) * og1 * (0.68 + 0.32 * silk) * e;\n"
+                    + "        oCol += float3(0.140, 0.102, 0.260) * og2 * (0.60 + 0.40 * silk) * e;\n"
+                    + "        oCol += float3(0.165, 0.215, 0.380) * silkRibbonO * (0.11 + 0.09 * silk) * e;\n"
+                    + "        float3 cCol = mix(float3(0.018, 0.045, 0.058), float3(0.015, 0.029, 0.040), smoothstep(0.0, 0.44, uv.y));\n"
+                    + "        cCol = mix(cCol, float3(0.014, 0.022, 0.031), smoothstep(0.44, 1.0, uv.y));\n"
+                    + "        float2 cM1 = float2(uv.x - (0.56 + uTilt.x * 0.07 + sin(t * 0.42) * 0.05), uv.y - (0.10 + uTilt.y * 0.04));\n"
+                    + "        float cg1 = exp(-dot(cM1 * float2(1.12, 2.20), cM1 * float2(1.12, 2.20)) * 2.5);\n"
+                    + "        float2 cM2 = float2(uv.x - (0.22 - uTilt.x * 0.05), uv.y - (0.22 + cos(t * 0.36) * 0.03));\n"
+                    + "        float cg2 = exp(-dot(cM2 * float2(1.40, 2.15), cM2 * float2(1.40, 2.15)) * 2.9);\n"
+                    + "        float caustA = sin(q.x * 4.2 + q.y * 2.5 + t * 0.80) * sin(q.y * 3.8 - q.x * 2.1 - t * 0.62);\n"
+                    + "        float caustic = smoothstep(0.48, 0.98, abs(caustA)) * smoothstep(0.56, 0.0, uv.y);\n"
+                    + "        cCol += float3(0.024, 0.210, 0.232) * cg1 * (0.68 + 0.32 * silk) * e;\n"
+                    + "        cCol += float3(0.045, 0.165, 0.245) * cg2 * (0.60 + 0.40 * silk) * e;\n"
+                    + "        cCol += float3(0.115, 0.270, 0.285) * caustic * 0.22 * e;\n"
                     + "        col = mix(oCol, cCol, skinMix);\n"
-                    + "        float2 vp = (uv - 0.5) * float2(1.12, 0.96);\n"
-                    + "        float vig = 1.0 - smoothstep(0.32, 0.96, dot(vp, vp) * 1.45) * 0.34;\n"
+                    + "        float2 vp = (uv - 0.5) * float2(1.08, 0.94);\n"
+                    + "        float vig = 1.0 - smoothstep(0.36, 1.0, dot(vp, vp) * 1.40) * 0.28;\n"
                     + "        col *= vig;\n"
-                    + "        float3 shockTint = mix(float3(0.64, 0.76, 1.0), float3(0.36, 0.96, 0.88), skinMix);\n"
-                    + "        col += shockTint * shockGlow * 0.58;\n"
+                    + "        float3 shockTint = mix(float3(0.48, 0.62, 0.92), float3(0.28, 0.80, 0.78), skinMix);\n"
+                    + "        col += shockTint * shockGlow * 0.42;\n"
                     + "    }\n"
                     + "    float n1 = fract(sin(dot(fragCoord, float2(12.9898, 78.233))) * 43758.5453);\n"
                     + "    float n2 = fract(sin(dot(fragCoord + float2(17.1, 31.7), float2(39.346, 11.135))) * 24634.6345);\n"
@@ -930,8 +925,8 @@ public final class CinematicVideoBgView extends FrameLayout
                 return;
             }
             int style = EliteUiComponents.getActiveResolvedStyle();
-            int baseBg = (style == UiShellTheme.RESOLVED_COLOR17) ? 0x00071119
-                    : (style == UiShellTheme.RESOLVED_ORIGIN7 ? 0x000A0D1E : 0x00080A0F);
+            int baseBg = (style == UiShellTheme.RESOLVED_COLOR17) ? 0x0004080B
+                    : (style == UiShellTheme.RESOLVED_ORIGIN7 ? 0x0005060A : 0x00080A0F);
             // Layered vertical optical veil for video themes
             verticalScrimPaint.setShader(new LinearGradient(
                     0f, 0f, 0f, h,
@@ -973,34 +968,34 @@ public final class CinematicVideoBgView extends FrameLayout
             } else {
                 boolean isColor = (style == UiShellTheme.RESOLVED_COLOR17);
                 matteStudioPaint.setShader(new LinearGradient(
-                        0f, 0f, w * 0.35f, h,
+                        0f, 0f, w * 0.25f, h,
                         isColor
-                                ? new int[]{0xFF0A1B27, 0xFF0F2636, 0xFF0A1A25}
-                                : new int[]{0xFF0D122C, 0xFF171E45, 0xFF1D1C4A},
-                        new float[]{0f, 0.52f, 1f},
+                                ? new int[]{0xFF07141A, 0xFF050B0F, 0xFF04070A}
+                                : new int[]{0xFF090D1B, 0xFF060811, 0xFF05060A},
+                        new float[]{0f, 0.42f, 1f},
                         Shader.TileMode.CLAMP
                 ));
                 auraPaint.setShader(new RadialGradient(
-                        w * 0.82f, h * 0.68f, Math.max(w, h) * 0.58f,
+                        w * 0.54f, h * 0.12f, Math.max(w, h) * 0.48f,
                         isColor
-                                ? new int[]{0x382DD4BF, 0x1638BDF8, 0x00071119}
-                                : new int[]{0x427C62F5, 0x1E5B8CFF, 0x000A0D1E},
+                                ? new int[]{0x2814B8A6, 0x1038BDF8, 0x0004080B}
+                                : new int[]{0x2C5B7BFF, 0x127C62F5, 0x0005060A},
                         new float[]{0f, 0.48f, 1f},
                         Shader.TileMode.CLAMP
                 ));
                 titaniumFallbackA.setShader(new RadialGradient(
-                        w * 0.84f, h * 0.66f, Math.max(w, h) * 0.58f,
+                        w * 0.54f, h * 0.12f, Math.max(w, h) * 0.50f,
                         isColor
-                                ? new int[]{0x582DD4BF, 0x2238BDF8, 0x00071119}
-                                : new int[]{0x64785CF2, 0x2A5B8CFF, 0x000A0D1E},
+                                ? new int[]{0x3214B8A6, 0x1438BDF8, 0x0004080B}
+                                : new int[]{0x385B7BFF, 0x167C62F5, 0x0005060A},
                         new float[]{0f, 0.48f, 1f},
                         Shader.TileMode.CLAMP
                 ));
                 titaniumFallbackB.setShader(new RadialGradient(
-                        w * 0.22f, h * 0.24f, Math.max(w, h) * 0.54f,
+                        w * 0.20f, h * 0.24f, Math.max(w, h) * 0.44f,
                         isColor
-                                ? new int[]{0x4838BDF8, 0x1C14B8A6, 0x00071119}
-                                : new int[]{0x524A72E8, 0x208B7BFF, 0x000A0D1E},
+                                ? new int[]{0x2438BDF8, 0x0E0D9488, 0x0004080B}
+                                : new int[]{0x287B61FF, 0x104A72E8, 0x0005060A},
                         new float[]{0f, 0.50f, 1f},
                         Shader.TileMode.CLAMP
                 ));

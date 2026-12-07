@@ -74,13 +74,16 @@ public final class BottomPillUiSection {
         colLp.setMargins(dpInt(dp, 14), 0, dpInt(dp, 12), 0);
         col.setLayoutParams(colLp);
 
+        boolean modern = EliteUiComponents.isModernShellActive();
         TextView tvT = new TextView(activity);
-        tvT.setText("3. Удержание нижней планки");
+        tvT.setText(modern ? "Нижняя планка" : "3. Удержание нижней планки");
         AppTypography.applyRowTitle(tvT);
         col.addView(tvT);
 
         TextView tvS = new TextView(activity);
-        tvS.setText("Сенсорная зона поверх навигации · свайпы домой сохраняются");
+        tvS.setText(modern
+                ? "Жест поверх навигации"
+                : "Сенсорная зона поверх навигации · свайпы домой сохраняются");
         AppTypography.applyBody(tvS);
         tvS.setPadding(0, dpInt(dp, 2), 0, 0);
         col.addView(tvS);
@@ -266,7 +269,12 @@ public final class BottomPillUiSection {
         configPanel.addView(sysRow);
 
         if (host != null) {
-            block.addView(host.createCollapsibleSubToggle("Положение, размеры, исключения и действие", configPanel, initialEnabled));
+            boolean modernMode = EliteUiComponents.isModernShellActive();
+            block.addView(host.createCollapsibleSubToggle(
+                    modernMode ? "Параметры планки" : "Положение, размеры, исключения и действие",
+                    configPanel,
+                    !modernMode && initialEnabled
+            ));
         }
         block.addView(configPanel);
         return block;
