@@ -141,7 +141,9 @@ public class InfoActivity extends Activity {
     private TextView tvEraserStatusSub;
     private TextView btnEraserKey;
     private TextView tvReadinessBig;
+    private EliteUiComponents.ReadinessProgressBarView readinessProgressBar;
     private TextView tvReadinessMiniSub;
+    private TextView tvStyleSheetSub;
 
     // Auto-Update UI Controls & Readiness / Top Obsidian Banner
     private LinearLayout obsidianBanner;
@@ -718,20 +720,37 @@ public class InfoActivity extends Activity {
         if (prevMode.equals(targetMode) && prevResolved == nextResolved) {
             return;
         }
-        // Release active GPU shader & animations cleanly before smooth cross-fade reload
+        // When entering OriginOS 7 / ColorOS 17, ensure legacy space/astrolabe video doesn't cover the new AGSL backdrop
+        if (nextResolved != UiShellTheme.RESOLVED_CLASSIC) {
+            int curBg = getSavedBgTheme();
+            if (curBg == CinematicVideoBgView.THEME_ASTROLABE || curBg == CinematicVideoBgView.THEME_SILK) {
+                saveBgTheme(CinematicVideoBgView.THEME_TITANIUM);
+            }
+        }
+        int savedGlass = GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_GLASS_PRESET, EliteUiComponents.GLASS_BALANCED);
+        EliteUiComponents.applyShellTheme(nextResolved, savedGlass);
+        reloadActivityCleanly(true);
+    }
+
+    private void reloadActivityCleanly(boolean crossFade) {
         EliteUiComponents.attachBreathingPulse(masterStatusDot, false);
         EliteUiComponents.TiltLightController.stop();
         if (videoBgView != null) {
             videoBgView.onHostDestroy();
         }
-        int savedGlass = GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_GLASS_PRESET, EliteUiComponents.GLASS_BALANCED);
-        EliteUiComponents.applyShellTheme(nextResolved, savedGlass);
         Intent restart = new Intent(this, InfoActivity.class);
         restart.putExtra(EXTRA_INITIAL_TAB, currentTab);
         restart.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
         startActivity(restart);
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+        if (crossFade) {
+            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+        } else {
+            overridePendingTransition(0, 0);
+        }
         finish();
+        if (!crossFade) {
+            overridePendingTransition(0, 0);
+        }
     }
 
     private int getSavedBgTheme() {
@@ -789,6 +808,9 @@ public class InfoActivity extends Activity {
         if (theme == CinematicVideoBgView.THEME_SILK) return "Гаргантюа";
         if (theme == CinematicVideoBgView.THEME_ASTROLABE) return "Аврора";
         if (theme == CinematicVideoBgView.THEME_STUDIO_MATTE) return "Матовый";
+        int style = EliteUiComponents.getActiveResolvedStyle();
+        if (style == UiShellTheme.RESOLVED_ORIGIN7) return "OriginOS 7 AGSL";
+        if (style == UiShellTheme.RESOLVED_COLOR17) return "ColorOS 17 AGSL";
         return "Жидкий титан";
     }
 
@@ -1425,6 +1447,7 @@ public class InfoActivity extends Activity {
         tvCockpitSubline = bRefs.tvBridgeSubline;
         heroReadinessDot = bRefs.readinessDot;
         tvReadinessBig = bRefs.tvReadinessBig;
+        readinessProgressBar = bRefs.readinessBar;
         tvReadinessMiniSub = bRefs.tvReadinessMiniSub;
         triggerDial = null;
         tvHeroReadinessPill = null;
@@ -2153,7 +2176,7 @@ public class InfoActivity extends Activity {
                 GeminiPowerService.PREF_VTOUCH_CTS, true, true));
         sheetSwitches.addView(ModernShellRenderer.createChromaticSheetNavRow(
                 this, dp, EliteUiComponents.ICON_DOUBLE_PRESS, EliteUiComponents.PAL_INDIGO,
-                "Кнопка питания " + EliteUiComponents.getActiveOsDesignLabel(),
+                "Кнопка питания " + RomProfile.getOsShortLabel(this),
                 "Системный параметр клавиши питания и жестов",
                 false,
                 new View.OnClickListener() {
@@ -2476,18 +2499,31 @@ public class InfoActivity extends Activity {
         String themeLbl = getBgThemeDisplayName(curBg);
         String glassLbl = (curGlass == EliteUiComponents.GLASS_LIGHT) ? "Лёгкое"
                 : (curGlass == EliteUiComponents.GLASS_CONTRAST ? "Контраст" : "Баланс");
-        page.addView(ModernShellRenderer.createChromaticCollapsibleSheet(
+        LinearLayout styleCollapsible = ModernShellRenderer.createChromaticCollapsibleSheet(
                 this, dp, EliteUiComponents.ICON_PALETTE_GLASS, EliteUiComponents.PAL_AMETHYST,
                 "Сцена фона, стекло и гироскоп",
                 themeLbl + " · " + glassLbl,
-                false, styleContent));
+                false, styleContent);
+        if (styleCollapsible.getTag() instanceof TextView) {
+            tvStyleSheetSub = (TextView) styleCollapsible.getTag();
+        }
+        page.addView(styleCollapsible);
 
-        // SECTION 2: Pure Live Hardware Telemetry HUD (zero duplicate click path)
+        // SECTION 2: Interactive Live Hardware Telemetry HUD (1 tap opens live Charging & Hardware Monitor)
         LinearLayout liveStrip = new LinearLayout(this);
         liveStrip.setOrientation(LinearLayout.VERTICAL);
         EliteUiComponents.BentoAtmosphereDrawable.attach(
                 liveStrip, dp, EliteUiComponents.COL_CARD_RADIUS_DP,
                 EliteUiComponents.PAL_CYAN[2], 0.50f, 0.0f, 0.22f);
+        liveStrip.setClickable(true);
+        EliteUiComponents.attachPressPhysics(liveStrip, 0.97f);
+        liveStrip.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                HapticEngine.playClick(InfoActivity.this, v);
+                OriginOsLabDialogs.showBatteryHardwareDialog(InfoActivity.this);
+            }
+        });
         LinearLayout.LayoutParams lsLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lsLp.setMargins(0, dpInt(2), 0, dpInt(4));
@@ -3238,7 +3274,8 @@ public class InfoActivity extends Activity {
 
         // 4. OTA, BACKUP & COLLAPSIBLE PRIVACY/LEGAL
         page.addView(createSectionCaption("Обновления, бэкап и право"));
-        View tileOta = ModernShellRenderer.createChromaticTileCard(this, dp, EliteUiComponents.ICON_DOWNLOAD_UPDATE, EliteUiComponents.PAL_INDIGO,
+        ModernShellRenderer.TileRefs otaRefs = ModernShellRenderer.createChromaticTileCardWithRefs(
+                this, dp, EliteUiComponents.ICON_DOWNLOAD_UPDATE, EliteUiComponents.PAL_INDIGO,
                 "Обновления OTA", "Версия v" + shortCurVer + " · проверить", new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         HapticEngine.playClick(InfoActivity.this, v);
@@ -3249,6 +3286,8 @@ public class InfoActivity extends Activity {
                         }
                     }
                 });
+        tvUpdateTitle = otaRefs.tvTitle;
+        tvUpdateSub = otaRefs.tvSub;
         View tileBackup = ModernShellRenderer.createChromaticTileCard(this, dp, EliteUiComponents.ICON_EXPORT, EliteUiComponents.PAL_LIME,
                 "Бэкап и отчёт 4PDA", "JSON профиль + Support ID", new View.OnClickListener() {
                     @Override public void onClick(View v) {
@@ -3261,10 +3300,8 @@ public class InfoActivity extends Activity {
                         });
                     }
                 });
-        page.addView(createCompactGrid2Col(tileOta, tileBackup));
+        page.addView(createCompactGrid2Col(otaRefs.card, tileBackup));
 
-        tvUpdateTitle = new TextView(this);
-        tvUpdateSub = new TextView(this);
         LinearLayout extraSysContent = new LinearLayout(this);
         extraSysContent.setOrientation(LinearLayout.VERTICAL);
         extraSysContent.addView(createAutoUpdateToggleRow());
@@ -3446,7 +3483,7 @@ public class InfoActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT
         );
         int side = dpInt(modernShellActive ? 6 : 4);
-        lp.setMargins(side, dpInt(16), side, dpInt(8));
+        lp.setMargins(side, dpInt(modernShellActive ? 18 : 16), side, dpInt(modernShellActive ? 7 : 8));
         tv.setLayoutParams(lp);
         return tv;
     }
@@ -4338,6 +4375,9 @@ public class InfoActivity extends Activity {
             tvReadinessBig.setTextColor(readiness.scorePercent >= 80
                     ? EliteUiComponents.COL_INK
                     : EliteUiComponents.COL_LED_AMBER);
+        }
+        if (readinessProgressBar != null) {
+            readinessProgressBar.setPercent(readiness.scorePercent);
         }
         if (tvReadinessMiniSub != null) {
             boolean walletOn = GeminiPowerService.isPrefEnabled(this, GeminiPowerService.PREF_WALLET_CTS, true);
@@ -6257,8 +6297,11 @@ public class InfoActivity extends Activity {
         AppTypography.applyRowTitle(tvT);
         box.addView(tvT);
 
+        int activeStyle = EliteUiComponents.getActiveResolvedStyle();
+        String agslChoice = (activeStyle == UiShellTheme.RESOLVED_ORIGIN7) ? "Origin 7"
+                : (activeStyle == UiShellTheme.RESOLVED_COLOR17 ? "Color 17" : "Титан");
         TextView tvS = new TextView(this);
-        tvS.setText("«Титан» — GPU-шейдер 120 FPS с откликом на гироскоп · автопауза при экономии заряда");
+        tvS.setText("«" + agslChoice + "» — GPU-шейдер 120 FPS с откликом на гироскоп · автопауза при экономии заряда");
         AppTypography.applyBody(tvS);
         tvS.setPadding(0, dpInt(2), 0, dpInt(10));
         box.addView(tvS);
@@ -6269,7 +6312,7 @@ public class InfoActivity extends Activity {
                 : (savedTheme == CinematicVideoBgView.THEME_STUDIO_MATTE ? 3 : 0));
         EliteUiComponents.SegmentedChoiceView picker = new EliteUiComponents.SegmentedChoiceView(
                 this,
-                new String[]{"Титан", "Аврора", "Гаргантюа", "Матовый"},
+                new String[]{agslChoice, "Аврора", "Гаргантюа", "Матовый"},
                 pickerIdx
         );
         picker.setOnChoiceSelectedListener(new EliteUiComponents.SegmentedChoiceView.OnChoiceSelectedListener() {
@@ -6285,6 +6328,12 @@ public class InfoActivity extends Activity {
                     boolean masterOn = GeminiPowerService.isMasterEnabled(InfoActivity.this);
                     videoBgView.setLiveVideoEnabled(masterOn && mapped != CinematicVideoBgView.THEME_STUDIO_MATTE);
                     videoBgView.setActiveEnergy(masterOn);
+                }
+                if (tvStyleSheetSub != null) {
+                    int g = GeminiPowerService.getPrefInt(InfoActivity.this, GeminiPowerService.PREF_GLASS_PRESET, EliteUiComponents.GLASS_BALANCED);
+                    String gLbl = (g == EliteUiComponents.GLASS_LIGHT) ? "Лёгкое"
+                            : (g == EliteUiComponents.GLASS_CONTRAST ? "Контраст" : "Баланс");
+                    tvStyleSheetSub.setText(getBgThemeDisplayName(mapped) + " · " + gLbl);
                 }
                 updateVideoToggleIcon();
             }
@@ -6379,13 +6428,7 @@ public class InfoActivity extends Activity {
                 GeminiPowerService.setPrefInt(InfoActivity.this, GeminiPowerService.PREF_GLASS_PRESET, index);
                 GeminiPowerService.performHaptic(InfoActivity.this);
                 EliteUiComponents.applyGlassPreset(index);
-                Intent restart = new Intent(InfoActivity.this, InfoActivity.class);
-                restart.putExtra(EXTRA_INITIAL_TAB, currentTab);
-                restart.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
-                startActivity(restart);
-                overridePendingTransition(0, 0);
-                finish();
-                overridePendingTransition(0, 0);
+                reloadActivityCleanly(false);
             }
         });
         box.addView(glassBar, gLp);

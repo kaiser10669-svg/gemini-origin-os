@@ -897,30 +897,30 @@ public final class EliteUiComponents {
             basePaint.setShader(new LinearGradient(
                     rect.left, rect.top, rect.right * 0.25f, rect.bottom,
                     colorSkin
-                            ? new int[]{0xD8193E54, 0xCA132D40, 0xC20C1F2E}
-                            : new int[]{0xD8313D72, 0xCA232D58, 0xC2181F42},
+                            ? new int[]{0xE60B2938, 0xDB081F2D, 0xD2061722}
+                            : new int[]{0xE6141C42, 0xDB101636, 0xD20B1028},
                     new float[]{0f, 0.52f, 1f},
                     Shader.TileMode.CLAMP
             ));
             bloomPrimary.setShader(new RadialGradient(
-                    rect.left + w * 0.86f, rect.top + h * 0.14f, Math.max(w, h) * 0.70f,
+                    rect.left + w * 0.86f, rect.top + h * 0.14f, Math.max(w, h) * 0.72f,
                     colorSkin
-                            ? new int[]{0x702DD4BF, 0x2E38BDF8, 0x00000000}
-                            : new int[]{0x748A6BFF, 0x326E9BFF, 0x00000000},
+                            ? new int[]{0x642DD4BF, 0x2638BDF8, 0x00000000}
+                            : new int[]{0x6A8A6BFF, 0x2A6E9BFF, 0x00000000},
                     new float[]{0f, 0.44f, 1f},
                     Shader.TileMode.CLAMP
             ));
             bloomSecondary.setShader(new RadialGradient(
-                    rect.left + w * 0.14f, rect.top + h * 0.06f, Math.max(w, h) * 0.56f,
+                    rect.left + w * 0.14f, rect.top + h * 0.06f, Math.max(w, h) * 0.52f,
                     colorSkin
-                            ? new int[]{0x4867E8F9, 0x1800E68A, 0x00000000}
-                            : new int[]{0x4EA5C4FF, 0x1A5B7FFF, 0x00000000},
+                            ? new int[]{0x3267E8F9, 0x1200E68A, 0x00000000}
+                            : new int[]{0x36A5C4FF, 0x125B7FFF, 0x00000000},
                     new float[]{0f, 0.48f, 1f},
                     Shader.TileMode.CLAMP
             ));
             sheenPaint.setShader(new LinearGradient(
-                    0f, rect.top, 0f, rect.top + h * 0.46f,
-                    0x2CFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
+                    0f, rect.top, 0f, rect.top + h * 0.36f,
+                    0x1EFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
             ));
         }
 
@@ -1128,13 +1128,13 @@ public final class EliteUiComponents {
                     startCol, endCol, Shader.TileMode.CLAMP
             ));
             glossPaint.setShader(new LinearGradient(
-                    0f, rect.top, 0f, rect.top + h * 0.52f,
-                    0x36FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
+                    0f, rect.top, 0f, rect.top + h * 0.48f,
+                    0x42FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
             ));
             rimPaint.setShader(new LinearGradient(
                     0f, rect.top, 0f, rect.bottom,
-                    new int[]{0x94FFFFFF, 0x30FFFFFF, 0x12000000},
-                    new float[]{0f, 0.45f, 1f},
+                    new int[]{0xAAFFFFFF, 0x2EFFFFFF, 0x18000000},
+                    new float[]{0f, 0.42f, 1f},
                     Shader.TileMode.CLAMP
             ));
         }
@@ -1180,6 +1180,73 @@ public final class EliteUiComponents {
         @Override
         public int getOpacity() {
             return PixelFormat.TRANSLUCENT;
+        }
+    }
+
+    /**
+     * Sleek 4dp Luminous Atomic Readiness Progress Bar for the Home Readiness Bento Widget.
+     */
+    public static final class ReadinessProgressBarView extends View {
+        private final float dp;
+        private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF trackRect = new RectF();
+        private final RectF fillRect = new RectF();
+        private int percent = 100;
+
+        public ReadinessProgressBarView(Context context) {
+            super(context);
+            this.dp = context.getResources().getDisplayMetrics().density;
+            trackPaint.setStyle(Paint.Style.FILL);
+            trackPaint.setColor(0x28FFFFFF);
+            fillPaint.setStyle(Paint.Style.FILL);
+        }
+
+        public void setPercent(int pct) {
+            int clamped = Math.max(0, Math.min(100, pct));
+            if (this.percent != clamped) {
+                this.percent = clamped;
+                updateFillShader(getWidth());
+                invalidate();
+            }
+        }
+
+        private void updateFillShader(int w) {
+            if (w <= 0) return;
+            float fillW = Math.max(4f * dp, w * (percent / 100f));
+            int c0 = percent >= 80 ? 0xFF00E5A0 : 0xFFFFB547;
+            int c1 = percent >= 80 ? 0xFF38BDF8 : 0xFFFF6B3D;
+            fillPaint.setShader(new LinearGradient(0f, 0f, fillW, 0f, c0, c1, Shader.TileMode.CLAMP));
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            updateFillShader(w);
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int h = (int) (5f * dp + 0.5f);
+            setMeasuredDimension(getDefaultSize(getSuggestedMinimumWidth(), widthMeasureSpec), h);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float r = h * 0.5f;
+            trackRect.set(0f, 0f, w, h);
+            canvas.drawRoundRect(trackRect, r, r, trackPaint);
+            if (percent > 0) {
+                float fillW = Math.max(h, w * (percent / 100f));
+                fillRect.set(0f, 0f, Math.min(w, fillW), h);
+                if (fillPaint.getShader() == null) {
+                    updateFillShader(w);
+                }
+                canvas.drawRoundRect(fillRect, r, r, fillPaint);
+            }
         }
     }
 

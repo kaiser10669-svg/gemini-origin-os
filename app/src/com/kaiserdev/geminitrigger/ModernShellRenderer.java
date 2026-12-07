@@ -46,7 +46,19 @@ public final class ModernShellRenderer {
         public TextView tvBridgeSubline;
         public View readinessDot;
         public TextView tvReadinessBig;
+        public EliteUiComponents.ReadinessProgressBarView readinessBar;
         public TextView tvReadinessMiniSub;
+    }
+
+    public static final class TileRefs {
+        public LinearLayout card;
+        public TextView tvTitle;
+        public TextView tvSub;
+    }
+
+    public static final class CollapsibleRefs {
+        public LinearLayout sheet;
+        public TextView tvSub;
     }
 
     private ModernShellRenderer() {
@@ -485,23 +497,13 @@ public final class ModernShellRenderer {
         tcLp.setMargins(0, 0, dpInt(dp, 10), 0);
         titleCol.setLayoutParams(tcLp);
 
-        TextView tvEyebrow = new TextView(activity);
-        tvEyebrow.setText("ОФЛАЙН ФОТО-СТУДИЯ · ON-DEVICE AI");
-        tvEyebrow.setTextSize(10.0f);
-        tvEyebrow.setTypeface(AppTypography.semiBold(activity));
-        tvEyebrow.setLetterSpacing(0.08f);
-        tvEyebrow.setTextColor(EliteUiComponents.COL_CYAN_ICE);
-        tvEyebrow.setSingleLine(true);
-        titleCol.addView(tvEyebrow);
-
         TextView tvTitle = new TextView(activity);
         tvTitle.setText("AI-Студия Pro");
-        tvTitle.setTextSize(22.5f);
+        tvTitle.setTextSize(23.5f);
         tvTitle.setTypeface(AppTypography.bold(activity));
-        tvTitle.setLetterSpacing(-0.028f);
+        tvTitle.setLetterSpacing(-0.03f);
         tvTitle.setTextColor(EliteUiComponents.COL_INK);
         tvTitle.setSingleLine(true);
-        tvTitle.setPadding(0, dpInt(dp, 2), 0, 0);
         titleCol.addView(tvTitle);
         topRow.addView(titleCol);
 
@@ -550,7 +552,7 @@ public final class ModernShellRenderer {
         View tSmart = createStudioQuickToolTile(activity, dp, EliteUiComponents.ICON_DESIGN_CRAFT, "Ластик", EliteUiComponents.PAL_CORAL, AiEraserActivity.TOOL_SMART);
         View tPeople = createStudioQuickToolTile(activity, dp, EliteUiComponents.ICON_VIEWFINDER, "Прохожие", EliteUiComponents.PAL_AMETHYST, AiEraserActivity.TOOL_PEOPLE);
         View tBlur = createStudioQuickToolTile(activity, dp, EliteUiComponents.ICON_LOCK_SHIELD, "Блюр", EliteUiComponents.PAL_CYAN, AiEraserActivity.TOOL_PRIVACY);
-        View tScene = createStudioQuickToolTile(activity, dp, EliteUiComponents.ICON_PROMPT_SPARK, "Фон ✦", EliteUiComponents.PAL_AMBER, AiEraserActivity.TOOL_SCENE);
+        View tScene = createStudioQuickToolTile(activity, dp, EliteUiComponents.ICON_PROMPT_SPARK, "Фон", EliteUiComponents.PAL_AMBER, AiEraserActivity.TOOL_SCENE);
 
         View[] tiles = new View[]{tSmart, tPeople, tBlur, tScene};
         for (int i = 0; i < tiles.length; i++) {
@@ -777,21 +779,27 @@ public final class ModernShellRenderer {
 
         TextView tvPct = new TextView(activity);
         tvPct.setText("100%");
-        tvPct.setTextSize(30f);
+        tvPct.setTextSize(28.5f);
         tvPct.setTypeface(AppTypography.monoSemiBold(activity));
         tvPct.setLetterSpacing(-0.04f);
         tvPct.setTextColor(EliteUiComponents.COL_INK);
         tvPct.setSingleLine(true);
         rdMid.addView(tvPct);
 
+        EliteUiComponents.ReadinessProgressBarView readinessBar = new EliteUiComponents.ReadinessProgressBarView(activity);
+        LinearLayout.LayoutParams rbLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dpInt(dp, 5));
+        rbLp.setMargins(0, dpInt(dp, 5), 0, dpInt(dp, 6));
+        readinessBar.setLayoutParams(rbLp);
+        rdMid.addView(readinessBar);
+
         TextView tvMiniSub = new TextView(activity);
         tvMiniSub.setText("Служба · 2× Питание");
-        tvMiniSub.setTextSize(11.6f);
+        tvMiniSub.setTextSize(11.3f);
         tvMiniSub.setTypeface(AppTypography.medium(activity));
         tvMiniSub.setTextColor(EliteUiComponents.COL_SECONDARY);
         tvMiniSub.setSingleLine(true);
         tvMiniSub.setEllipsize(TextUtils.TruncateAt.END);
-        tvMiniSub.setPadding(0, dpInt(dp, 2), 0, 0);
         rdMid.addView(tvMiniSub);
         readyCard.addView(rdMid);
 
@@ -807,6 +815,7 @@ public final class ModernShellRenderer {
         refs.tvBridgeSubline = tvSub;
         refs.readinessDot = readyDot;
         refs.tvReadinessBig = tvPct;
+        refs.readinessBar = readinessBar;
         refs.tvReadinessMiniSub = tvMiniSub;
         return refs;
     }
@@ -877,8 +886,9 @@ public final class ModernShellRenderer {
         return card;
     }
 
-    public static LinearLayout createChromaticTileCard(Activity activity, float dp, int iconType, int[] palette,
-                                                       String title, String subtitle, View.OnClickListener onClick) {
+    public static TileRefs createChromaticTileCardWithRefs(Activity activity, float dp, int iconType, int[] palette,
+                                                           String title, String subtitle, View.OnClickListener onClick) {
+        TileRefs refs = new TileRefs();
         LinearLayout tile = new LinearLayout(activity);
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setPadding(dpInt(dp, 14), dpInt(dp, 14), dpInt(dp, 14), dpInt(dp, 13));
@@ -926,7 +936,16 @@ public final class ModernShellRenderer {
         tvS.setEllipsize(TextUtils.TruncateAt.END);
         tile.addView(tvS);
         tile.setTag(tvS);
-        return tile;
+
+        refs.card = tile;
+        refs.tvTitle = tvT;
+        refs.tvSub = tvS;
+        return refs;
+    }
+
+    public static LinearLayout createChromaticTileCard(Activity activity, float dp, int iconType, int[] palette,
+                                                       String title, String subtitle, View.OnClickListener onClick) {
+        return createChromaticTileCardWithRefs(activity, dp, iconType, palette, title, subtitle, onClick).card;
     }
 
     public static LinearLayout createChromaticSwitchRow(final Activity activity, float dp, int iconType, int[] palette,
@@ -1096,6 +1115,7 @@ public final class ModernShellRenderer {
         sheet.addView(hdr);
         sheet.addView(div);
         sheet.addView(innerContent);
+        sheet.setTag(tvS);
         return sheet;
     }
 

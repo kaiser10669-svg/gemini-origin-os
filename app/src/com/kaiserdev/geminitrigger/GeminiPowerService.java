@@ -572,7 +572,12 @@ public class GeminiPowerService extends AccessibilityService {
         for (AudioRecordingConfiguration c : configs) {
             if (c != null) {
                 int src = c.getClientAudioSource();
-                if (src == MediaRecorder.AudioSource.VOICE_RECOGNITION) {
+                // Recognize Gemini/Google App voice sources (VOICE_RECOGNITION=6, VOICE_COMMUNICATION=7,
+                // UNPROCESSED=9, HOTWORD=1999) while still excluding Vivo Copilot's AudioSource.MIC (1).
+                if (src == MediaRecorder.AudioSource.VOICE_RECOGNITION
+                        || src == MediaRecorder.AudioSource.VOICE_COMMUNICATION
+                        || src == MediaRecorder.AudioSource.UNPROCESSED
+                        || src == 1999) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && c.isClientSilenced()) {
                         continue;
                     }
@@ -632,24 +637,18 @@ public class GeminiPowerService extends AccessibilityService {
                 }
                 long visibleMs = now - floatyVisibleSinceTime;
 
-                // Give Google's native VoiceInteraction 650ms AFTER FloatyActivity renders to open AudioRecord.
-                // Never click the mic button prematurely (clicking while active toggles the mic OFF!).
-                if (visibleMs < 650L) {
+                // Give Google App 17.80+ native VoiceInteraction 950ms AFTER FloatyActivity renders to open AudioRecord.
+                // Never click the mic button prematurely or twice (clicking while active toggles the mic OFF!).
+                if (visibleMs < 950L) {
                     handler.postDelayed(this, 180L);
                     return;
                 }
 
-                // Fallback: FloatyActivity has been visible >= 650ms and VOICE_RECOGNITION is still OFF
-                if (micAttemptCount < 2 && !checkIfRecordingActive()) {
-                    boolean useGestureFallback = (micAttemptCount == 1);
+                // Fallback: FloatyActivity has been visible >= 950ms and VOICE_RECOGNITION is still OFF
+                if (micAttemptCount < 1 && !checkIfRecordingActive()) {
                     micAttemptCount++;
-                    if (activateMicButtonNode(root, useGestureFallback)) {
-                        lastPlaybackStatus = useGestureFallback
-                                ? "mic_gesture_fallback_2"
-                                : "mic_action_click_1";
-                        handler.postDelayed(this, 450L);
-                    } else {
-                        handler.postDelayed(this, 250L);
+                    if (activateMicButtonNode(root, false)) {
+                        lastPlaybackStatus = "mic_action_click_1";
                     }
                 }
             } finally {
@@ -768,6 +767,17 @@ public class GeminiPowerService extends AccessibilityService {
                 for (AccessibilityNodeInfo n : nodes) {
                     if (n != null) {
                         if (n.isVisibleToUser() && n.isEnabled()) {
+                            CharSequence cd = n.getContentDescription();
+                            if (cd != null) {
+                                String d = cd.toString().toLowerCase(Locale.ROOT);
+                                if (d.contains("stop") || d.contains("listening") || d.contains("cancel")
+                                        || d.contains("останов") || d.contains("слуша") || d.contains("отмен")) {
+                                    micConfirmedActive = true;
+                                    lastPlaybackStatus = "mic_already_listening";
+                                    n.recycle();
+                                    return false;
+                                }
+                            }
                             Rect bounds = new Rect();
                             n.getBoundsInScreen(bounds);
                             boolean validBounds = bounds.width() >= 60 && bounds.height() >= 60
@@ -2396,10 +2406,10 @@ public class GeminiPowerService extends AccessibilityService {
                 && sinceLastGemini >= 1150L
                 && (sinceLastGemini <= 3200L || (sinceLastGemini <= 5000L && isGoogleFloatyVisible()));
 
-        // Guard against stray background teardown content-change events falsely triggering Power Dialog
-        if (secondHoldWindow && evType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        // Guard against stray background teardown events falsely triggering Power Dialog on top of Gemini
+        if (secondHoldWindow && (evType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED || cls.isEmpty())
                 && !isMatchingOverlayVisible(pkg)) {
-            lastAssistantIgnoredEvent = pkg + "/" + cls + " [stale_2nd_content]";
+            lastAssistantIgnoredEvent = pkg + "/" + cls + " [stale_2nd_teardown]";
             return;
         }
 
@@ -2477,7 +2487,6 @@ public class GeminiPowerService extends AccessibilityService {
             int powerAct = getPrefInt(GeminiPowerService.this, PREF_POWER_HOLD_ACTION, ACTION_GEMINI);
             if (powerAct == ACTION_GEMINI) {
                 TriggerActivity.launchGeminiOverlay(GeminiPowerService.this);
-                TelemetryHelper.recordTriggerAsync(GeminiPowerService.this);
             } else {
                 executeConfiguredTriggerAction(GeminiPowerService.this, powerAct, "power_hold");
             }

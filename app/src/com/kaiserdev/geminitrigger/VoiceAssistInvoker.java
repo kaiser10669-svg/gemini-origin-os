@@ -52,6 +52,35 @@ public class VoiceAssistInvoker {
         return lastError;
     }
 
+    public static void setLastError(String err) {
+        lastError = (err != null && !err.isEmpty()) ? err : "none";
+    }
+
+    /**
+     * Checks whether Android's active VoiceInteractionService actually points to Google App.
+     * Calling showSessionFromSession() when OriginOS/ColorOS has reset voice_interaction_service
+     * back to Jovi/Breeno would re-launch the Chinese assistant in a loop instead of Gemini!
+     */
+    public static boolean isGoogleVoiceInteractionActive(Context context) {
+        if (context == null) {
+            return true;
+        }
+        try {
+            ContentResolver cr = context.getContentResolver();
+            String vis = android.provider.Settings.Secure.getString(cr, "voice_interaction_service");
+            if (vis != null && vis.contains("com.google.android.googlequicksearchbox")) {
+                return true;
+            }
+            if (vis == null || vis.trim().isEmpty()) {
+                String asst = android.provider.Settings.Secure.getString(cr, "assistant");
+                return asst != null && asst.contains("com.google.android.googlequicksearchbox");
+            }
+            return false;
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
     public static void warmUp() {
         ensureExemptions();
         try {
@@ -192,6 +221,18 @@ public class VoiceAssistInvoker {
                             args,
                             flags,
                             "hyperOS_home"
+                    );
+                    cachedArgCount = 4;
+                } catch (SecurityException secTag) {
+                    // Strict Android 15/16 ROMs can reject foreign attributionTag -> retry cleanly with null tag
+                    result = HiddenApiBypass.invoke(
+                            cachedIvimsClass,
+                            ivims,
+                            "showSessionFromSession",
+                            null,
+                            args,
+                            flags,
+                            (String) null
                     );
                     cachedArgCount = 4;
                 } catch (NoSuchMethodException fallback3) {

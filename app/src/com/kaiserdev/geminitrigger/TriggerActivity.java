@@ -314,29 +314,83 @@ public class TriggerActivity extends Activity {
         launchGeminiIntentOnly(context, isLocked, VoiceAssistInvoker.DEFAULT_INVOCATION_TYPE, VoiceAssistInvoker.DEFAULT_FLAGS);
     }
 
-    public static void launchGeminiIntentOnly(Context context, boolean isLocked, int invocationType, int flags) {
-        // 1. PRIMARY (Google App 17.80+ / Android 11-17): Native VoiceInteractionManagerService session!
+    private static boolean restoreGoogleAssistantSettingsIfPermitted(Context context) {
+        if (context == null) {
+            return false;
+        }
         try {
-            if (VoiceAssistInvoker.invokeGeminiOverlay(context, isLocked, invocationType, flags)) {
-                lastLaunchState = "vis_session_started";
-                return;
+            if (context.checkCallingOrSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                return false;
             }
-            // Cold-start retry after OEM sleep/Athena freeze: thaw Google again and retry once after 90ms
-            VoiceAssistInvoker.thawGoogleAssistant(context);
-            try {
-                Thread.sleep(90L);
-            } catch (InterruptedException ignored) {
-            }
-            if (VoiceAssistInvoker.invokeGeminiOverlay(context, isLocked, invocationType, flags)) {
-                lastLaunchState = "vis_session_started_retry";
-                return;
-            }
+            ContentResolver cr = context.getContentResolver();
+            String gsaService = "com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService";
+            String gsaRec = "com.google.android.googlequicksearchbox/com.google.android.voicesearch.serviceapi.GoogleRecognitionService";
+            putSecureStringIfChanged(cr, "assistant", gsaService);
+            putSecureStringIfChanged(cr, "voice_interaction_service", gsaService);
+            putSecureStringIfChanged(cr, "voice_recognition_service", gsaRec);
+            putSecureIntIfChanged(cr, "assist_structure_enabled", 1);
+            putSecureIntIfChanged(cr, "assist_screenshot_enabled", 1);
+            return true;
         } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static void launchGeminiIntentOnly(final Context context, final boolean isLocked, final int invocationType, final int flags) {
+        // 0. Guard against OEM reset of voice_interaction_service back to Jovi/Breeno (prevents infinite loop!)
+        boolean googleVisActive = VoiceAssistInvoker.isGoogleVoiceInteractionActive(context);
+        if (!googleVisActive) {
+            if (restoreGoogleAssistantSettingsIfPermitted(context)) {
+                googleVisActive = VoiceAssistInvoker.isGoogleVoiceInteractionActive(context);
+            } else {
+                VoiceAssistInvoker.setLastError("vis_not_google");
+            }
         }
 
-        // 2. FALLBACK 1: Shizuku KEYCODE_ASSIST (219) if Shizuku permission is granted
+        // 1. PRIMARY (Google App 17.80+ / Android 11-17): Native VoiceInteractionManagerService session!
+        if (googleVisActive) {
+            try {
+                if (VoiceAssistInvoker.invokeGeminiOverlay(context, isLocked, invocationType, flags)) {
+                    lastLaunchState = "vis_session_started";
+                    return;
+                }
+                // Cold-start retry after OEM sleep/Athena freeze: thaw Google and retry non-blockingly!
+                final Context appCtx = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+                VoiceAssistInvoker.thawGoogleAssistant(appCtx);
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    lastLaunchState = "vis_retry_scheduled";
+                    MAIN_HANDLER.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (VoiceAssistInvoker.invokeGeminiOverlay(appCtx, isLocked, invocationType, flags)) {
+                                lastLaunchState = "vis_session_started_retry";
+                            } else {
+                                launchGeminiFallbacks(appCtx, isLocked);
+                            }
+                        }
+                    }, 95L);
+                    return;
+                }
+                try {
+                    Thread.sleep(90L);
+                } catch (InterruptedException ignored) {
+                }
+                if (VoiceAssistInvoker.invokeGeminiOverlay(appCtx, isLocked, invocationType, flags)) {
+                    lastLaunchState = "vis_session_started_retry";
+                    return;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
+        launchGeminiFallbacks(context, isLocked);
+    }
+
+    private static void launchGeminiFallbacks(Context context, boolean isLocked) {
+        // 2. FALLBACK 1: Shizuku KEYCODE_ASSIST (219) if Shizuku permission is granted and Google is active VIS
         try {
-            if (ShizukuHelper.hasPermission()) {
+            if (ShizukuHelper.hasPermission() && VoiceAssistInvoker.isGoogleVoiceInteractionActive(context)) {
                 SETTINGS_EXECUTOR.execute(new Runnable() {
                     @Override
                     public void run() {
@@ -349,7 +403,18 @@ public class TriggerActivity extends Activity {
         } catch (Throwable ignored) {
         }
 
-        // 3. FALLBACK 2: Legacy HandsFreeActivity (older Google App versions < 17.80)
+        // 3. FALLBACK 2: Direct Google App VOICE_COMMAND / ASSIST (works even when VIS was reset or Google App 17.80+ dropped HandsFreeActivity)
+        try {
+            Intent voiceCmd = new Intent(Intent.ACTION_VOICE_COMMAND);
+            voiceCmd.setPackage("com.google.android.googlequicksearchbox");
+            voiceCmd.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            context.startActivity(voiceCmd);
+            lastLaunchState = "gsa_voice_command";
+            return;
+        } catch (Throwable ignored) {
+        }
+
+        // 4. FALLBACK 3: Legacy HandsFreeActivity (older Google App versions < 17.80)
         try {
             Intent intent = new Intent("android.speech.action.VOICE_SEARCH_HANDS_FREE");
             intent.setComponent(new ComponentName(
@@ -364,7 +429,7 @@ public class TriggerActivity extends Activity {
         } catch (Throwable ignored) {
         }
 
-        // 4. FALLBACK 3: Standalone Gemini app
+        // 5. FALLBACK 4: Standalone Gemini app
         try {
             Intent fallback = new Intent(Intent.ACTION_MAIN);
             fallback.setComponent(new ComponentName(
@@ -460,7 +525,7 @@ public class TriggerActivity extends Activity {
                     overridePendingTransition(0, 0);
                 }
             }
-        }, 500L);
+        }, 950L);
     }
 
     @Override

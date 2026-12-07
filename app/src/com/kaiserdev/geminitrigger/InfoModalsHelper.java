@@ -78,20 +78,28 @@ public final class InfoModalsHelper {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            dialog.getWindow().setDimAmount(0.74f);
+            dialog.getWindow().setDimAmount(0.68f);
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                try {
+                    dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+                    dialog.getWindow().getAttributes().setBlurBehindRadius(32);
+                } catch (Throwable ignored) {
+                }
+            }
         }
 
         LinearLayout outer = new LinearLayout(activity);
         outer.setOrientation(LinearLayout.VERTICAL);
         outer.setPadding(dpInt(dp, 16), dpInt(dp, 16), dpInt(dp, 16), dpInt(dp, 16));
 
+        boolean modern = EliteUiComponents.isModernShellActive();
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dpInt(dp, 18), dpInt(dp, 18), dpInt(dp, 18), dpInt(dp, 14));
         card.setBackground(new EliteUiComponents.MachinedGlassDrawable(
-                dp, 22f,
+                dp, modern ? EliteUiComponents.COL_HERO_RADIUS_DP : 22f,
                 EliteUiComponents.COL_SOLID_SURFACE_TOP, EliteUiComponents.COL_SOLID_SURFACE_BOT,
-                0x52E5C47E, 0x1EFFFFFF, 0x0AFFFFFF
+                modern ? EliteUiComponents.COL_RIM_ACCENT : 0x52E5C47E, 0x22FFFFFF, 0x0EFFFFFF
         ));
 
         TextView tvT = new TextView(activity);
@@ -141,7 +149,8 @@ public final class InfoModalsHelper {
                 TextView chk = new TextView(activity);
                 chk.setText("✓");
                 chk.setTextSize(14f);
-                chk.setTextColor(EliteUiComponents.COL_GOLD);
+                chk.setTypeface(AppTypography.bold(activity));
+                chk.setTextColor(modern ? EliteUiComponents.COL_CYAN_ICE : EliteUiComponents.COL_GOLD);
                 item.addView(chk);
             }
             item.setClickable(true);
@@ -175,10 +184,17 @@ public final class InfoModalsHelper {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            dialog.getWindow().setDimAmount(0.76f);
+            dialog.getWindow().setDimAmount(0.68f);
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                try {
+                    dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+                    dialog.getWindow().getAttributes().setBlurBehindRadius(34);
+                } catch (Throwable ignored) {
+                }
+            }
         }
 
-        final int codeToSave = (int) Math.max(52L, AppUpdateManager.getCurrentVersionCode(activity));
+        final int codeToSave = (int) Math.max(54L, AppUpdateManager.getCurrentVersionCode(activity));
         final Runnable markShown = new Runnable() {
             @Override
             public void run() {
@@ -226,27 +242,31 @@ public final class InfoModalsHelper {
 
         card.addView(createPillarRow(
                 activity, dp,
-                EliteUiComponents.ICON_LOCK_SHIELD,
-                "Анти-сон и полная стабилизация для OPPO / ColorOS и Vivo OriginOS",
-                "Добавлен тихий «Щит от выгрузки» (вкл. по умолчанию на ColorOS, опционально на OriginOS), авто-переподключение «зависшей» службы Accessibility, полная поддержка 2× питания → CTS для кошелька OPPO (com.heytap.tas / NfcConsumeActivity / FinShell) без изменения идеального Vivo-моста, защита от усыпления Athena/PEM через Shizuku и фикс нижней планки на OPPO."
+                EliteUiComponents.ICON_PALETTE_GLASS,
+                EliteUiComponents.PAL_AMETHYST,
+                "Единая архитектура «2 в 1»: OriginOS 7, ColorOS 17 и Классика v5.7",
+                "Мгновенное переключение стиля интерфейса в 1 тап из шапки или 2×2-студии во вкладке «Лаб» без потери настроек: сумеречный AGSL-шейдер OriginOS 7, акваморфный ColorOS 17 и классический реактор v5.7.0."
         ));
         card.addView(createPillarRow(
                 activity, dp,
-                EliteUiComponents.ICON_PALETTE_GLASS,
-                "Новый флагманский фон «Жидкий титан» (AGSL GPU 120 FPS)",
-                "Настоящий аппаратный GPU-шейдер (Android 13+) с переливами жидкого титана по гироскопу и волной от реактора без веса в APK. Убраны холостые 120 Гц перерисовки в покое и добавлена автопауза фона при включении режима энергосбережения."
+                EliteUiComponents.ICON_VOICE_WAVE,
+                EliteUiComponents.PAL_EMERALD,
+                "Исправление багов Gemini (Google App 17.80+ / Android 14–16)",
+                "Добавлена авто-проверка и мгновенное восстановление voice_interaction_service (исключён цикл перезапуска Jovi/Breeno), защита микрофона от ложного отключения, неблокирующий ретрай без подвисания UI и резервный запуск ACTION_VOICE_COMMAND."
         ));
         card.addView(createPillarRow(
                 activity, dp,
                 EliteUiComponents.ICON_DESIGN_CRAFT,
-                "AI-Студия Pro: мгновенный Блюр / Мозаика (Приватность)",
-                "Новый режим «Блюр» прямо в Ластике: за секунду без ИИ скрывает номера авто, карты и лица (гладкий блюр или мозаика) с полной поддержкой Undo/Redo, шторки «До/После» и отправки в мессенджеры."
+                EliteUiComponents.PAL_CORAL,
+                "AI-Студия Pro прямо на Главной + 4 быстрых инструмента",
+                "Прямой запуск сразу на выбранный инструмент (Ластик, Прохожие, Блюр, Фон) в 1 тап, глубокий контраст оптического стекла и индикатор готовности системы."
         ));
         card.addView(createPillarRow(
                 activity, dp,
-                EliteUiComponents.ICON_OTA_LIVE,
-                "Умная диагностика Частного DNS и докачка AI-моделей",
-                "При обрыве OTA приложение само выявляет неработающий Частный DNS и подсказывает решение. В фоновой загрузке Ultra AI появилось уведомление об ошибке с кнопкой «Повторить» в шторке."
+                EliteUiComponents.ICON_LOCK_SHIELD,
+                EliteUiComponents.PAL_CYAN,
+                "Стабильность 120 Гц, OPPO ColorOS и анти-сон",
+                "Свободный от утечек жизненный цикл GPU-шейдеров и аниматоров, корректное обновление карточки OTA и полная поддержка OPPO / ColorOS (Щит от выгрузки, 2× питания → CTS, фикс нижней планки)."
         ));
 
         TextView tvThanks = new TextView(activity);
@@ -303,13 +323,15 @@ public final class InfoModalsHelper {
         dialog.show();
     }
 
-    private static LinearLayout createPillarRow(Activity activity, float dp, int iconType, String title, String desc) {
+    private static LinearLayout createPillarRow(Activity activity, float dp, int iconType, int[] palette, String title, String desc) {
         LinearLayout row = new LinearLayout(activity);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.TOP);
         row.setPadding(0, dpInt(dp, 6), 0, dpInt(dp, 8));
 
-        EliteUiComponents.MonochromeIconWell icon = new EliteUiComponents.MonochromeIconWell(activity, iconType, 34, true);
+        View icon = EliteUiComponents.isModernShellActive()
+                ? new EliteUiComponents.ChromaticSquircleIconView(activity, iconType, 34, palette)
+                : new EliteUiComponents.MonochromeIconWell(activity, iconType, 34, true);
         LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(dpInt(dp, 34), dpInt(dp, 34));
         iLp.setMargins(0, dpInt(dp, 2), dpInt(dp, 12), 0);
         icon.setLayoutParams(iLp);
