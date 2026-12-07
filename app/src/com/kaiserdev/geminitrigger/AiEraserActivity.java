@@ -175,6 +175,9 @@ public class AiEraserActivity extends Activity {
             public void onResult(boolean ok, String message, ProLicenseManager.LicenseStatus status) {
                 if (!isFinishing() && !isDestroyed()) {
                     refreshLicenseBadge();
+                    if (status != null && status.isPro) {
+                        ProCelebrationDialog.showIfNeeded(AiEraserActivity.this);
+                    }
                 }
             }
         });

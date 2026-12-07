@@ -92,6 +92,8 @@ public class KeepAliveShieldService extends Service {
         if (ACTION_STOP.equals(action)
                 || !GeminiPowerService.isMasterEnabled(this)
                 || !GeminiPowerService.isKeepAliveShieldEnabled(this)) {
+            // Always satisfy startForeground contract before stopping to prevent Android 12+ FGS crash
+            startForegroundTyped(buildNotification());
             running = false;
             stopForegroundSafely();
             stopSelf();

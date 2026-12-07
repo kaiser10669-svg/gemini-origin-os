@@ -86,6 +86,17 @@ public final class ProLicenseDialogs {
         badge.setTextSize(11f);
         badge.setTypeface(AppTypography.monoSemiBold(a));
         badge.setPadding(dp(a, 9), dp(a, 4), dp(a, 9), dp(a, 4));
+        badge.setClickable(true);
+        badge.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (ProLicenseManager.isProActive(a)) {
+                    HapticEngine.playClick(a, v);
+                    dialog.dismiss();
+                    ProCelebrationDialog.show(a, true);
+                }
+            }
+        });
         headRow.addView(badge);
         card.addView(headRow);
 
@@ -222,6 +233,10 @@ public final class ProLicenseDialogs {
                         tvFeedback.setTextColor(ok ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_LED_AMBER);
                         tvFeedback.setText(message);
                         if (onStatusChanged != null) onStatusChanged.run();
+                        if (status != null && status.isPro && ProLicenseManager.shouldShowProCelebration(a)) {
+                            dialog.dismiss();
+                            ProCelebrationDialog.showIfNeeded(a);
+                        }
                     }
                 });
             }
@@ -302,11 +317,15 @@ public final class ProLicenseDialogs {
                         tvFeedback.setTextColor(ok ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_LED_RED);
                         tvFeedback.setText(message);
                         if (ok) {
-                            Toast.makeText(a, message, Toast.LENGTH_LONG).show();
                             if (onStatusChanged != null) {
                                 onStatusChanged.run();
                             }
                             dialog.dismiss();
+                            if (ProLicenseManager.shouldShowProCelebration(a)) {
+                                ProCelebrationDialog.showIfNeeded(a);
+                            } else {
+                                Toast.makeText(a, message, Toast.LENGTH_LONG).show();
+                            }
                         }
                     }
                 });
@@ -387,6 +406,10 @@ public final class ProLicenseDialogs {
                         tvFeedback.setTextColor(ok ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_LED_AMBER);
                         tvFeedback.setText(message);
                         if (onStatusChanged != null) onStatusChanged.run();
+                        if (status != null && status.isPro && ProLicenseManager.shouldShowProCelebration(a)) {
+                            dialog.dismiss();
+                            ProCelebrationDialog.showIfNeeded(a);
+                        }
                     }
                 }
             });

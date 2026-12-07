@@ -178,6 +178,15 @@ public final class InfoModalsHelper {
             @Override
             public void run() {
                 GeminiPowerService.setPrefInt(activity, GeminiPowerService.PREF_WHATS_NEW_SHOWN_CODE, codeToSave);
+                // Chain Cinematic PRO celebration cleanly right after What's New closes!
+                if (ProLicenseManager.shouldShowProCelebration(activity)) {
+                    new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            ProCelebrationDialog.showIfNeeded(activity);
+                        }
+                    }, 220L);
+                }
             }
         };
         dialog.setOnCancelListener(new android.content.DialogInterface.OnCancelListener() {

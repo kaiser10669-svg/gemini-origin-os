@@ -70,6 +70,7 @@ public final class ProLicenseManager {
     private static final String KEY_REVOKED_AT_SEC = "pro_revoked_at_sec";
     private static final String KEY_LAST_SERVER_MSG = "pro_last_srv_msg";
     private static final String KEY_PRO_USER_OPTED_IN = "pro_sync_opted_in";
+    private static final String KEY_PRO_CELEBRATED_V1 = "pro_celebration_shown_v1";
 
     // ECDSA P-256 (secp256r1) X.509 SPKI public key matching private key stored outside public_html on kaistudio.ru
     private static final String ECDSA_PUB_SPKI_B64 =
@@ -282,7 +283,27 @@ public final class ProLicenseManager {
                 .remove(KEY_PAYLOAD_B64)
                 .remove(KEY_SIG_B64)
                 .remove(KEY_RAW_KEY)
+                .putBoolean(KEY_PRO_CELEBRATED_V1, false)
                 .apply();
+    }
+
+    public static boolean shouldShowProCelebration(Context context) {
+        if (context == null) return false;
+        Context app = context.getApplicationContext();
+        SharedPreferences sp = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        return !sp.getBoolean(KEY_PRO_CELEBRATED_V1, false) && isProActive(app);
+    }
+
+    public static void markProCelebrationShown(Context context) {
+        if (context == null) return;
+        try {
+            context.getApplicationContext()
+                    .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putBoolean(KEY_PRO_CELEBRATED_V1, true)
+                    .apply();
+        } catch (Throwable ignored) {
+        }
     }
 
     public static void markUserOptedInForProSync(Context context) {

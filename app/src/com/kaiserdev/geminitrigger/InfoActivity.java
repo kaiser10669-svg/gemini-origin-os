@@ -469,6 +469,13 @@ public class InfoActivity extends Activity {
                     }
                 }
             }, 260L);
+        } else if (ProLicenseManager.shouldShowProCelebration(this)) {
+            anchor.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    ProCelebrationDialog.showIfNeeded(InfoActivity.this);
+                }
+            }, 420L);
         }
     }
 
@@ -3074,6 +3081,10 @@ public class InfoActivity extends Activity {
             public void onResult(boolean ok, String message, ProLicenseManager.LicenseStatus status) {
                 if (!isFinishing() && !isDestroyed()) {
                     refreshAiEraserUi();
+                    if (status != null && status.isPro
+                            && GeminiPowerService.getPrefInt(InfoActivity.this, GeminiPowerService.PREF_WHATS_NEW_SHOWN_CODE, 0) >= 52) {
+                        ProCelebrationDialog.showIfNeeded(InfoActivity.this);
+                    }
                 }
             }
         });
