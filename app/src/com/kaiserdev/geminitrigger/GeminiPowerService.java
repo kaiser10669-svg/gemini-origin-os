@@ -2263,6 +2263,24 @@ public class GeminiPowerService extends AccessibilityService {
             return;
         }
 
+        // PRIORITY #0.5 (COLOROS ZERO-IPC FAST PATH): 2x Power -> com.heytap.tas / FinShell / AccessCard
+        // Fires BEFORE launcher/IME/getWindows Binder IPC so NfcConsumeActivity is dismissed at frame 0!
+        if (walletCtsEnabledCache && !foregroundAppBlacklisted && RomProfile.isColorOs(this)
+                && !pkg.isEmpty() && RomProfile.isNativeWalletPackage(pkg)) {
+            if (isWalletSettingsOrMainActivity(pkg, cls)) {
+                walletSettingsIgnoreUntilMs = SystemClock.elapsedRealtime() + 5000L;
+                if (pendingCtsMatcher != null && RomProfile.isNativeWalletPackage(pendingCtsMatcher)) {
+                    pendingCtsMatcher = null;
+                    handler.removeCallbacks(ctsDismissWatcherRunnable);
+                }
+                return;
+            }
+            if (SystemClock.elapsedRealtime() >= walletSettingsIgnoreUntilMs) {
+                handleOverlayForCircleToSearch(normalizeWalletMatcher(pkg), pkg, cls);
+            }
+            return;
+        }
+
         // Track foreground application context for Camera-safe VTouch, Copilot Settings exit,
         // Bottom-Pill CTS Return-to-App guard & Blacklist auto-pause
         if (evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !pkg.isEmpty()) {
@@ -2547,6 +2565,8 @@ public class GeminiPowerService extends AccessibilityService {
             long now = SystemClock.elapsedRealtime();
             long totalElapsed = now - pendingCtsStartTime;
             boolean isWallet = RomProfile.isNativeWalletPackage(matcher);
+            boolean isColorOsWallet = isWallet && RomProfile.isColorOs(GeminiPowerService.this);
+            long pollMs = isColorOsWallet ? 12L : 18L;
             boolean visible = isMatchingOverlayVisible(matcher);
 
             if (visible) {
@@ -2566,47 +2586,62 @@ public class GeminiPowerService extends AccessibilityService {
                 }
                 long sinceFirstSeen = now - pendingCtsFirstSeenTime;
                 boolean activeFocused = isActiveWindowMatching(matcher);
-                long firstBackDelayMs = isWallet ? (activeFocused ? 0L : 40L) : 20L;
-                long backRetryGapMs = isWallet ? 220L : 180L;
-                int maxBacks = isWallet ? 3 : 2;
+                long firstBackDelayMs = isColorOsWallet ? 0L : (isWallet ? (activeFocused ? 0L : 40L) : 20L);
+                long backRetryGapMs = isColorOsWallet ? 65L : (isWallet ? 220L : 180L);
+                int maxBacks = isColorOsWallet ? 4 : (isWallet ? 3 : 2);
 
-                // Fire BACK #1 the instant Wallet gains active focus (0ms delay instead of 105ms flash!),
-                // and NEVER send a retry BACK unless Wallet is STILL the active focused window and CTS is not open!
-                if (pendingCtsBackCount == 0 && (activeFocused || sinceFirstSeen >= firstBackDelayMs)) {
+                // Fire BACK #1 the instant Wallet appears (0ms on ColorOS NfcConsumeActivity),
+                // and retry rapidly (65ms on ColorOS) ONLY while Wallet is still genuinely visible!
+                if (pendingCtsBackCount == 0 && (activeFocused || isColorOsWallet || sinceFirstSeen >= firstBackDelayMs)) {
                     if (!isGoogleFloatyVisible()) {
                         performGlobalAction(GLOBAL_ACTION_BACK);
                         pendingCtsBackCount = 1;
                         lastCtsBackTime = now;
                     }
                 } else if (pendingCtsBackCount > 0 && pendingCtsBackCount < maxBacks
-                        && (activeFocused || (isWallet && RomProfile.isColorOs(GeminiPowerService.this)))
+                        && (activeFocused || isColorOsWallet)
                         && !isGoogleFloatyVisible()
                         && (now - lastCtsBackTime >= backRetryGapMs)) {
                     performGlobalAction(GLOBAL_ACTION_BACK);
                     pendingCtsBackCount++;
                     lastCtsBackTime = now;
                 }
-                handler.postDelayed(this, 18L);
+                handler.postDelayed(this, pollMs);
                 return;
             }
 
-            // Cold-start patience: Vivo/OPPO Wallet can take 250-550ms to create its window when cold-started.
-            // Never launch Circle to Search prematurely before dismissing it, or Wallet will pop up on top of CTS.
-            long coldStartWaitMs = isWallet ? 520L : 200L;
+            // Cold-start patience: Vivo/OPPO Wallet can take a moment to create its window when cold-started.
+            // On ColorOS, once frame-0 BACK was already fired on NfcConsumeActivity, cap patience tightly.
+            long coldStartWaitMs = isColorOsWallet
+                    ? (pendingCtsBackCount > 0 ? 110L : 260L)
+                    : (isWallet ? 520L : 200L);
             if (!pendingCtsSawOverlay && totalElapsed < coldStartWaitMs) {
-                handler.postDelayed(this, 18L);
+                handler.postDelayed(this, pollMs);
                 return;
             }
 
             if (pendingCtsGoneTime == 0L) {
                 pendingCtsGoneTime = now;
-                handler.postDelayed(this, 18L);
+                handler.postDelayed(this, pollMs);
                 return;
             }
 
-            // Allow FLAG_SECURE payment Wallet exit animation to fully leave SurfaceFlinger before CTS screenshot!
+            // Allow FLAG_SECURE payment Wallet exit animation to leave SurfaceFlinger before CTS screenshot.
+            // For non-CTS actions (e.g. Voice AI, Flashlight), no screenshot wait is needed!
             long settleDelayMs;
-            if (isWallet) {
+            int configuredWalletAct = getPrefInt(GeminiPowerService.this, PREF_WALLET_ACTION, ACTION_CTS);
+            if (isWallet && configuredWalletAct != ACTION_CTS) {
+                settleDelayMs = 25L;
+            } else if (isColorOsWallet) {
+                int speed = getPrefInt(GeminiPowerService.this, PREF_WALLET_CTS_SPEED, WALLET_SPEED_RELIABLE);
+                if (speed == WALLET_SPEED_FAST) {
+                    settleDelayMs = 55L;
+                } else if (speed == WALLET_SPEED_MAX) {
+                    settleDelayMs = 210L;
+                } else {
+                    settleDelayMs = 95L;
+                }
+            } else if (isWallet) {
                 int speed = getPrefInt(GeminiPowerService.this, PREF_WALLET_CTS_SPEED, WALLET_SPEED_RELIABLE);
                 if (speed == WALLET_SPEED_FAST) {
                     settleDelayMs = 110L;
@@ -2623,7 +2658,7 @@ public class GeminiPowerService extends AccessibilityService {
             }
 
             if (now - pendingCtsGoneTime < settleDelayMs) {
-                handler.postDelayed(this, 18L);
+                handler.postDelayed(this, pollMs);
                 return;
             }
 
@@ -2779,7 +2814,19 @@ public class GeminiPowerService extends AccessibilityService {
         // Pre-thaw Google Assistant at frame 0 while Wallet is dismissing so CTS snaps open immediately
         VoiceAssistInvoker.thawGoogleAssistant(this);
 
-        if (isMatchingOverlayVisible(matcher)) {
+        boolean isColorOsWallet = RomProfile.isColorOs(this) && RomProfile.isNativeWalletPackage(matcher);
+        if (isColorOsWallet && !isGoogleFloatyVisible()) {
+            // ColorOS NfcConsumeActivity / FinShell: fire frame-0 BACK immediately without waiting for
+            // active focus so the payment sheet collapses before cards finish rendering!
+            boolean seenNow = isMatchingOverlayVisible(matcher);
+            if (seenNow || (cls != null && cls.toLowerCase(Locale.ROOT).contains("activity"))) {
+                pendingCtsSawOverlay = true;
+                pendingCtsFirstSeenTime = now;
+            }
+            performGlobalAction(GLOBAL_ACTION_BACK);
+            pendingCtsBackCount = 1;
+            lastCtsBackTime = now;
+        } else if (isMatchingOverlayVisible(matcher)) {
             pendingCtsSawOverlay = true;
             pendingCtsFirstSeenTime = now;
             // If Wallet ALREADY holds active focus right now, send BACK #1 immediately (0ms flash!)
@@ -2791,7 +2838,7 @@ public class GeminiPowerService extends AccessibilityService {
         }
         handler.removeCallbacks(ctsVerifyRetryRunnable);
         handler.removeCallbacks(ctsDismissWatcherRunnable);
-        handler.postDelayed(ctsDismissWatcherRunnable, 18L);
+        handler.postDelayed(ctsDismissWatcherRunnable, isColorOsWallet ? 12L : 18L);
     }
 
     private boolean isActiveWindowMatching(String pkgPrefix) {

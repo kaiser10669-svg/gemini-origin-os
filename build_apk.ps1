@@ -118,10 +118,10 @@ $otaObj = [ordered]@{
     sha256       = $apkSha256
     releasedAt   = (Get-Date -Format "yyyy-MM-dd")
     changelog    = @(
-        "OTA-движок 2.0 (v5.9.0): исправлены предупреждения о новых версиях — живая проверка в onResume (90 сек TTL + обход прокси-кэша), Doze-устойчивые пуши на Android 14–16, точка-индикатор в доке, диагностика заблокированных уведомлений и Quiet Luxury окно обновления",
-        "Доктор Gemini + Журнал срабатываний: 6-шаговая проверка (Google App, VIS, Accessibility, Shizuku, DNS/443, OTA-пуши) и авто-ремонт всех узлов в 1 тап",
-        "Нативный стеклянный виджет рабочего стола 4×1 (Quiet Luxury Obsidian): Голос ИИ, Поиск экрана, AI-Студия и Пауза прямо с главного экрана OriginOS / ColorOS",
-        "Quiet Luxury дизайн OriginOS 7 / ColorOS 17 + все фиксы Gemini (Google App 17.80+) + полное сохранение классики v5.7.0"
+        "OPPO / OnePlus / Realme ColorOS (v5.9.1): ускорен перехват 2× кнопки питания в 5× — мгновенный frame-0 сброс окна кошелька (com.heytap.tas / FinShell / AccessCard) без пауз 220–520 мс; на Vivo OriginOS сохранена нулевая задержка",
+        "OTA-движок 2.0: исправлены предупреждения о новых версиях — живая проверка в onResume (90 сек TTL + обход кэша), Doze-устойчивые пуши, точка-индикатор в доке и диагностика заблокированных уведомлений",
+        "Доктор Gemini + Журнал срабатываний: 6-шаговая проверка (Google App, VIS, Accessibility, Shizuku, DNS/443, OTA-пуши) и авто-ремонт в 1 тап",
+        "Нативный стеклянный виджет рабочего стола 4×1 (Quiet Luxury Obsidian) + OriginOS 7 / ColorOS 17 и полное сохранение классики v5.7.0"
     )
 }
 $otaJson = $otaObj | ConvertTo-Json -Depth 4

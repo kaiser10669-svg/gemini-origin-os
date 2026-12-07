@@ -231,6 +231,8 @@ public final class RomProfile {
                 || "com.heytap.tas".equals(pkg)
                 || "com.oplus.tas".equals(pkg)
                 || "com.coloros.tas".equals(pkg)
+                || "com.oplus.accesscard".equals(pkg)
+                || "cn.oneplus.wallet".equals(pkg)
                 || "com.nearme.wallet".equals(pkg)
                 || pkg.startsWith("com.nearme.wallet.")
                 || "com.finshell.wallet".equals(pkg)
