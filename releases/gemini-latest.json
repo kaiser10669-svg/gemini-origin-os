@@ -4,7 +4,7 @@
     "shortVersion":  "5.6.1",
     "apkUrl":  "https://kaistudio.ru/dl/Gemini_by_kaiser_v5.6.1.apk",
     "apkSizeBytes":  9546131,
-    "sha256":  "f63e6bda8c96fe6d8f6fa68632099b4361cfb9fc5a8e730d91aa14e98ed1d36a",
+    "sha256":  "9fb038584aaefe0549fa712b3c69bd463f3642edc37359ffdba70dcf2a0583f0",
     "releasedAt":  "2026-12-07",
     "changelog":  [
                       "Надёжная привязка ID и Pro-доступа к железу через аппаратный Widevine TEE: сохраняется и автоматически восстанавливается даже после полного удаления и переустановки приложения",

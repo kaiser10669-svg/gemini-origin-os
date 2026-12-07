@@ -303,18 +303,23 @@ public final class AiSmartSegmenter {
             Map<String, OnnxTensor> inMap = new HashMap<String, OnnxTensor>(1);
             inMap.put("pixel_values", pvTensor);
 
-            OrtSession enc;
-            synchronized (LOCK) { enc = samEncSession; }
-            res = enc.run(inMap);
-
-            FloatBuffer embFb = ((OnnxTensor) res.get("image_embeddings").get()).getFloatBuffer();
-            FloatBuffer posFb = ((OnnxTensor) res.get("image_positional_embeddings").get()).getFloatBuffer();
-            float[] embArr = new float[embFb.remaining()];
-            float[] posArr = new float[posFb.remaining()];
-            embFb.get(embArr);
-            posFb.get(posArr);
-
+            float[] embArr;
+            float[] posArr;
             synchronized (LOCK) {
+                OrtSession enc = samEncSession;
+                if (enc == null) {
+                    return;
+                }
+                res = enc.run(inMap);
+                FloatBuffer embFb = ((OnnxTensor) res.get("image_embeddings").get()).getFloatBuffer();
+                FloatBuffer posFb = ((OnnxTensor) res.get("image_positional_embeddings").get()).getFloatBuffer();
+                embArr = new float[embFb.remaining()];
+                posArr = new float[posFb.remaining()];
+                embFb.get(embArr);
+                posFb.get(posArr);
+                res.close();
+                res = null;
+
                 cachedKey = bitmapKey;
                 cachedOrigW = origW;
                 cachedOrigH = origH;
@@ -467,15 +472,26 @@ public final class AiSmartSegmenter {
                 inMap.put("image_embeddings", tEmb);
                 inMap.put("image_positional_embeddings", tPos);
 
-                res = dec.run(inMap);
+                float[] ious;
+                float[] allMasks;
+                synchronized (LOCK) {
+                    OrtSession activeDec = samDecSession;
+                    if (activeDec == null) {
+                        out.error = "Сессия сегментации закрыта";
+                        return out;
+                    }
+                    res = activeDec.run(inMap);
 
-                FloatBuffer iouFb = ((OnnxTensor) res.get("iou_scores").get()).getFloatBuffer();
-                float[] ious = new float[iouFb.remaining()];
-                iouFb.get(ious);
+                    FloatBuffer iouFb = ((OnnxTensor) res.get("iou_scores").get()).getFloatBuffer();
+                    ious = new float[iouFb.remaining()];
+                    iouFb.get(ious);
 
-                FloatBuffer maskFb = ((OnnxTensor) res.get("pred_masks").get()).getFloatBuffer();
-                float[] allMasks = new float[maskFb.remaining()];
-                maskFb.get(allMasks);
+                    FloatBuffer maskFb = ((OnnxTensor) res.get("pred_masks").get()).getFloatBuffer();
+                    allMasks = new float[maskFb.remaining()];
+                    maskFb.get(allMasks);
+                    res.close();
+                    res = null;
+                }
 
                 int validW256 = Math.max(1, Math.min(SAM_MASK_SIZE, Math.round(rw * (SAM_MASK_SIZE / (float) SAM_SIZE))));
                 int validH256 = Math.max(1, Math.min(SAM_MASK_SIZE, Math.round(rh * (SAM_MASK_SIZE / (float) SAM_SIZE))));
@@ -628,11 +644,21 @@ public final class AiSmartSegmenter {
                 inTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(input), new long[]{1, 3, YOLOX_SIZE, YOLOX_SIZE});
                 Map<String, OnnxTensor> inMap = new HashMap<String, OnnxTensor>(1);
                 inMap.put("images", inTensor);
-                ortRes = yolo.run(inMap);
+                float[] raw;
+                synchronized (LOCK) {
+                    OrtSession activeYolo = yoloxSession;
+                    if (activeYolo == null) {
+                        result.error = "Сессия поиска прохожих закрыта";
+                        return result;
+                    }
+                    ortRes = activeYolo.run(inMap);
 
-                FloatBuffer outFb = ((OnnxTensor) ortRes.get(0)).getFloatBuffer();
-                float[] raw = new float[outFb.remaining()];
-                outFb.get(raw);
+                    FloatBuffer outFb = ((OnnxTensor) ortRes.get(0)).getFloatBuffer();
+                    raw = new float[outFb.remaining()];
+                    outFb.get(raw);
+                    ortRes.close();
+                    ortRes = null;
+                }
 
                 // Decode 8400 YOLOX anchors across strides [8, 16, 32]
                 int[] strides = new int[]{8, 16, 32};

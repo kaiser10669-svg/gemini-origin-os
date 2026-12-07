@@ -204,10 +204,15 @@ public class AiEraserActivity extends Activity {
             canvasView.release();
         }
         clearAllBitmaps();
-        AiEraserEngine.releaseSession();
-        AiSmartSegmenter.releaseAll();
-        AiDiffusionUltraEngine.releaseAll();
         worker.shutdownNow();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                AiEraserEngine.releaseSession();
+                AiSmartSegmenter.releaseAll();
+                AiDiffusionUltraEngine.releaseAll();
+            }
+        }, "kai-ai-release").start();
     }
 
     private void configureWindow() {
