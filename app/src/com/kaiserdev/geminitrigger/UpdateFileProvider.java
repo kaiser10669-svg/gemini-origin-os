@@ -77,7 +77,7 @@ public class UpdateFileProvider extends ContentProvider {
         Object[] row = new Object[cols.length];
         for (int i = 0; i < cols.length; i++) {
             if (OpenableColumns.DISPLAY_NAME.equals(cols[i])) {
-                row[i] = "Gemini_by_kaiser_update.apk";
+                row[i] = "KaiAssist_update.apk";
             } else if (OpenableColumns.SIZE.equals(cols[i])) {
                 row[i] = file.exists() ? file.length() : 0L;
             }

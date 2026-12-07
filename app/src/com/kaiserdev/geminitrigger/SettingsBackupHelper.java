@@ -52,6 +52,9 @@ public final class SettingsBackupHelper {
         sb.append("Master Switch: ").append(master ? "ON" : "PAUSED").append("\n");
         sb.append("Accessibility: ").append(a11y ? "ACTIVE" : "OFF")
                 .append(" (listed=").append(ShizukuHelper.isAccessibilityServiceListed(context)).append(")\n");
+        sb.append("Анти-сон: DozeExempt=").append(RomProfile.isIgnoringBatteryOptimizations(context) ? "YES" : "NO")
+                .append(" · Shield=").append(GeminiPowerService.isKeepAliveShieldEnabled(context) ? "ON" : "OFF")
+                .append(" (running=").append(KeepAliveShieldService.isRunning()).append(")\n");
         sb.append("WRITE_SECURE_SETTINGS: ").append(writeSecure ? "GRANTED" : "DENIED")
                 .append(" · WRITE_SETTINGS: ").append(writeSys ? "YES" : "NO").append("\n");
         sb.append("Shizuku: ").append(shizuku.name()).append("\n");

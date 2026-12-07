@@ -113,6 +113,9 @@ public class GeminiPowerService extends AccessibilityService {
     public static final String PREF_BG_THEME = "pref_bg_theme";
     public static final String PREF_BG_STYLE_V39 = "pref_bg_style_v39";
     public static final String PREF_BG_STYLE_V391 = "pref_bg_style_v391";
+    public static final String PREF_BG_STYLE_V57 = "pref_bg_style_v57";
+    public static final String PREF_LAST_LIVE_BG_THEME = "pref_last_live_bg_theme";
+    public static final String PREF_KEEP_ALIVE_SHIELD = "pref_keep_alive_shield";
     public static final String PREF_GLASS_PRESET = "pref_glass_preset";
     public static final String PREF_GYRO_PARALLAX = "pref_gyro_parallax";
     public static final String PREF_GYRO_PARALLAX_V391 = "pref_gyro_parallax_v391";
@@ -150,8 +153,25 @@ public class GeminiPowerService extends AccessibilityService {
     private boolean bottomPillEnabledCache = false;
     private boolean bottomPillImeHideCache = true;
     private boolean bottomPillLandscapeHideCache = true;
+    private boolean observedStatusBarWindowOnce = false;
     private boolean walletCtsEnabledCache = true;
     private boolean vtouchCtsEnabledCache = true;
+
+    public static boolean isKeepAliveShieldEnabled(Context context) {
+        if (context == null) {
+            return false;
+        }
+        boolean defaultOn = RomProfile.isColorOs(context);
+        return isPrefEnabled(context, PREF_KEEP_ALIVE_SHIELD, defaultOn);
+    }
+
+    public static void setKeepAliveShieldEnabled(Context context, boolean enabled) {
+        if (context == null) {
+            return;
+        }
+        setPrefEnabled(context, PREF_KEEP_ALIVE_SHIELD, enabled);
+        KeepAliveShieldService.syncState(context);
+    }
 
     // v3.6.0 / v3.7.0 / v5.6.0: Configurable multi-action triggers (Power Hold / Power 2x / Back Tap / Bottom Pill)
     public static final String PREF_BACK_TAP_ACTION = "pref_back_tap_action";
@@ -1607,6 +1627,7 @@ public class GeminiPowerService extends AccessibilityService {
                         w.getBoundsInScreen(r);
                         if (r.top <= 4 && r.height() > 16 && r.height() < 260) {
                             statusBarVisible = true;
+                            observedStatusBarWindowOnce = true;
                         }
                     } else if (type == AccessibilityWindowInfo.TYPE_APPLICATION && (w.isActive() || w.isFocused())) {
                         AccessibilityNodeInfo root = w.getRoot();
@@ -1627,8 +1648,9 @@ public class GeminiPowerService extends AccessibilityService {
             bottomPillController.setImeVisible(imeShown);
         }
         if (bottomPillLandscapeHideCache) {
-            // Immersive fullscreen games/video hide the StatusBar window from interactive windows
-            boolean immersiveFullscreen = hasActiveNonLauncherApp && !statusBarVisible && !imeShown;
+            // Only treat missing StatusBar as portrait immersive fullscreen if this ROM actually
+            // exposes the StatusBar window during normal apps (prevents ColorOS false-hiding!)
+            boolean immersiveFullscreen = observedStatusBarWindowOnce && hasActiveNonLauncherApp && !statusBarVisible && !imeShown;
             bottomPillController.setFullscreenAppActive(immersiveFullscreen);
             bottomPillController.syncDisplayState();
         }
@@ -1722,6 +1744,7 @@ public class GeminiPowerService extends AccessibilityService {
             }
             applyDynamicAccessibilityProfile(false, false);
             syncDoublePowerBridgeComponent(this, false);
+            KeepAliveShieldService.stopShield(this);
             TriggerActivity.pauseSystemSettingsIfPermitted(this);
             // Release any temporary screenshot file to keep RAM/storage footprint minimal
             try {
@@ -1735,6 +1758,7 @@ public class GeminiPowerService extends AccessibilityService {
             applyDynamicAccessibilityProfile(true, foregroundAppBlacklisted);
             setupAudioRecordingMonitor();
             initCtsTriggerModules();
+            KeepAliveShieldService.syncState(this);
             TriggerActivity.ensureSystemSettingsIfPermitted(this);
             UpdateNotificationHelper.schedulePeriodicAlarm(this);
             handler.removeCallbacks(periodicUpdateCheckRunnable);
@@ -2031,6 +2055,15 @@ public class GeminiPowerService extends AccessibilityService {
         VoiceAssistInvoker.warmUp();
         applyMasterSwitchStateInternal(masterOn);
         seedInitialForegroundApp();
+    }
+
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        super.onTaskRemoved(rootIntent);
+        if (masterEnabledCache) {
+            KeepAliveShieldService.syncState(this);
+            UpdateNotificationHelper.schedulePeriodicAlarm(this);
+        }
     }
 
     @Override
@@ -2383,15 +2416,16 @@ public class GeminiPowerService extends AccessibilityService {
         }
 
         // 3. First press: Zero-freeze instant Gemini launch!
-        // OriginOS 7 fast_freezer freezes Google's :search & :interactor PIDs (cgroup.freeze=1) for
-        // 1,000-1,500ms the instant Vivo Copilot opens. Waiting 30ms lets GLOBAL_ACTION_BACK dismiss
-        // Copilot cleanly and lets any initial freeze settle, then VoiceAssistInvoker.thawGoogleAssistant()
-        // synchronously unfreezes Google via GsaPublicContentProvider in ~2ms right before showSession!
+        // OriginOS 7 fast_freezer & ColorOS Athena freeze Google's :search & :interactor PIDs
+        // right when Copilot/Breeno opens. Pre-thaw Google at frame 0 before dismissing the native
+        // assistant, and allow Breeno slightly more time (~70ms vs 30ms on Vivo) to release mic focus!
         lastGeminiOpenTime = now;
         pendingGeminiLaunchRetry = false;
         handler.removeCallbacks(pendingGeminiLaunchRunnable);
+        VoiceAssistInvoker.thawGoogleAssistant(this);
         performGlobalAction(GLOBAL_ACTION_BACK);
-        handler.postDelayed(pendingGeminiLaunchRunnable, 30L);
+        long settleMs = RomProfile.isColorOs(this) ? 70L : 30L;
+        handler.postDelayed(pendingGeminiLaunchRunnable, settleMs);
     }
 
     private boolean pendingGeminiLaunchRetry = false;
@@ -2705,6 +2739,8 @@ public class GeminiPowerService extends AccessibilityService {
                 || p.equals("com.android.launcher3")
                 || p.equals("com.oplus.launcher")
                 || p.equals("com.oppo.launcher")
+                || p.equals("com.coloros.launcher")
+                || p.equals("com.oneplus.launcher")
                 || p.equals("com.miui.home")
                 || p.equals("com.google.android.apps.nexuslauncher")
                 || p.equals("com.sec.android.app.launcher")
@@ -2758,6 +2794,21 @@ public class GeminiPowerService extends AccessibilityService {
                 || "com.vivo.hiboard".equals(p)
                 || "com.vivo.globalsearch".equals(p)
                 || "com.vivo.globalanimation".equals(p)
+                || "com.oplus.systemui".equals(p)
+                || "com.oplus.gesture".equals(p)
+                || "com.oplus.smartsidebar".equals(p)
+                || "com.coloros.smartsidebar".equals(p)
+                || "com.oplus.floatassistant".equals(p)
+                || "com.coloros.floatassistant".equals(p)
+                || "com.oplus.aod".equals(p)
+                || "com.oplus.screenrecorder".equals(p)
+                || "com.oplus.exsystemservice".equals(p)
+                || "com.heytap.quicksearchbox".equals(p)
+                || "com.oplus.notificationmanager".equals(p)
+                || "com.oplus.screenshot".equals(p)
+                || "com.coloros.screenshot".equals(p)
+                || "com.oplus.deepthinker".equals(p)
+                || "com.coloros.assistantscreen".equals(p)
                 || p.contains("inputmethod")
                 || p.contains("gboard")
                 || p.contains("swiftkey")

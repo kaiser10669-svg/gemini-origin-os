@@ -75,6 +75,9 @@ public class InfoActivity extends Activity {
     private EliteUiComponents.SegmentedChoiceView dnsPresetBar;
     private EliteUiComponents.PrecisionSwitchView swTelemetryConsent;
     private TextView tvTelemetryConsentSub;
+    private TextView tvBatteryOptSub;
+    private TextView tvKeepAliveShieldSub;
+    private EliteUiComponents.PrecisionSwitchView swKeepAliveShield;
 
     // Live Back Tap Calibrator UI
     private View backTapPulseFill;
@@ -271,16 +274,16 @@ public class InfoActivity extends Activity {
         FrameLayout shell = new FrameLayout(this);
         shell.setBackgroundColor(EliteUiComponents.COL_BG);
 
-        // 0. Spatial Titanium & Optical Obsidian Live Backdrop (ON by default; matte saver toggled from header/Lab)
+        // 0. Spatial Titanium & Optical Obsidian Live Backdrop (AGSL Liquid Titanium default; matte saver toggled from header/Lab)
         videoBgView = new CinematicVideoBgView(this);
-        int bgTheme = GeminiPowerService.getPrefInt(
-                this, GeminiPowerService.PREF_BG_STYLE_V391, CinematicVideoBgView.THEME_ASTROLABE);
+        int bgTheme = getSavedBgTheme();
         videoBgView.setBackgroundTheme(bgTheme);
         boolean gyroOn = GeminiPowerService.isPrefEnabled(this, GeminiPowerService.PREF_GYRO_PARALLAX_V391, true);
         videoBgView.setGyroParallaxEnabled(gyroOn);
         boolean masterOnInit = GeminiPowerService.isMasterEnabled(this);
         boolean liveBgEnabled = masterOnInit && bgTheme != CinematicVideoBgView.THEME_STUDIO_MATTE;
         videoBgView.setLiveVideoEnabled(liveBgEnabled);
+        videoBgView.setActiveEnergy(masterOnInit);
         shell.addView(videoBgView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -457,7 +460,7 @@ public class InfoActivity extends Activity {
                     }
                 }
             }, 220L);
-        } else if (GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WHATS_NEW_SHOWN_CODE, 0) < 51) {
+        } else if (GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WHATS_NEW_SHOWN_CODE, 0) < 52) {
             anchor.postDelayed(new Runnable() {
                 @Override
                 public void run() {
@@ -556,9 +559,8 @@ public class InfoActivity extends Activity {
 
         bar.addView(brandCol);
 
-        // Quick 1-Tap Spatial Backdrop Toggle (Live Cosmic <-> Low-Power Studio Matte)
-        int initTheme = GeminiPowerService.getPrefInt(
-                this, GeminiPowerService.PREF_BG_STYLE_V391, CinematicVideoBgView.THEME_ASTROLABE);
+        // Quick 1-Tap Spatial Backdrop Toggle (Live Titanium/Cosmic <-> Low-Power Studio Matte)
+        int initTheme = getSavedBgTheme();
         boolean isLiveNow = initTheme != CinematicVideoBgView.THEME_STUDIO_MATTE;
         btnVideoToggle = new EliteUiComponents.MonochromeIconWell(
                 this,
@@ -641,25 +643,62 @@ public class InfoActivity extends Activity {
         return bar;
     }
 
+    private int getSavedBgTheme() {
+        android.content.SharedPreferences sp = GeminiPowerService.getPrefs(this);
+        if (sp.contains(GeminiPowerService.PREF_BG_STYLE_V57)) {
+            return sp.getInt(GeminiPowerService.PREF_BG_STYLE_V57, CinematicVideoBgView.THEME_TITANIUM);
+        }
+        // Migrate prior matte preference cleanly; otherwise elevate to flagship AGSL Liquid Titanium
+        int prev = sp.getInt(GeminiPowerService.PREF_BG_STYLE_V391, CinematicVideoBgView.THEME_TITANIUM);
+        int migrated = (prev == CinematicVideoBgView.THEME_STUDIO_MATTE)
+                ? CinematicVideoBgView.THEME_STUDIO_MATTE
+                : CinematicVideoBgView.THEME_TITANIUM;
+        sp.edit().putInt(GeminiPowerService.PREF_BG_STYLE_V57, migrated).apply();
+        return migrated;
+    }
+
+    private void saveBgTheme(int theme) {
+        GeminiPowerService.setPrefInt(this, GeminiPowerService.PREF_BG_STYLE_V57, theme);
+        GeminiPowerService.setPrefInt(this, GeminiPowerService.PREF_BG_STYLE_V391, theme);
+        if (theme != CinematicVideoBgView.THEME_STUDIO_MATTE) {
+            GeminiPowerService.setPrefInt(this, GeminiPowerService.PREF_LAST_LIVE_BG_THEME, theme);
+        }
+    }
+
     private void toggleHeaderBackdropMode() {
-        int cur = GeminiPowerService.getPrefInt(
-                this, GeminiPowerService.PREF_BG_STYLE_V391, CinematicVideoBgView.THEME_ASTROLABE);
-        int next = (cur == CinematicVideoBgView.THEME_STUDIO_MATTE)
-                ? CinematicVideoBgView.THEME_ASTROLABE
-                : CinematicVideoBgView.THEME_STUDIO_MATTE;
-        GeminiPowerService.setPrefInt(this, GeminiPowerService.PREF_BG_STYLE_V391, next);
+        int cur = getSavedBgTheme();
+        int next;
+        if (cur == CinematicVideoBgView.THEME_STUDIO_MATTE) {
+            int lastLive = GeminiPowerService.getPrefInt(
+                    this, GeminiPowerService.PREF_LAST_LIVE_BG_THEME, CinematicVideoBgView.THEME_TITANIUM);
+            next = (lastLive == CinematicVideoBgView.THEME_STUDIO_MATTE)
+                    ? CinematicVideoBgView.THEME_TITANIUM
+                    : lastLive;
+        } else {
+            GeminiPowerService.setPrefInt(this, GeminiPowerService.PREF_LAST_LIVE_BG_THEME, cur);
+            next = CinematicVideoBgView.THEME_STUDIO_MATTE;
+        }
+        saveBgTheme(next);
         boolean masterOn = GeminiPowerService.isMasterEnabled(this);
         if (videoBgView != null) {
             videoBgView.setBackgroundTheme(next);
             videoBgView.setLiveVideoEnabled(masterOn && next != CinematicVideoBgView.THEME_STUDIO_MATTE);
+            videoBgView.setActiveEnergy(masterOn);
         }
         updateVideoToggleIcon();
         showObsidianBanner(
                 next == CinematicVideoBgView.THEME_STUDIO_MATTE
                         ? "Режим экономии: матовый графит"
-                        : "Живой оптический фон включён",
+                        : ("Живой фон: " + getBgThemeDisplayName(next)),
                 next != CinematicVideoBgView.THEME_STUDIO_MATTE
         );
+    }
+
+    private static String getBgThemeDisplayName(int theme) {
+        if (theme == CinematicVideoBgView.THEME_SILK) return "Гаргантюа";
+        if (theme == CinematicVideoBgView.THEME_ASTROLABE) return "Аврора";
+        if (theme == CinematicVideoBgView.THEME_STUDIO_MATTE) return "Матовый";
+        return "Жидкий титан";
     }
 
     private void showObsidianBanner(String text, boolean positive) {
@@ -709,10 +748,10 @@ public class InfoActivity extends Activity {
         if (btnVideoToggle == null) {
             return;
         }
-        int cur = GeminiPowerService.getPrefInt(
-                this, GeminiPowerService.PREF_BG_STYLE_V391, CinematicVideoBgView.THEME_ASTROLABE);
+        int cur = getSavedBgTheme();
         boolean active = GeminiPowerService.isMasterEnabled(this)
-                && cur != CinematicVideoBgView.THEME_STUDIO_MATTE;
+                && cur != CinematicVideoBgView.THEME_STUDIO_MATTE
+                && (videoBgView == null || !videoBgView.isBatterySaverPausingLive());
         btnVideoToggle.setIconState(
                 active ? EliteUiComponents.ICON_PAUSE : EliteUiComponents.ICON_PLAY,
                 active
@@ -1963,11 +2002,9 @@ public class InfoActivity extends Activity {
         styleContent.addView(createRowDivider(dpInt(16)));
         styleContent.addView(createGlassStudioRow());
 
-        int curBg = GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_BG_STYLE_V391, CinematicVideoBgView.THEME_ASTROLABE);
+        int curBg = getSavedBgTheme();
         int curGlass = GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_GLASS_PRESET, EliteUiComponents.GLASS_BALANCED);
-        String themeLbl = (curBg == CinematicVideoBgView.THEME_SILK) ? "Гаргантюа"
-                : (curBg == CinematicVideoBgView.THEME_NEBULA ? "Небула"
-                : (curBg == CinematicVideoBgView.THEME_STUDIO_MATTE ? "Матовый" : "Аврора"));
+        String themeLbl = getBgThemeDisplayName(curBg);
         String glassLbl = (curGlass == EliteUiComponents.GLASS_LIGHT) ? "Лёгкое"
                 : (curGlass == EliteUiComponents.GLASS_CONTRAST ? "Контраст" : "Баланс");
         page.addView(createCollapsibleSheet(
@@ -2064,6 +2101,113 @@ public class InfoActivity extends Activity {
                 }
         );
         page.addView(createCompactGrid2Col(tileGuide, tileScript));
+
+        // Anti-Sleep & Background Resilience Sheet (especially critical for OPPO/OnePlus ColorOS Athena)
+        String osNameSys = RomProfile.getOsShortLabel(this);
+        page.addView(createSectionCaption("Анти-сон и защита службы (" + osNameSys + ")"));
+        LinearLayout antiSleepSheet = createMachinedSheet();
+
+        LinearLayout shieldRow = new LinearLayout(this);
+        shieldRow.setOrientation(LinearLayout.HORIZONTAL);
+        shieldRow.setGravity(Gravity.CENTER_VERTICAL);
+        shieldRow.setPadding(dpInt(16), dpInt(14), dpInt(16), dpInt(14));
+        shieldRow.addView(new EliteUiComponents.MonochromeIconWell(this, EliteUiComponents.ICON_LOCK_SHIELD, 34, true));
+
+        LinearLayout shieldCol = new LinearLayout(this);
+        shieldCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        shLp.setMargins(dpInt(14), 0, dpInt(10), 0);
+        shieldCol.setLayoutParams(shLp);
+
+        TextView tvShieldTitle = new TextView(this);
+        tvShieldTitle.setText("Щит от выгрузки (" + (RomProfile.isColorOs(this) ? "ColorOS Athena" : "OriginOS PEM") + ")");
+        AppTypography.applyRowTitle(tvShieldTitle);
+        shieldCol.addView(tvShieldTitle);
+
+        tvKeepAliveShieldSub = new TextView(this);
+        tvKeepAliveShieldSub.setText(GeminiPowerService.isKeepAliveShieldEnabled(this)
+                ? "Включён · удерживает службу от сна (уведомление тихое, канал можно скрыть)"
+                : "Выключен · включите, если система усыпляет жесты или кнопку питания");
+        AppTypography.applyBody(tvKeepAliveShieldSub);
+        tvKeepAliveShieldSub.setPadding(0, dpInt(2), 0, 0);
+        shieldCol.addView(tvKeepAliveShieldSub);
+        shieldRow.addView(shieldCol);
+
+        swKeepAliveShield = new EliteUiComponents.PrecisionSwitchView(
+                this, GeminiPowerService.isKeepAliveShieldEnabled(this)
+        );
+        swKeepAliveShield.setOnToggleListener(new EliteUiComponents.PrecisionSwitchView.OnToggleListener() {
+            @Override
+            public void onToggle(boolean checked) {
+                HapticEngine.playClick(InfoActivity.this);
+                GeminiPowerService.setKeepAliveShieldEnabled(InfoActivity.this, checked);
+                updateStatusIndicators();
+                showObsidianBanner(
+                        checked ? "Щит от сна активирован" : "Щит от сна отключён",
+                        checked
+                );
+            }
+        });
+        shieldRow.addView(swKeepAliveShield);
+        shieldRow.setClickable(true);
+        shieldRow.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                boolean next = !swKeepAliveShield.isChecked();
+                swKeepAliveShield.setChecked(next, true);
+                HapticEngine.playClick(InfoActivity.this, v);
+                GeminiPowerService.setKeepAliveShieldEnabled(InfoActivity.this, next);
+                updateStatusIndicators();
+                showObsidianBanner(
+                        next ? "Щит от сна активирован" : "Щит от сна отключён",
+                        next
+                );
+            }
+        });
+        antiSleepSheet.addView(shieldRow);
+        antiSleepSheet.addView(createRowDivider(dpInt(64)));
+
+        LinearLayout batRow = new LinearLayout(this);
+        batRow.setOrientation(LinearLayout.HORIZONTAL);
+        batRow.setGravity(Gravity.CENTER_VERTICAL);
+        batRow.setPadding(dpInt(16), dpInt(14), dpInt(16), dpInt(14));
+        batRow.setClickable(true);
+        batRow.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                GeminiPowerService.performHaptic(InfoActivity.this);
+                RomProfile.requestIgnoreBatteryOptimizations(InfoActivity.this);
+            }
+        });
+        batRow.addView(new EliteUiComponents.MonochromeIconWell(this, EliteUiComponents.ICON_BATTERY_BOLT, 34, false));
+
+        LinearLayout batCol = new LinearLayout(this);
+        batCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams batLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        batLp.setMargins(dpInt(14), 0, dpInt(8), 0);
+        batCol.setLayoutParams(batLp);
+
+        TextView tvBatTitle = new TextView(this);
+        tvBatTitle.setText("Батарея без ограничений и автозапуск");
+        AppTypography.applyRowTitle(tvBatTitle);
+        batCol.addView(tvBatTitle);
+
+        tvBatteryOptSub = new TextView(this);
+        tvBatteryOptSub.setText(RomProfile.isIgnoringBatteryOptimizations(this)
+                ? "Doze отключён ✓ · тапните для проверки автозапуска " + osNameSys
+                : "Ограничено системой — нажмите, чтобы разрешить фоновую работу");
+        AppTypography.applyBody(tvBatteryOptSub);
+        tvBatteryOptSub.setPadding(0, dpInt(2), 0, 0);
+        batCol.addView(tvBatteryOptSub);
+        batRow.addView(batCol);
+
+        TextView batChev = new TextView(this);
+        batChev.setText("›");
+        batChev.setTextSize(20f);
+        batChev.setTextColor(EliteUiComponents.COL_TERTIARY);
+        batRow.addView(batChev);
+        antiSleepSheet.addView(batRow);
+        page.addView(antiSleepSheet);
 
         page.addView(createSectionCaption("Диагностика, профиль и OTA"));
 
@@ -2900,6 +3044,8 @@ public class InfoActivity extends Activity {
         }
         ShizukuHelper.tryRequestBinderSync(this);
         TriggerActivity.ensureSystemSettingsIfPermitted(this);
+        TriggerActivity.healAccessibilityIfDeadAsync(this, false);
+        KeepAliveShieldService.syncState(this);
         GeminiPowerService.reloadTriggerConfigs();
         updateStatusIndicators();
         SetupGuideDialog.refreshIfShowing();
@@ -2917,6 +3063,8 @@ public class InfoActivity extends Activity {
         GeminiPowerService.setBackTapPulseListener(backTapPulseListener);
         ShizukuHelper.tryRequestBinderSync(this);
         TriggerActivity.ensureSystemSettingsIfPermitted(this);
+        TriggerActivity.healAccessibilityIfDeadAsync(this, false);
+        KeepAliveShieldService.syncState(this);
         GeminiPowerService.reloadTriggerConfigs();
         updateStatusIndicators();
         SetupGuideDialog.refreshIfShowing();
@@ -2985,10 +3133,10 @@ public class InfoActivity extends Activity {
         HapticEngine.playReactorIgnite(this, enabled);
         GeminiPowerService.setMasterEnabled(this, enabled);
         if (videoBgView != null) {
-            int bgStyle = GeminiPowerService.getPrefInt(
-                    this, GeminiPowerService.PREF_BG_STYLE_V391, CinematicVideoBgView.THEME_ASTROLABE);
+            int bgStyle = getSavedBgTheme();
             boolean wantVideo = enabled && bgStyle != CinematicVideoBgView.THEME_STUDIO_MATTE;
             videoBgView.setLiveVideoEnabled(wantVideo);
+            videoBgView.setActiveEnergy(enabled);
         }
         updateVideoToggleIcon();
         if (!enabled) {
@@ -3127,14 +3275,34 @@ public class InfoActivity extends Activity {
                     : "Перехваты, сенсоры и оверлеи остановлены");
         }
         if (videoBgView != null) {
-            int bgStyle = GeminiPowerService.getPrefInt(
-                    this, GeminiPowerService.PREF_BG_STYLE_V391, CinematicVideoBgView.THEME_ASTROLABE);
+            int bgStyle = getSavedBgTheme();
             boolean wantVideo = masterOn && bgStyle != CinematicVideoBgView.THEME_STUDIO_MATTE;
             if (videoBgView.isLiveVideoEnabled() != wantVideo) {
                 videoBgView.setLiveVideoEnabled(wantVideo);
             }
+            videoBgView.setActiveEnergy(masterOn);
         }
         updateVideoToggleIcon();
+        if (tvBatteryOptSub != null) {
+            boolean dozeOk = RomProfile.isIgnoringBatteryOptimizations(this);
+            tvBatteryOptSub.setText(dozeOk
+                    ? "Doze отключён ✓ · тапните для проверки автозапуска " + RomProfile.getOsShortLabel(this)
+                    : "Ограничено системой — нажмите, чтобы разрешить фоновую работу");
+            tvBatteryOptSub.setTextColor(dozeOk ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_LED_AMBER);
+        }
+        if (swKeepAliveShield != null) {
+            boolean shieldOn = GeminiPowerService.isKeepAliveShieldEnabled(this);
+            if (swKeepAliveShield.isChecked() != shieldOn) {
+                swKeepAliveShield.setChecked(shieldOn, false);
+            }
+            if (tvKeepAliveShieldSub != null) {
+                tvKeepAliveShieldSub.setText(shieldOn
+                        ? (KeepAliveShieldService.isRunning()
+                                ? "Активен ✓ · служба защищена от сна (канал можно скрыть в шторке)"
+                                : "Включён · защита активируется при включённом Master Switch")
+                        : "Выключен · включите, если система усыпляет жесты или кнопку питания");
+            }
+        }
         if (tvBlacklistSub != null) {
             int blkCount = GeminiPowerService.getExcludedPackages(this).size();
             tvBlacklistSub.setText("Авто-пауза перехватов и сенсоров (" + blkCount + " в списке)");
@@ -4849,7 +5017,7 @@ public class InfoActivity extends Activity {
             dialog.getWindow().setDimAmount(0.74f);
         }
 
-        final int verCodeToSave = (int) Math.max(51L, AppUpdateManager.getCurrentVersionCode(this));
+        final int verCodeToSave = (int) Math.max(52L, AppUpdateManager.getCurrentVersionCode(this));
         final Runnable markShown = new Runnable() {
             @Override
             public void run() {
@@ -5081,33 +5249,33 @@ public class InfoActivity extends Activity {
         box.addView(tvT);
 
         TextView tvS = new TextView(this);
-        tvS.setText("Кристальный космический фон включён по умолчанию · режим «Матовый» экономит заряд");
+        tvS.setText("«Титан» — GPU-шейдер 120 FPS с откликом на гироскоп · автопауза при экономии заряда");
         AppTypography.applyBody(tvS);
         tvS.setPadding(0, dpInt(2), 0, dpInt(10));
         box.addView(tvS);
 
-        int savedTheme = GeminiPowerService.getPrefInt(
-                this, GeminiPowerService.PREF_BG_STYLE_V391, CinematicVideoBgView.THEME_ASTROLABE);
-        int pickerIdx = (savedTheme == CinematicVideoBgView.THEME_SILK) ? 1
-                : (savedTheme == CinematicVideoBgView.THEME_NEBULA ? 2
+        int savedTheme = getSavedBgTheme();
+        int pickerIdx = (savedTheme == CinematicVideoBgView.THEME_ASTROLABE) ? 1
+                : (savedTheme == CinematicVideoBgView.THEME_SILK ? 2
                 : (savedTheme == CinematicVideoBgView.THEME_STUDIO_MATTE ? 3 : 0));
         EliteUiComponents.SegmentedChoiceView picker = new EliteUiComponents.SegmentedChoiceView(
                 this,
-                new String[]{"Аврора", "Гаргантюа", "Небула", "Матовый"},
+                new String[]{"Титан", "Аврора", "Гаргантюа", "Матовый"},
                 pickerIdx
         );
         picker.setOnChoiceSelectedListener(new EliteUiComponents.SegmentedChoiceView.OnChoiceSelectedListener() {
             @Override
             public void onChoiceSelected(int index) {
-                int mapped = (index == 1) ? CinematicVideoBgView.THEME_SILK
-                        : (index == 2 ? CinematicVideoBgView.THEME_NEBULA
-                        : (index == 3 ? CinematicVideoBgView.THEME_STUDIO_MATTE : CinematicVideoBgView.THEME_ASTROLABE));
-                GeminiPowerService.setPrefInt(InfoActivity.this, GeminiPowerService.PREF_BG_STYLE_V391, mapped);
+                int mapped = (index == 1) ? CinematicVideoBgView.THEME_ASTROLABE
+                        : (index == 2 ? CinematicVideoBgView.THEME_SILK
+                        : (index == 3 ? CinematicVideoBgView.THEME_STUDIO_MATTE : CinematicVideoBgView.THEME_TITANIUM));
+                saveBgTheme(mapped);
                 HapticEngine.playClick(InfoActivity.this);
                 if (videoBgView != null) {
                     videoBgView.setBackgroundTheme(mapped);
                     boolean masterOn = GeminiPowerService.isMasterEnabled(InfoActivity.this);
                     videoBgView.setLiveVideoEnabled(masterOn && mapped != CinematicVideoBgView.THEME_STUDIO_MATTE);
+                    videoBgView.setActiveEnergy(masterOn);
                 }
                 updateVideoToggleIcon();
             }
@@ -5139,13 +5307,14 @@ public class InfoActivity extends Activity {
         col.setLayoutParams(colLp);
 
         TextView tvT = new TextView(this);
-        tvT.setText("Фикс уведомлений и пушей Vivo");
+        tvT.setText("Фикс уведомлений и сна " + RomProfile.getOsShortLabel(this));
         AppTypography.applyRowTitle(tvT);
         col.addView(tvT);
 
         int found = OriginOsTweaksEngine.scanInstalledPushApps(this).size();
         TextView tvS = new TextView(this);
-        tvS.setText("Снять усыпление Vivo PEM для Telegram, банков и почты (" + found + " найд.)");
+        String killerName = RomProfile.isColorOs(this) ? "ColorOS Athena" : "Vivo PEM";
+        tvS.setText("Снять усыпление " + killerName + " для Telegram, банков и KaiAssist (" + found + " найд.)");
         AppTypography.applyBody(tvS);
         tvS.setPadding(0, dpInt(2), 0, 0);
         col.addView(tvS);

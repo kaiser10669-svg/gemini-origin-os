@@ -299,7 +299,7 @@ public final class AppUpdateManager {
 
                     postCheck(callback, true, info, null);
                 } catch (Throwable t) {
-                    postCheck(callback, false, null, "Нет связи с kaistudio.ru: " + t.getClass().getSimpleName());
+                    postCheck(callback, false, null, formatNetworkError(appCtx, t, "Нет связи с kaistudio.ru"));
                 } finally {
                     if (conn != null) {
                         conn.disconnect();
@@ -401,7 +401,7 @@ public final class AppUpdateManager {
                     if (tmpFile.exists()) {
                         tmpFile.delete();
                     }
-                    postDownloadComplete(callback, false, "Ошибка загрузки: " + t.getMessage());
+                    postDownloadComplete(callback, false, formatNetworkError(appCtx, t, "Ошибка загрузки"));
                 } finally {
                     if (conn != null) {
                         conn.disconnect();
@@ -409,6 +409,40 @@ public final class AppUpdateManager {
                 }
             }
         });
+    }
+
+    /**
+     * Produces an actionable Russian network diagnostic message when OTA check/download fails
+     * (detects offline state and broken/unresponsive custom Private DNS hostnames like dns.magicdns.ru).
+     */
+    public static String formatNetworkError(Context context, Throwable t, String prefix) {
+        try {
+            android.net.ConnectivityManager cm =
+                    (android.net.ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null && cm.getActiveNetwork() == null) {
+                return "Нет подключения к интернету (проверьте Wi-Fi или мобильную сеть).";
+            }
+        } catch (Throwable ignored) {
+        }
+        boolean dnsOrConnectError = (t instanceof java.net.UnknownHostException)
+                || (t instanceof java.net.SocketTimeoutException)
+                || (t instanceof java.net.ConnectException)
+                || (t != null && t.getCause() instanceof java.net.UnknownHostException);
+        if (dnsOrConnectError && context != null) {
+            try {
+                String mode = Settings.Global.getString(context.getContentResolver(), "private_dns_mode");
+                String host = Settings.Global.getString(context.getContentResolver(), "private_dns_specifier");
+                if ("hostname".equalsIgnoreCase(mode) && host != null && !host.trim().isEmpty()) {
+                    return prefix + ": не отвечает ваш Частный DNS (" + host.trim()
+                            + "). Отключите или смените DNS во вкладке Лаборатория.";
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        String detail = (t != null && t.getMessage() != null && !t.getMessage().trim().isEmpty())
+                ? t.getMessage().trim()
+                : (t != null ? t.getClass().getSimpleName() : "network_error");
+        return prefix + ": " + detail;
     }
 
     public static boolean canInstallPackages(Context context) {

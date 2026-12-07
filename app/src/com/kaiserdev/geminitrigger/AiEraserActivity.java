@@ -22,6 +22,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.text.InputType;
 import android.view.Gravity;
@@ -131,11 +132,15 @@ public class AiEraserActivity extends Activity {
     private RectF cachedFaceBoxImg = null;
     private long cachedFaceBitmapKey = -1L;
 
-    // Eraser Sub-Mode tabs (Умный выбор | Прохожие | Кисть)
+    // Eraser Sub-Mode tabs (Умный | Прохожие | Кисть | Блюр)
     private TextView tabSmart;
     private TextView tabPeople;
     private TextView tabBrush;
+    private TextView tabPrivacy;
+    private TextView btnPrivacyStyle;
     private int activeMode = AiEraserCanvasView.MODE_SMART;
+    private boolean privacyModeActive = false;
+    private boolean privacyMosaicStyle = false;
     private boolean autoEraseEnabled = true;
     private boolean useUltraDiffusion = false;
 
@@ -372,6 +377,7 @@ public class AiEraserActivity extends Activity {
             public void onBrushStrokeCompleted(boolean hasMask) {
                 hideKeyboard();
                 if (studioMode == AiPromptPresets.STUDIO_ERASER
+                        && !privacyModeActive
                         && hasMask && autoEraseEnabled && !isBusy
                         && AiModelManager.isLamaReady(AiEraserActivity.this)) {
                     scheduleAutoErase(240L);
@@ -693,6 +699,20 @@ public class AiEraserActivity extends Activity {
         });
         brushSubBar.addView(btnBrushTrim);
 
+        btnPrivacyStyle = createMiniChip("Блюр");
+        btnPrivacyStyle.setVisibility(View.GONE);
+        btnPrivacyStyle.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                HapticEngine.playDockTick(AiEraserActivity.this, v);
+                privacyMosaicStyle = !privacyMosaicStyle;
+                refreshPrivacyStyleChip();
+                updateFloatingHint();
+                updateActionButtons();
+            }
+        });
+        brushSubBar.addView(btnPrivacyStyle);
+
         brushSlider = new SeekBar(this);
         brushSlider.setMax(64); // 8..72 dp
         brushSlider.setProgress(20); // 28 dp
@@ -743,12 +763,27 @@ public class AiEraserActivity extends Activity {
         mbLp.setMargins(0, 0, 0, dpInt(9));
         eraserModeBar.setLayoutParams(mbLp);
 
-        tabSmart = createModeTab("Умный выбор", AiEraserCanvasView.MODE_SMART);
+        tabSmart = createModeTab("Умный", AiEraserCanvasView.MODE_SMART);
         tabPeople = createModeTab("Прохожие", AiEraserCanvasView.MODE_PEOPLE);
         tabBrush = createModeTab("Кисть", AiEraserCanvasView.MODE_BRUSH);
+        tabPrivacy = new TextView(this);
+        tabPrivacy.setText("Блюр");
+        tabPrivacy.setGravity(Gravity.CENTER);
+        tabPrivacy.setSingleLine(true);
+        tabPrivacy.setTextSize(12.5f);
+        tabPrivacy.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+        tabPrivacy.setClickable(true);
+        tabPrivacy.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                HapticEngine.playDockTick(AiEraserActivity.this, v);
+                applyPrivacyModeUi();
+            }
+        });
         eraserModeBar.addView(tabSmart);
         eraserModeBar.addView(tabPeople);
         eraserModeBar.addView(tabBrush);
+        eraserModeBar.addView(tabPrivacy);
         editorControlsPanel.addView(eraserModeBar);
 
         // Row 3b: Generative AI Studio Panel (Scene Swap / Replace / Style Makeover)
@@ -1047,8 +1082,16 @@ public class AiEraserActivity extends Activity {
             canvasView.setMaskTintMode(AiEraserCanvasView.MASK_TINT_ERASE);
             canvasView.setFaceLockOverlayRect(null);
             btnClearMask.setVisibility(View.VISIBLE);
-            applyModeUi(activeMode == AiEraserCanvasView.MODE_VIEW_ONLY ? AiEraserCanvasView.MODE_SMART : activeMode, false);
+            if (privacyModeActive) {
+                applyPrivacyModeUi();
+            } else {
+                applyModeUi(activeMode == AiEraserCanvasView.MODE_VIEW_ONLY ? AiEraserCanvasView.MODE_SMART : activeMode, false);
+            }
         } else {
+            privacyModeActive = false;
+            if (btnPrivacyStyle != null) {
+                btnPrivacyStyle.setVisibility(View.GONE);
+            }
             btnAutoToggle.setVisibility(View.GONE);
             canvasView.clearDetectedPeople();
 
@@ -1284,14 +1327,19 @@ public class AiEraserActivity extends Activity {
 
     private void applyModeUi(int mode, boolean triggerScan) {
         cancelPendingAutoErase();
+        this.privacyModeActive = false;
         this.activeMode = mode;
         canvasView.setMode(mode);
 
         styleModeTab(tabSmart, mode == AiEraserCanvasView.MODE_SMART);
         styleModeTab(tabPeople, mode == AiEraserCanvasView.MODE_PEOPLE);
         styleModeTab(tabBrush, mode == AiEraserCanvasView.MODE_BRUSH);
+        styleModeTab(tabPrivacy, false);
 
         brushSubBar.setVisibility(mode == AiEraserCanvasView.MODE_BRUSH ? View.VISIBLE : View.GONE);
+        if (btnPrivacyStyle != null) {
+            btnPrivacyStyle.setVisibility(View.GONE);
+        }
         btnAutoToggle.setVisibility(mode == AiEraserCanvasView.MODE_PEOPLE ? View.GONE : View.VISIBLE);
 
         if (mode != AiEraserCanvasView.MODE_PEOPLE) {
@@ -1301,6 +1349,36 @@ public class AiEraserActivity extends Activity {
         }
         updateFloatingHint();
         updateActionButtons();
+    }
+
+    private void applyPrivacyModeUi() {
+        cancelPendingAutoErase();
+        this.privacyModeActive = true;
+        this.activeMode = AiEraserCanvasView.MODE_BRUSH;
+        canvasView.clearDetectedPeople();
+        canvasView.setMode(AiEraserCanvasView.MODE_BRUSH);
+        canvasView.setBrushEraseMask(false);
+        refreshBrushModeChips();
+
+        styleModeTab(tabSmart, false);
+        styleModeTab(tabPeople, false);
+        styleModeTab(tabBrush, false);
+        styleModeTab(tabPrivacy, true);
+
+        brushSubBar.setVisibility(View.VISIBLE);
+        if (btnPrivacyStyle != null) {
+            btnPrivacyStyle.setVisibility(View.VISIBLE);
+            refreshPrivacyStyleChip();
+        }
+        btnAutoToggle.setVisibility(View.GONE);
+        updateFloatingHint();
+        updateActionButtons();
+    }
+
+    private void refreshPrivacyStyleChip() {
+        if (btnPrivacyStyle == null) return;
+        btnPrivacyStyle.setText(privacyMosaicStyle ? "Мозаика" : "Блюр");
+        styleSmallToggleChip(btnPrivacyStyle, true, privacyMosaicStyle ? 0xFFC084FC : EliteUiComponents.COL_CYAN_ICE);
     }
 
     private void styleModeTab(TextView tv, boolean active) {
@@ -1636,6 +1714,16 @@ public class AiEraserActivity extends Activity {
             return;
         }
 
+        if (privacyModeActive) {
+            if (canvasView.hasMask()) {
+                tvFloatingHint.setText(privacyMosaicStyle
+                        ? "Мозаика: нажмите «Скрыть» · мгновенно без ИИ"
+                        : "Приватный блюр: нажмите «Скрыть» · мгновенно без ИИ");
+            } else {
+                tvFloatingHint.setText("Закрасьте номер авто, карту или лицо · мгновенно без ИИ");
+            }
+            return;
+        }
         if (activeMode == AiEraserCanvasView.MODE_SMART) {
             if (canvasView.hasMask()) {
                 tvFloatingHint.setText("Можно добавить ещё объект или нажать «Стереть»");
@@ -2167,10 +2255,197 @@ public class AiEraserActivity extends Activity {
 
     private void onPrimaryCtaClicked() {
         if (studioMode == AiPromptPresets.STUDIO_ERASER) {
-            onEraseClicked();
+            if (privacyModeActive) {
+                onPrivacyBlurClicked();
+            } else {
+                onEraseClicked();
+            }
         } else {
             onStudioGenerateClicked();
         }
+    }
+
+    /**
+     * Instant local CPU Privacy Blur / Pixel Mosaic over painted mask region (~15-35 ms,
+     * requires zero AI model download and consumes zero Pro credits). Supports full Undo/Redo,
+     * Before/After curtain, Save to Gallery, and instant Share.
+     */
+    private void onPrivacyBlurClicked() {
+        if (isBusy) return;
+        final Bitmap current = getCurrentBitmap();
+        if (current == null) {
+            openImagePicker();
+            return;
+        }
+        if (!canvasView.hasMask()) {
+            Toast.makeText(this, "Закрасьте область, которую нужно скрыть", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final Bitmap maskCopy = canvasView.copyMaskBitmap();
+        if (maskCopy == null) return;
+        final boolean useMosaic = privacyMosaicStyle;
+
+        isBusy = true;
+        canvasView.setProcessing(true);
+        btnErase.setText(useMosaic ? "Мозаика..." : "Размытие...");
+        tvStatusTelemetry.setText(useMosaic ? "ПРИВАТНОСТЬ · МОЗАИКА..." : "ПРИВАТНОСТЬ · БЛЮР...");
+        updateActionButtons();
+
+        worker.execute(new Runnable() {
+            @Override
+            public void run() {
+                long t0 = SystemClock.elapsedRealtime();
+                Bitmap outBmp = null;
+                String err = null;
+                try {
+                    outBmp = applyPrivacyFilterToMask(current, maskCopy, useMosaic);
+                } catch (Throwable t) {
+                    err = t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
+                } finally {
+                    maskCopy.recycle();
+                }
+                final Bitmap finalBmp = outBmp;
+                final String finalErr = err;
+                final long elapsedMs = Math.max(1L, SystemClock.elapsedRealtime() - t0);
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        isBusy = false;
+                        canvasView.setProcessing(false);
+                        if (isFinishing() || isDestroyed()) {
+                            if (finalBmp != null && !finalBmp.isRecycled()) finalBmp.recycle();
+                            return;
+                        }
+                        if (finalBmp == null) {
+                            tvStatusTelemetry.setText("ОШИБКА ОБРАБОТКИ");
+                            Toast.makeText(AiEraserActivity.this,
+                                    "Ошибка блюра: " + (finalErr != null ? finalErr : "неизвестно"),
+                                    Toast.LENGTH_SHORT).show();
+                            updateFloatingHint();
+                            updateActionButtons();
+                            return;
+                        }
+                        HapticEngine.playReactorIgnite(AiEraserActivity.this, true);
+                        pushHistoryBitmap(finalBmp);
+                        currentBitmapKey = bitmapKeyGen.incrementAndGet();
+                        AiSmartSegmenter.invalidateEmbeddingCache();
+                        canvasView.clearDetectedPeople();
+                        canvasView.setBitmaps(finalBmp, originalBitmap, false, true);
+                        tvStatusTelemetry.setText(String.format(Locale.US,
+                                "%d×%d · %s ЗА %d мс",
+                                finalBmp.getWidth(), finalBmp.getHeight(),
+                                useMosaic ? "МОЗАИКА" : "БЛЮР", elapsedMs));
+                        updateFloatingHint();
+                        updateActionButtons();
+                    }
+                });
+            }
+        });
+    }
+
+    private static Bitmap applyPrivacyFilterToMask(Bitmap src, Bitmap mask, boolean mosaic) {
+        int w = src.getWidth();
+        int h = src.getHeight();
+        Bitmap result = src.copy(Bitmap.Config.ARGB_8888, true);
+
+        // Compute tight mask bounding box so we only process the painted area
+        int[] maskPx = new int[w * h];
+        mask.getPixels(maskPx, 0, w, 0, 0, w, h);
+        int minX = w, minY = h, maxX = -1, maxY = -1;
+        for (int y = 0; y < h; y++) {
+            int rowOff = y * w;
+            for (int x = 0; x < w; x++) {
+                if (((maskPx[rowOff + x] >>> 24) & 0xFF) > 12) {
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
+                }
+            }
+        }
+        if (maxX < minX || maxY < minY) {
+            return result;
+        }
+
+        int pad = Math.max(18, Math.min(w, h) / 36);
+        int x0 = Math.max(0, minX - pad);
+        int y0 = Math.max(0, minY - pad);
+        int x1 = Math.min(w - 1, maxX + pad);
+        int y1 = Math.min(h - 1, maxY + pad);
+        int rw = x1 - x0 + 1;
+        int rh = y1 - y0 + 1;
+
+        int[] srcRegion = new int[rw * rh];
+        src.getPixels(srcRegion, 0, rw, x0, y0, rw, rh);
+        int[] fxRegion = new int[rw * rh];
+
+        if (mosaic) {
+            int block = Math.max(12, Math.min(w, h) / 44);
+            for (int by = 0; by < rh; by += block) {
+                int byEnd = Math.min(rh, by + block);
+                for (int bx = 0; bx < rw; bx += block) {
+                    int bxEnd = Math.min(rw, bx + block);
+                    long sr = 0, sg = 0, sb = 0;
+                    int cnt = 0;
+                    for (int yy = by; yy < byEnd; yy++) {
+                        int off = yy * rw;
+                        for (int xx = bx; xx < bxEnd; xx++) {
+                            int c = srcRegion[off + xx];
+                            sr += (c >> 16) & 0xFF;
+                            sg += (c >> 8) & 0xFF;
+                            sb += c & 0xFF;
+                            cnt++;
+                        }
+                    }
+                    int avg = cnt > 0
+                            ? (0xFF000000 | ((int) (sr / cnt) << 16) | ((int) (sg / cnt) << 8) | (int) (sb / cnt))
+                            : 0xFF000000;
+                    for (int yy = by; yy < byEnd; yy++) {
+                        int off = yy * rw;
+                        for (int xx = bx; xx < bxEnd; xx++) {
+                            fxRegion[off + xx] = avg;
+                        }
+                    }
+                }
+            }
+        } else {
+            // Fast silky privacy blur: 10x bilinear downscale + upscale + 2-pass box smoothing
+            int scaleDiv = Math.max(8, Math.min(18, Math.min(w, h) / 72));
+            int sw = Math.max(2, rw / scaleDiv);
+            int sh = Math.max(2, rh / scaleDiv);
+            Bitmap crop = Bitmap.createBitmap(srcRegion, rw, rh, Bitmap.Config.ARGB_8888);
+            Bitmap tiny = Bitmap.createScaledBitmap(crop, sw, sh, true);
+            Bitmap smooth = Bitmap.createScaledBitmap(tiny, rw, rh, true);
+            smooth.getPixels(fxRegion, 0, rw, 0, 0, rw, rh);
+            crop.recycle();
+            tiny.recycle();
+            smooth.recycle();
+        }
+
+        // Composite blurred/mosaic pixels strictly through the soft painted mask alpha
+        int[] outRegion = new int[rw * rh];
+        result.getPixels(outRegion, 0, rw, x0, y0, rw, rh);
+        for (int yy = 0; yy < rh; yy++) {
+            int mRow = (y0 + yy) * w + x0;
+            int rRow = yy * rw;
+            for (int xx = 0; xx < rw; xx++) {
+                int ma = (maskPx[mRow + xx] >>> 24) & 0xFF;
+                if (ma <= 8) continue;
+                int fx = fxRegion[rRow + xx];
+                if (ma >= 245) {
+                    outRegion[rRow + xx] = fx;
+                } else {
+                    int orig = outRegion[rRow + xx];
+                    int inv = 255 - ma;
+                    int r = (((fx >> 16) & 0xFF) * ma + ((orig >> 16) & 0xFF) * inv) / 255;
+                    int g = (((fx >> 8) & 0xFF) * ma + ((orig >> 8) & 0xFF) * inv) / 255;
+                    int b = ((fx & 0xFF) * ma + (orig & 0xFF) * inv) / 255;
+                    outRegion[rRow + xx] = 0xFF000000 | (r << 16) | (g << 8) | b;
+                }
+            }
+        }
+        result.setPixels(outRegion, 0, rw, x0, y0, rw, rh);
+        return result;
     }
 
     private void onStudioGenerateClicked() {
@@ -2660,7 +2935,9 @@ public class AiEraserActivity extends Activity {
 
         boolean canRunPrimary;
         if (studioMode == AiPromptPresets.STUDIO_ERASER) {
-            canRunPrimary = !isBusy && hasImg && hasMask && AiModelManager.isLamaReady(this);
+            canRunPrimary = privacyModeActive
+                    ? (!isBusy && hasImg && hasMask)
+                    : (!isBusy && hasImg && hasMask && AiModelManager.isLamaReady(this));
         } else if (!ultraReady) {
             // Allow tapping CTA to open Ultra AI download dialog directly!
             canRunPrimary = !isBusy && hasImg;
@@ -2688,7 +2965,9 @@ public class AiEraserActivity extends Activity {
 
         if (!isBusy) {
             if (studioMode == AiPromptPresets.STUDIO_ERASER) {
-                if (activeMode == AiEraserCanvasView.MODE_PEOPLE) {
+                if (privacyModeActive) {
+                    btnErase.setText(privacyMosaicStyle ? "Скрыть (Мозаика)" : "Скрыть (Блюр)");
+                } else if (activeMode == AiEraserCanvasView.MODE_PEOPLE) {
                     int sel = canvasView.getSelectedPeopleCount();
                     btnErase.setText(sel > 0 ? ("Стереть прохожих (" + sel + ")") : "Выберите человека");
                 } else {

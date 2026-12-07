@@ -211,7 +211,13 @@ public final class RomProfile {
                 || "com.oplus.speechassist".equals(pkg)
                 || "com.coloros.voiceassist".equals(pkg)
                 || "com.heytap.speechassist.shortcut".equals(pkg)
-                || "com.oplus.aiassistant".equals(pkg);
+                || "com.oplus.aiassistant".equals(pkg)
+                || "com.oplus.ai.assistant".equals(pkg)
+                || "com.oplus.breeno".equals(pkg)
+                || "com.heytap.breeno".equals(pkg)
+                || "com.coloros.breeno".equals(pkg)
+                || "com.oplus.xiaobu".equals(pkg)
+                || "com.oplus.superagent".equals(pkg);
     }
 
     public static boolean isNativeWalletPackage(String pkg) {
@@ -225,7 +231,9 @@ public final class RomProfile {
                 || "com.coloros.wallet".equals(pkg)
                 || "com.oplus.wallet".equals(pkg)
                 || "com.heytap.wallet".equals(pkg)
-                || "com.oppo.wallet".equals(pkg);
+                || "com.oppo.wallet".equals(pkg)
+                || "com.heytap.pay".equals(pkg)
+                || "com.oplus.pay".equals(pkg);
     }
 
     public static boolean isScreenTouchPackage(String pkg) {
@@ -236,7 +244,9 @@ public final class RomProfile {
                 || "com.heytap.directui".equals(pkg)
                 || "com.coloros.screenrecognition".equals(pkg)
                 || "com.oplus.screenrecognition".equals(pkg)
-                || "com.coloros.colordirectservice".equals(pkg);
+                || "com.coloros.colordirectservice".equals(pkg)
+                || "com.oplus.colordirectservice".equals(pkg)
+                || "com.oplus.directservice".equals(pkg);
     }
 
     public static boolean isCameraPackage(String pkg) {
@@ -302,7 +312,49 @@ public final class RomProfile {
         return tryStartAction(context, Settings.ACTION_SETTINGS);
     }
 
+    public static boolean isIgnoringBatteryOptimizations(Context context) {
+        if (context == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            return true;
+        }
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager) context.getSystemService(Context.POWER_SERVICE);
+            return pm != null && pm.isIgnoringBatteryOptimizations(context.getPackageName());
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static boolean requestIgnoreBatteryOptimizations(Context context) {
+        if (context == null) return false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !isIgnoringBatteryOptimizations(context)) {
+            try {
+                Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                i.setData(Uri.parse("package:" + context.getPackageName()));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(i);
+                return true;
+            } catch (Throwable ignored) {
+            }
+        }
+        openBackgroundPermissions(context, context.getPackageName());
+        return true;
+    }
+
     public static void openBackgroundPermissions(Context context, String packageName) {
+        if (isColorOs(context)) {
+            // ColorOS / OPPO / OnePlus / Realme: Auto-launch (StartupAppListActivity) & Battery unrestricted
+            String[][] colorOsBg = new String[][]{
+                    {"com.oplus.safecenter", "com.oplus.safecenter.startupapp.StartupAppListActivity"},
+                    {"com.oplus.safecenter", "com.oplus.safecenter.permission.startup.StartupAppListActivity"},
+                    {"com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity"},
+                    {"com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"},
+                    {"com.oplus.battery", "com.oplus.powermanager.fuelgaue.PowerUsageModelActivity"},
+                    {"com.oplus.battery", "com.oplus.powermanager.fuelgaue.PowerConsumptionActivity"}
+            };
+            if (tryLaunchComponentChain(context, colorOsBg)) {
+                return;
+            }
+        }
         if (isOriginOs(context)) {
             try {
                 Intent i = new Intent();

@@ -214,7 +214,7 @@ public final class OriginOsTweaksEngine {
             @Override
             public void run() {
                 if (!ShizukuHelper.isBinderAlive() || !ShizukuHelper.hasPermission()) {
-                    postPushComplete(cb, false, 0, "Для снятия ограничений Vivo PEM нужен активный Shizuku.");
+                    postPushComplete(cb, false, 0, "Для снятия ограничений фона (PEM / Athena) нужен активный Shizuku.");
                     return;
                 }
                 if (apps == null || apps.isEmpty()) {
@@ -231,6 +231,9 @@ public final class OriginOsTweaksEngine {
                                     + " ; cmd appops set " + p + " RUN_IN_BACKGROUND allow"
                                     + " ; cmd appops set " + p + " RUN_ANY_IN_BACKGROUND allow"
                                     + " ; cmd appops set " + p + " START_FOREGROUND allow"
+                                    + " ; cmd appops set " + p + " WAKE_LOCK allow"
+                                    + " ; cmd appops set " + p + " AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore"
+                                    + " ; cmd app_hibernation set-state " + p + " false"
                                     + " ; am set-standby-bucket " + p + " active"
                     );
                     if (r1.exitCode == 0 || r1.stdout != null) {

@@ -173,7 +173,7 @@ public final class InfoModalsHelper {
             dialog.getWindow().setDimAmount(0.76f);
         }
 
-        final int codeToSave = (int) Math.max(51L, AppUpdateManager.getCurrentVersionCode(activity));
+        final int codeToSave = (int) Math.max(52L, AppUpdateManager.getCurrentVersionCode(activity));
         final Runnable markShown = new Runnable() {
             @Override
             public void run() {
@@ -212,27 +212,27 @@ public final class InfoModalsHelper {
 
         card.addView(createPillarRow(
                 activity, dp,
-                EliteUiComponents.ICON_BOTTOM_PILL,
-                "Умная нижняя планка: игры, пресеты, сдвиг X/Y и свои исключения",
-                "Добавлено автоскрытие в альбомном и полноэкранном режиме (YouTube, игры), сдвиг по горизонтали (X), 3 быстрых пресета по вертикали (0 / 22 / 56 dp), отдельный чёрный список приложений только для планки и чистый выход из CTS без мелькания рабочего стола."
+                EliteUiComponents.ICON_LOCK_SHIELD,
+                "Анти-сон и полная стабилизация для OPPO / ColorOS и Vivo OriginOS",
+                "Добавлен тихий «Щит от выгрузки» (включён по умолчанию на ColorOS, опционально на OriginOS), авто-переподключение «зависшей» службы Accessibility, защита от усыпления Athena/PEM через Shizuku и ПК-скрипт, расширенные пакеты Breeno 14–16 и фикс ложного скрытия нижней планки на OPPO."
+        ));
+        card.addView(createPillarRow(
+                activity, dp,
+                EliteUiComponents.ICON_PALETTE_GLASS,
+                "Новый флагманский фон «Жидкий титан» (AGSL GPU 120 FPS)",
+                "Настоящий аппаратный GPU-шейдер (Android 13+) с переливами жидкого титана по гироскопу и волной от реактора без веса в APK. Убраны холостые 120 Гц перерисовки в покое и добавлена автопауза фона при включении режима энергосбережения."
         ));
         card.addView(createPillarRow(
                 activity, dp,
                 EliteUiComponents.ICON_DESIGN_CRAFT,
-                "AI-Студия Pro: шторка «До / После», Undo/Redo, Поделиться и фоновая загрузка",
-                "Интерактивная шторка сравнения прямо на фото, многошаговый Undo/Redo для штрихов маски и до 10 шагов фото, мгновенная отправка результата в мессенджеры и надёжная фоновая загрузка Ultra AI (1,23 ГБ) через Foreground Service с прогрессом в шторке."
-        ));
-        card.addView(createPillarRow(
-                activity, dp,
-                EliteUiComponents.ICON_VOICE_WAVE,
-                "Выбор действия для кнопки питания 0,5 с + ChatGPT, Perplexity и Алиса",
-                "Теперь можно назначить любое из 15 действий на удержание питания 0,5 с и на все жесты — включая ChatGPT, Perplexity AI и Яндекс Алису (удобно без VPN/DNS)."
+                "AI-Студия Pro: мгновенный Блюр / Мозаика (Приватность)",
+                "Новый режим «Блюр» прямо в Ластике: за секунду без ИИ скрывает номера авто, карты и лица (гладкий блюр или мозаика) с полной поддержкой Undo/Redo, шторки «До/После» и отправки в мессенджеры."
         ));
         card.addView(createPillarRow(
                 activity, dp,
                 EliteUiComponents.ICON_OTA_LIVE,
-                "Новое имя KaiAssist, -3,2 МБ APK и надёжная привязка ID к железу",
-                "Приложение получило собственное независимое имя KaiAssist, видеофоны сжаты в H.265/HEVC, а Support ID и Pro-доступ теперь опираются на аппаратный Widevine TEE — привязка сохраняется и автоматически восстанавливается даже после полного удаления и переустановки."
+                "Умная диагностика Частного DNS и докачка AI-моделей",
+                "При обрыве OTA приложение само выявляет неработающий Частный DNS и подсказывает решение. В фоновой загрузке Ultra AI появилось уведомление об ошибке с кнопкой «Повторить» в шторке."
         ));
 
         TextView tvThanks = new TextView(activity);

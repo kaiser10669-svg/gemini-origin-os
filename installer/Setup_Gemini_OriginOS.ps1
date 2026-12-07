@@ -223,9 +223,21 @@ function Apply-SystemPermissionsAndBridge {
     Invoke-Adb @('shell', 'cmd', 'appops', 'set', $script:PackageName, 'WRITE_SETTINGS', 'allow') -IgnoreError | Out-Null
     Invoke-Adb @('shell', 'cmd', 'appops', 'set', $script:PackageName, 'SYSTEM_ALERT_WINDOW', 'allow') -IgnoreError | Out-Null
     Invoke-Adb @('shell', 'cmd', 'appops', 'set', $script:PackageName, 'ACCESS_RESTRICTED_SETTINGS', 'allow') -IgnoreError | Out-Null
+    Invoke-Adb @('shell', 'cmd', 'appops', 'set', $script:PackageName, 'RUN_IN_BACKGROUND', 'allow') -IgnoreError | Out-Null
+    Invoke-Adb @('shell', 'cmd', 'appops', 'set', $script:PackageName, 'RUN_ANY_IN_BACKGROUND', 'allow') -IgnoreError | Out-Null
+    Invoke-Adb @('shell', 'cmd', 'appops', 'set', $script:PackageName, 'START_FOREGROUND', 'allow') -IgnoreError | Out-Null
+    Invoke-Adb @('shell', 'cmd', 'appops', 'set', $script:PackageName, 'WAKE_LOCK', 'allow') -IgnoreError | Out-Null
+    Invoke-Adb @('shell', 'cmd', 'appops', 'set', $script:PackageName, 'AUTO_REVOKE_PERMISSIONS_IF_UNUSED', 'ignore') -IgnoreError | Out-Null
+    Invoke-Adb @('shell', 'cmd', 'appops', 'set', $script:PackageName, 'SYSTEM_EXEMPT_FROM_HIBERNATION', 'allow') -IgnoreError | Out-Null
+    Invoke-Adb @('shell', 'cmd', 'app_hibernation', 'set-state', $script:PackageName, 'false') -IgnoreError | Out-Null
+    Invoke-Adb @('shell', 'am', 'set-standby-bucket', $script:PackageName, 'active') -IgnoreError | Out-Null
     Invoke-Adb @('shell', 'dumpsys', 'deviceidle', 'whitelist', "+$($script:PackageName)") -IgnoreError | Out-Null
     Invoke-Adb @('shell', 'dumpsys', 'deviceidle', 'whitelist', '+com.google.android.googlequicksearchbox') -IgnoreError | Out-Null
     Invoke-Adb @('shell', 'dumpsys', 'deviceidle', 'whitelist', '+com.google.android.apps.bard') -IgnoreError | Out-Null
+    Invoke-Adb @('shell', 'cmd', 'appops', 'set', 'com.google.android.googlequicksearchbox', 'RUN_IN_BACKGROUND', 'allow') -IgnoreError | Out-Null
+    Invoke-Adb @('shell', 'cmd', 'appops', 'set', 'com.google.android.googlequicksearchbox', 'RUN_ANY_IN_BACKGROUND', 'allow') -IgnoreError | Out-Null
+    Invoke-Adb @('shell', 'am', 'set-standby-bucket', 'com.google.android.googlequicksearchbox', 'active') -IgnoreError | Out-Null
+    Invoke-Adb @('shell', 'am', 'set-standby-bucket', 'com.google.android.apps.bard', 'active') -IgnoreError | Out-Null
 
     Write-Step '[2/3] Назначение Google системным ассистентом и привязка кнопки питания (OriginOS / ColorOS)...'
     $gsaVis = 'com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService'
@@ -246,6 +258,7 @@ function Apply-SystemPermissionsAndBridge {
     Invoke-Adb @('shell', 'settings', 'put', 'system', 'key_long_press_power_enable', '1') -IgnoreError | Out-Null
     Invoke-Adb @('shell', 'settings', 'put', 'secure', 'key_long_press_power_enable', '1') -IgnoreError | Out-Null
     Invoke-Adb @('shell', 'settings', 'put', 'system', 'quick_launch_voice_assistant', '1') -IgnoreError | Out-Null
+    Invoke-Adb @('shell', 'settings', 'put', 'secure', 'quick_launch_voice_assistant', '1') -IgnoreError | Out-Null
     Invoke-Adb @('shell', 'settings', 'put', 'secure', 'oplus_customize_power_key_long_press', '1') -IgnoreError | Out-Null
 
     Write-Step '[3/3] Включение службы Спец. возможностей без затирания других служб...'

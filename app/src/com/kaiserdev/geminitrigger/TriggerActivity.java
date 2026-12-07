@@ -18,6 +18,7 @@ public class TriggerActivity extends Activity {
 
     private static final ExecutorService SETTINGS_EXECUTOR = Executors.newSingleThreadExecutor();
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
+    private static volatile long lastA11yRebindMs = 0L;
 
     private static volatile String lastLaunchState = "not_requested";
     private static volatile boolean lastLaunchLocked = false;
@@ -39,6 +40,87 @@ public class TriggerActivity extends Activity {
                 applySystemSettingsSync(appCtx);
             }
         });
+    }
+
+    /**
+     * Self-heals a dead or zombie AccessibilityService (e.g. after ColorOS Athena / Vivo PEM
+     * kills the process in sleep while leaving our component listed in Settings.Secure).
+     * Safely removes ONLY our entry and re-appends it after 220ms so AccessibilityManagerService
+     * immediately rebinds GeminiPowerService without disturbing other accessibility services.
+     */
+    public static void healAccessibilityIfDeadAsync(final Context context, final boolean force) {
+        if (context == null) {
+            return;
+        }
+        final Context appCtx = context.getApplicationContext() != null
+                ? context.getApplicationContext()
+                : context;
+        if (!GeminiPowerService.isMasterEnabled(appCtx) || GeminiPowerService.instance != null) {
+            return;
+        }
+        if (appCtx.checkCallingOrSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (!force && (now - lastA11yRebindMs) < 45_000L) {
+            return;
+        }
+        lastA11yRebindMs = now;
+        SETTINGS_EXECUTOR.execute(new Runnable() {
+            @Override
+            public void run() {
+                healAccessibilityIfDeadSync(appCtx);
+            }
+        });
+    }
+
+    private static void healAccessibilityIfDeadSync(Context context) {
+        if (GeminiPowerService.instance != null || !GeminiPowerService.isMasterEnabled(context)) {
+            return;
+        }
+        try {
+            if (context.checkCallingOrSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                return;
+            }
+            ContentResolver cr = context.getContentResolver();
+            String pkg = context.getPackageName();
+            String fullService = pkg + "/com.kaiserdev.geminitrigger.GeminiPowerService";
+            String shortService = pkg + "/.GeminiPowerService";
+            String raw = Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            StringBuilder others = new StringBuilder();
+            boolean wasListed = false;
+            if (raw != null && !raw.trim().isEmpty() && !"null".equals(raw.trim())) {
+                String[] parts = raw.replace("\r", "").replace("\n", "").split(":");
+                for (String p : parts) {
+                    String s = p != null ? p.trim() : "";
+                    if (s.isEmpty() || "null".equals(s)) {
+                        continue;
+                    }
+                    if (s.equals(fullService) || s.equals(shortService)) {
+                        wasListed = true;
+                        continue;
+                    }
+                    if (others.length() > 0) {
+                        others.append(':');
+                    }
+                    others.append(s);
+                }
+            }
+            if (wasListed) {
+                // Force AccessibilityManagerService delta so zombie binding cleanly restarts
+                Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, others.toString());
+                try {
+                    Thread.sleep(220L);
+                } catch (InterruptedException ignored) {
+                }
+            }
+            String restored = others.length() > 0 ? (others.toString() + ":" + fullService) : fullService;
+            Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, restored);
+            Settings.Secure.putInt(cr, Settings.Secure.ACCESSIBILITY_ENABLED, 1);
+        } catch (Throwable ignored) {
+        }
     }
 
     /**
@@ -103,6 +185,7 @@ public class TriggerActivity extends Activity {
             if (isColorOs) {
                 putSecureIntIfChanged(cr, "long_press_power_key", 1);
                 putSecureIntIfChanged(cr, "key_long_press_power_enable", 1);
+                putSecureIntIfChanged(cr, "quick_launch_voice_assistant", 1);
                 putSecureIntIfChanged(cr, "oplus_customize_power_key_long_press", 1);
             } else {
                 putSecureIntIfChanged(cr, "long_press_power_key", 1);
@@ -140,8 +223,15 @@ public class TriggerActivity extends Activity {
             }
             if (currentA11y == null || currentA11y.isEmpty()) {
                 Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, myService);
-            } else if (!currentA11y.contains(myService)) {
+            } else if (!currentA11y.contains(myService) && !currentA11y.contains("com.kaiserdev.geminitrigger/.GeminiPowerService")) {
                 Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, currentA11y + ":" + myService);
+            } else if (GeminiPowerService.instance == null) {
+                // Component is listed in Settings.Secure, yet OEM killed our AccessibilityService -> rebind cleanly
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (now - lastA11yRebindMs >= 45_000L) {
+                    lastA11yRebindMs = now;
+                    healAccessibilityIfDeadSync(context);
+                }
             }
             putSecureIntIfChanged(cr, Settings.Secure.ACCESSIBILITY_ENABLED, 1);
         } catch (Throwable ignored) {
@@ -229,6 +319,16 @@ public class TriggerActivity extends Activity {
         try {
             if (VoiceAssistInvoker.invokeGeminiOverlay(context, isLocked, invocationType, flags)) {
                 lastLaunchState = "vis_session_started";
+                return;
+            }
+            // Cold-start retry after OEM sleep/Athena freeze: thaw Google again and retry once after 90ms
+            VoiceAssistInvoker.thawGoogleAssistant(context);
+            try {
+                Thread.sleep(90L);
+            } catch (InterruptedException ignored) {
+            }
+            if (VoiceAssistInvoker.invokeGeminiOverlay(context, isLocked, invocationType, flags)) {
+                lastLaunchState = "vis_session_started_retry";
                 return;
             }
         } catch (Throwable ignored) {

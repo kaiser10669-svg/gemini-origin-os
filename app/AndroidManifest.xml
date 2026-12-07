@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.kaiserdev.geminitrigger"
-    android:versionCode="51"
-    android:versionName="5.6.1-by-kaiser">
+    android:versionCode="52"
+    android:versionName="5.7.0-by-kaiser">
 
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="34" />
 
@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_LOCATION_EXTRA_COMMANDS" />
@@ -45,14 +47,25 @@
         <package android:name="com.oplus.speechassist" />
         <package android:name="com.coloros.voiceassist" />
         <package android:name="com.oplus.aiassistant" />
+        <package android:name="com.oplus.ai.assistant" />
+        <package android:name="com.oplus.breeno" />
+        <package android:name="com.heytap.breeno" />
+        <package android:name="com.coloros.breeno" />
+        <package android:name="com.oplus.xiaobu" />
+        <package android:name="com.oplus.superagent" />
         <package android:name="com.finshell.wallet" />
         <package android:name="com.coloros.wallet" />
         <package android:name="com.oplus.wallet" />
         <package android:name="com.heytap.wallet" />
         <package android:name="com.oppo.wallet" />
+        <package android:name="com.heytap.pay" />
+        <package android:name="com.oplus.pay" />
         <package android:name="com.coloros.directui" />
         <package android:name="com.oplus.directui" />
         <package android:name="com.heytap.directui" />
+        <package android:name="com.coloros.colordirectservice" />
+        <package android:name="com.oplus.colordirectservice" />
+        <package android:name="com.oplus.directservice" />
         <package android:name="com.oplus.battery" />
         <package android:name="com.oplus.safecenter" />
         <package android:name="com.coloros.safecenter" />
@@ -477,6 +490,16 @@
             android:name=".ModelDownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <service
+            android:name=".KeepAliveShieldService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps KaiAssist accessibility triggers and assistant bridge alive on aggressive OEM sleep managers (ColorOS Athena / OriginOS PEM)." />
+        </service>
 
         <service
             android:name=".KaiserAssistInteractionService"

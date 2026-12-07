@@ -379,11 +379,23 @@ public class ShizukuHelper {
                     exec(appCtx, "cmd appops set " + pkg + " SYSTEM_ALERT_WINDOW allow");
                     exec(appCtx, "cmd appops set " + pkg + " ACCESS_RESTRICTED_SETTINGS allow");
                     exec(appCtx, "cmd appops set " + pkg + " POST_NOTIFICATION allow");
+                    exec(appCtx, "cmd appops set " + pkg + " RUN_IN_BACKGROUND allow");
+                    exec(appCtx, "cmd appops set " + pkg + " RUN_ANY_IN_BACKGROUND allow");
+                    exec(appCtx, "cmd appops set " + pkg + " START_FOREGROUND allow");
+                    exec(appCtx, "cmd appops set " + pkg + " WAKE_LOCK allow");
+                    exec(appCtx, "cmd appops set " + pkg + " AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore");
+                    exec(appCtx, "cmd appops set " + pkg + " SYSTEM_EXEMPT_FROM_HIBERNATION allow");
+                    exec(appCtx, "cmd app_hibernation set-state " + pkg + " false");
+                    exec(appCtx, "am set-standby-bucket " + pkg + " active");
 
-                    postProgress(callback, "Отключение ограничений энергосбережения (Doze)...");
+                    postProgress(callback, "Отключение ограничений энергосбережения (Doze / Athena / PEM)...");
                     exec(appCtx, "dumpsys deviceidle whitelist +" + pkg);
                     exec(appCtx, "dumpsys deviceidle whitelist +com.google.android.googlequicksearchbox");
                     exec(appCtx, "dumpsys deviceidle whitelist +com.google.android.apps.bard");
+                    exec(appCtx, "cmd appops set com.google.android.googlequicksearchbox RUN_IN_BACKGROUND allow");
+                    exec(appCtx, "cmd appops set com.google.android.googlequicksearchbox RUN_ANY_IN_BACKGROUND allow");
+                    exec(appCtx, "am set-standby-bucket com.google.android.googlequicksearchbox active");
+                    exec(appCtx, "am set-standby-bucket com.google.android.apps.bard active");
 
                     postProgress(callback, "Назначение Google / Gemini ассистентом...");
                     String gsaVis = "com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService";
@@ -417,6 +429,7 @@ public class ShizukuHelper {
                         exec(appCtx, "settings put system key_long_press_power_enable 1");
                         exec(appCtx, "settings put secure key_long_press_power_enable 1");
                         exec(appCtx, "settings put system quick_launch_voice_assistant 1");
+                        exec(appCtx, "settings put secure quick_launch_voice_assistant 1");
                         exec(appCtx, "settings put secure oplus_customize_power_key_long_press 1");
                     } else {
                         exec(appCtx, "settings put system vivo_jovi_power_wakeup_switch 1");

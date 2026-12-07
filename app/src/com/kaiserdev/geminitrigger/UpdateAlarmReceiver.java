@@ -20,8 +20,14 @@ public class UpdateAlarmReceiver extends BroadcastReceiver {
             return;
         }
         final Context appCtx = context.getApplicationContext();
-        if (!GeminiPowerService.isMasterEnabled(appCtx)
-                || !AppUpdateManager.isAutoCheckEnabled(appCtx)
+        if (!GeminiPowerService.isMasterEnabled(appCtx)) {
+            return;
+        }
+        // Always self-heal zombie/killed AccessibilityService & KeepAliveShield on ColorOS/OriginOS wakeup
+        TriggerActivity.healAccessibilityIfDeadAsync(appCtx, false);
+        KeepAliveShieldService.syncState(appCtx);
+
+        if (!AppUpdateManager.isAutoCheckEnabled(appCtx)
                 || !TelemetryHelper.isLegalAccepted(appCtx)) {
             return;
         }

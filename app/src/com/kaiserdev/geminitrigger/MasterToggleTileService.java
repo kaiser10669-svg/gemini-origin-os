@@ -29,6 +29,10 @@ public class MasterToggleTileService extends TileService {
     @Override
     public void onStartListening() {
         super.onStartListening();
+        if (GeminiPowerService.isMasterEnabled(this) && GeminiPowerService.instance == null) {
+            TriggerActivity.healAccessibilityIfDeadAsync(this, false);
+            KeepAliveShieldService.syncState(this);
+        }
         syncTileUi();
     }
 

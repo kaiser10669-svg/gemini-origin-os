@@ -27,10 +27,12 @@ public class ModelDownloadService extends Service {
     private static final String CHANNEL_ID = "kai_ai_model_downloads";
     private static final int NOTIF_PROGRESS_ID = 7401;
     private static final int NOTIF_DONE_ID = 7402;
+    private static final int NOTIF_ERROR_ID = 7403;
 
     private NotificationManager nm;
     private long lastNotifUpdateMs = 0L;
     private String currentTitle = "Загрузка AI-моделей";
+    private volatile boolean userPaused = false;
 
     public static void startSuiteDownload(Context context) {
         startAction(context, ACTION_START_SUITE);
@@ -88,10 +90,18 @@ public class ModelDownloadService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent != null ? intent.getAction() : null;
         if (ACTION_PAUSE.equals(action)) {
+            userPaused = true;
             AiModelManager.cancelDownload();
             stopForegroundSafely();
             stopSelf();
             return START_NOT_STICKY;
+        }
+        userPaused = false;
+        if (nm != null) {
+            try {
+                nm.cancel(NOTIF_ERROR_ID);
+            } catch (Throwable ignored) {
+            }
         }
 
         final boolean isUltra = ACTION_START_ULTRA.equals(action);
@@ -141,9 +151,19 @@ public class ModelDownloadService extends Service {
                     try {
                         nm.cancel(NOTIF_PROGRESS_ID);
                         if (ok) {
+                            nm.cancel(NOTIF_ERROR_ID);
                             nm.notify(NOTIF_DONE_ID, buildDoneNotification(
                                     isUltra ? "Ultra AI готов к работе ✦" : "AI-пакет Pro готов к работе",
                                     message != null ? message : "Все модели проверены (SHA-256 OK)"
+                            ));
+                        } else if (!userPaused) {
+                            String errText = (message != null && !message.trim().isEmpty())
+                                    ? message.trim()
+                                    : "Обрыв сети или нехватка памяти. Нажмите «Повторить» для докачки.";
+                            nm.notify(NOTIF_ERROR_ID, buildErrorNotification(
+                                    isUltra,
+                                    isUltra ? "Загрузка Ultra AI прервана" : "Загрузка AI-пакета прервана",
+                                    errText
                             ));
                         }
                     } catch (Throwable ignored) {
@@ -242,6 +262,33 @@ public class ModelDownloadService extends Service {
                 .setContentText(content)
                 .setContentIntent(openPi)
                 .setAutoCancel(true);
+        return b.build();
+    }
+
+    private Notification buildErrorNotification(boolean isUltra, String title, String content) {
+        Intent openIntent = new Intent(this, AiEraserActivity.class);
+        openIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        int piFlags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                ? (PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)
+                : PendingIntent.FLAG_UPDATE_CURRENT;
+        PendingIntent openPi = PendingIntent.getActivity(this, 7404, openIntent, piFlags);
+
+        Intent retryIntent = new Intent(this, ModelDownloadService.class);
+        retryIntent.setAction(isUltra ? ACTION_START_ULTRA : ACTION_START_SUITE);
+        PendingIntent retryPi = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? PendingIntent.getForegroundService(this, 7405, retryIntent, piFlags)
+                : PendingIntent.getService(this, 7405, retryIntent, piFlags);
+
+        Notification.Builder b = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? new Notification.Builder(this, CHANNEL_ID)
+                : new Notification.Builder(this);
+        b.setSmallIcon(R.drawable.ic_qs_gemini)
+                .setContentTitle(title)
+                .setContentText(content)
+                .setStyle(new Notification.BigTextStyle().bigText(content))
+                .setContentIntent(openPi)
+                .setAutoCancel(true)
+                .addAction(new Notification.Action.Builder(0, "Повторить", retryPi).build());
         return b.build();
     }
 }

@@ -38,6 +38,8 @@ public class BootReceiver extends BroadcastReceiver {
                 AppUpdateManager.onPackageReplaced(context);
             }
             TriggerActivity.ensureSystemSettingsIfPermitted(context);
+            TriggerActivity.healAccessibilityIfDeadAsync(context, false);
+            KeepAliveShieldService.syncState(context);
             MasterToggleTileService.requestSync(context);
             DnsToggleTileService.requestSync(context);
             CaffeineTileService.requestSync(context);

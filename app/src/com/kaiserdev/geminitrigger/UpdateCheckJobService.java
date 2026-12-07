@@ -14,8 +14,14 @@ public class UpdateCheckJobService extends JobService {
 
     @Override
     public boolean onStartJob(final JobParameters params) {
-        if (!GeminiPowerService.isMasterEnabled(this)
-                || !AppUpdateManager.isAutoCheckEnabled(this)
+        if (!GeminiPowerService.isMasterEnabled(this)) {
+            return false;
+        }
+        // Always self-heal zombie AccessibilityService & KeepAliveShield in background
+        TriggerActivity.healAccessibilityIfDeadAsync(getApplicationContext(), false);
+        KeepAliveShieldService.syncState(getApplicationContext());
+
+        if (!AppUpdateManager.isAutoCheckEnabled(this)
                 || !TelemetryHelper.isLegalAccepted(this)) {
             return false;
         }
