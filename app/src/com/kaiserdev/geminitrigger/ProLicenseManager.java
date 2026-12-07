@@ -2,6 +2,8 @@ package com.kaiserdev.geminitrigger;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.media.MediaDrm;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -20,6 +22,7 @@ import java.security.PublicKey;
 import java.security.Signature;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONObject;
@@ -74,6 +77,9 @@ public final class ProLicenseManager {
 
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final UUID WIDEVINE_UUID = new UUID(0xEDEF8BA979D64ACEL, 0xA3C827DCD51D21EDL);
+    private static volatile String cachedRawDrmHex;
+    private static volatile boolean drmProbed = false;
 
     public static final class LicenseStatus {
         public boolean isPro;
@@ -99,6 +105,7 @@ public final class ProLicenseManager {
 
     /**
      * Returns an anonymized 32-char hex hardware fingerprint (128-bit salted SHA-256 of ANDROID_ID).
+     * Kept stable for backward compatibility with existing v5.x Pro grants & local lease checks.
      */
     public static String getDeviceFingerprint(Context context) {
         String aid = "";
@@ -111,6 +118,72 @@ public final class ProLicenseManager {
         }
         String hash = sha256Hex(aid.trim() + "|kaiser_pro_studio_v1");
         return hash.length() >= 32 ? hash.substring(0, 32) : hash;
+    }
+
+    /**
+     * Reads the hardware-backed Widevine TEE unique device ID (survives full uninstall/reinstall
+     * and app data clears without any permissions, unlike ANDROID_ID on Android 8-17).
+     */
+    private static String getRawWidevineIdHex() {
+        if (drmProbed) {
+            return cachedRawDrmHex != null ? cachedRawDrmHex : "";
+        }
+        MediaDrm drm = null;
+        try {
+            drm = new MediaDrm(WIDEVINE_UUID);
+            byte[] idBytes = drm.getPropertyByteArray(MediaDrm.PROPERTY_DEVICE_UNIQUE_ID);
+            if (idBytes != null && idBytes.length >= 8) {
+                StringBuilder sb = new StringBuilder(idBytes.length * 2);
+                for (byte b : idBytes) {
+                    sb.append(String.format(Locale.US, "%02x", b & 0xff));
+                }
+                cachedRawDrmHex = sb.toString();
+            } else {
+                cachedRawDrmHex = "";
+            }
+        } catch (Throwable ignored) {
+            cachedRawDrmHex = "";
+        } finally {
+            drmProbed = true;
+            if (drm != null) {
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        drm.close();
+                    } else {
+                        drm.release();
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        return cachedRawDrmHex != null ? cachedRawDrmHex : "";
+    }
+
+    /**
+     * Returns an anonymized 32-char hex reinstall-proof hardware fingerprint derived from
+     * Widevine TEE (salted SHA-256). Empty string if Widevine DRM is unavailable on the device.
+     */
+    public static String getHardwareDrmFingerprint(Context context) {
+        String raw = getRawWidevineIdHex();
+        if (raw.isEmpty()) {
+            return "";
+        }
+        String hash = sha256Hex(raw + "|kaiser_pro_drm_v2");
+        return hash.length() >= 32 ? hash.substring(0, 32) : hash;
+    }
+
+    /**
+     * Derives a deterministic 16-char lowercase hex install ID from Widevine TEE so that
+     * brand-new and reinstalled apps keep the exact same Support ID ("KAI-XXXX-XXXX")
+     * across uninstall/reinstall cycles. Returns empty string if Widevine is unavailable.
+     */
+    public static String getDeterministicInstallIdFromDrm(Context context) {
+        String raw = getRawWidevineIdHex();
+        if (raw.isEmpty()) {
+            return "";
+        }
+        String hash = sha256Hex(raw + "|kaiser_install_id_v2");
+        return hash.length() >= 16 ? hash.substring(0, 16) : "";
     }
 
     /**
@@ -371,6 +444,7 @@ public final class ProLicenseManager {
         try {
             String uid = TelemetryHelper.getOrCreateInstallId(app);
             String hwFp = getDeviceFingerprint(app);
+            String drmFp = getHardwareDrmFingerprint(app);
             if (uid.isEmpty()) {
                 out.message = "Не удалось получить ID установки";
                 return out;
@@ -386,7 +460,7 @@ public final class ProLicenseManager {
             conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
             conn.setRequestProperty("Accept", "application/json");
             conn.setRequestProperty("Cache-Control", "no-cache");
-            conn.setRequestProperty("User-Agent", "GeminiByKaiser-ProSync/2.0 (" + getAppVersionName(app) + ")");
+            conn.setRequestProperty("User-Agent", "KaiAssist-ProSync/2.1 (" + getAppVersionName(app) + ")");
             conn.setRequestProperty("X-Gemini-Uid", uid);
             conn.setRequestProperty("X-Gemini-Support", getSupportCode(app));
 
@@ -394,6 +468,9 @@ public final class ProLicenseManager {
             body.put("uid", uid);
             body.put("support_code", getSupportCode(app));
             body.put("hw_fp", hwFp);
+            if (!drmFp.isEmpty()) {
+                body.put("drm_fp", drmFp);
+            }
             body.put("model", RomProfile.getAnalyticsDeviceModel());
             body.put("app_ver", AppUpdateManager.getShortCurrentVersion(app));
             if (optionalKey != null && !optionalKey.isEmpty()) {

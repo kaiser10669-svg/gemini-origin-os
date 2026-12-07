@@ -457,7 +457,7 @@ public class InfoActivity extends Activity {
                     }
                 }
             }, 220L);
-        } else if (GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WHATS_NEW_SHOWN_CODE, 0) < 50) {
+        } else if (GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WHATS_NEW_SHOWN_CODE, 0) < 51) {
             anchor.postDelayed(new Runnable() {
                 @Override
                 public void run() {
@@ -4849,7 +4849,7 @@ public class InfoActivity extends Activity {
             dialog.getWindow().setDimAmount(0.74f);
         }
 
-        final int verCodeToSave = (int) Math.max(50L, AppUpdateManager.getCurrentVersionCode(this));
+        final int verCodeToSave = (int) Math.max(51L, AppUpdateManager.getCurrentVersionCode(this));
         final Runnable markShown = new Runnable() {
             @Override
             public void run() {

@@ -173,7 +173,7 @@ public final class InfoModalsHelper {
             dialog.getWindow().setDimAmount(0.76f);
         }
 
-        final int codeToSave = (int) Math.max(50L, AppUpdateManager.getCurrentVersionCode(activity));
+        final int codeToSave = (int) Math.max(51L, AppUpdateManager.getCurrentVersionCode(activity));
         final Runnable markShown = new Runnable() {
             @Override
             public void run() {
@@ -231,8 +231,8 @@ public final class InfoModalsHelper {
         card.addView(createPillarRow(
                 activity, dp,
                 EliteUiComponents.ICON_OTA_LIVE,
-                "Новое имя KaiAssist и на 3,3 МБ легче APK",
-                "Приложение получило собственное независимое имя KaiAssist (обновление ставится поверх без потери настроек), а видеофоны перекодированы в H.265/HEVC."
+                "Новое имя KaiAssist, -3,2 МБ APK и надёжная привязка ID к железу",
+                "Приложение получило собственное независимое имя KaiAssist, видеофоны сжаты в H.265/HEVC, а Support ID и Pro-доступ теперь опираются на аппаратный Widevine TEE — привязка сохраняется и автоматически восстанавливается даже после полного удаления и переустановки."
         ));
 
         TextView tvThanks = new TextView(activity);

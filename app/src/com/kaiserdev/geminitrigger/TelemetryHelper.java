@@ -81,13 +81,17 @@ public final class TelemetryHelper {
                 cachedInstallId = saved;
                 return saved;
             }
-            byte[] bytes = new byte[8];
-            new SecureRandom().nextBytes(bytes);
-            StringBuilder sb = new StringBuilder(16);
-            for (byte b : bytes) {
-                sb.append(String.format(Locale.US, "%02x", b & 0xff));
+            // Prefer deterministic Widevine TEE ID so uninstalling & reinstalling keeps the exact same Support ID
+            String generated = ProLicenseManager.getDeterministicInstallIdFromDrm(appCtx);
+            if (!isValidHexId(generated)) {
+                byte[] bytes = new byte[8];
+                new SecureRandom().nextBytes(bytes);
+                StringBuilder sb = new StringBuilder(16);
+                for (byte b : bytes) {
+                    sb.append(String.format(Locale.US, "%02x", b & 0xff));
+                }
+                generated = sb.toString();
             }
-            String generated = sb.toString();
             sp.edit().putString(KEY_INSTALL_ID, generated).apply();
             cachedInstallId = generated;
             return generated;

@@ -11,13 +11,14 @@
 [![Root](https://img.shields.io/badge/Root-NOT%20REQUIRED-brightgreen?style=for-the-badge)](#)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
 
-[📖 Понятный пошаговый гайд (RU)](docs/GUIDE_RU.md) | [🛠️ Скрипт для ПК (1 клик)](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) | [📥 Скачать APK v5.6.0 (kaistudio.ru)](https://kaistudio.ru/dl/Gemini_by_kaiser_v5.6.0.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
+[📖 Понятный пошаговый гайд (RU)](docs/GUIDE_RU.md) | [🛠️ Скрипт для ПК (1 клик)](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) | [📥 Скачать APK v5.6.1 (kaistudio.ru)](https://kaistudio.ru/dl/Gemini_by_kaiser_v5.6.1.apk) | [📺 YouTube Видео-гайд](https://youtube.com/@KaiserReichDragon)
 
 ---
 
 </div>
 
-### 🆕 Что нового в v5.6.0 (KaiAssist · Умная нижняя планка, AI-Студия Pro и альтернативные ИИ):
+### 🆕 Что нового в v5.6.1 (KaiAssist · Привязка ID по Widevine TEE, умная планка, AI-Студия Pro и альтернативные ИИ):
+- 🔐 **Железобетонная привязка Support ID и Pro-доступа к смартфону (`Widevine TEE` + серверное автовосстановление):** привязка теперь использует аппаратный идентификатор `MediaDrm` Widevine TEE (переживает полное удаление, очистку данных и переустановку APK без единого разрешения). При переустановке Support ID (`KAI-XXXX-XXXX`) сохраняется тем же, а сервер `kaistudio.ru` автоматически восстанавливает активный Pro-доступ по железу (`drm_fp` / `hw_fp`).
 - ✨ **Новое независимое имя — `KaiAssist`:** все отображаемые названия, плитки шторки и служба спецвозможностей переведены на бренд KaiAssist (KAI Studio). Идентификатор пакета сохранён, поэтому обновление устанавливается поверх прежней версии без потери настроек.
 - 📦 **На ~3,3 МБ легче APK:** оба видеофона перекодированы в H.265/HEVC (с 4,54 МБ до 1,22 МБ).
 - 🎯 **Умная нижняя планка поиска по экрану:**
