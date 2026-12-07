@@ -22,6 +22,22 @@ public class ScreenshotProvider extends ContentProvider {
         return Uri.parse("content://" + AUTHORITY + "/circle_to_search_screen.jpg");
     }
 
+    public static File getStudioShareFile(android.content.Context context) {
+        return new File(context.getCacheDir(), "kai_studio_share.jpg");
+    }
+
+    public static Uri getStudioShareUri() {
+        return Uri.parse("content://" + AUTHORITY + "/kai_studio_share.jpg");
+    }
+
+    private File resolveFileForUri(Uri uri) {
+        String path = uri != null ? uri.getPath() : null;
+        if (path != null && path.contains("kai_studio_share")) {
+            return getStudioShareFile(getContext());
+        }
+        return getScreenshotFile(getContext());
+    }
+
     @Override
     public boolean onCreate() {
         return true;
@@ -29,10 +45,13 @@ public class ScreenshotProvider extends ContentProvider {
 
     @Override
     public Cursor query(Uri uri, String[] projection, String selection, String[] selectionArgs, String sortOrder) {
-        File file = getScreenshotFile(getContext());
+        File file = resolveFileForUri(uri);
+        String name = (uri != null && uri.getPath() != null && uri.getPath().contains("kai_studio_share"))
+                ? "KaiStudio_Result.jpg"
+                : "screen.jpg";
         String[] cols = new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE};
         MatrixCursor cursor = new MatrixCursor(cols, 1);
-        cursor.addRow(new Object[]{"screen.jpg", file.exists() ? file.length() : 0L});
+        cursor.addRow(new Object[]{name, file.exists() ? file.length() : 0L});
         return cursor;
     }
 
@@ -43,7 +62,7 @@ public class ScreenshotProvider extends ContentProvider {
 
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
-        File file = getScreenshotFile(getContext());
+        File file = resolveFileForUri(uri);
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
     }
 

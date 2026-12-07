@@ -40,7 +40,7 @@ public final class SettingsBackupHelper {
         ShizukuHelper.State shizuku = ShizukuHelper.getState(context);
         boolean master = GeminiPowerService.isMasterEnabled(context);
 
-        sb.append("=== Gemini by kaiser · Диагностика ===\n");
+        sb.append("=== KaiAssist · Диагностика ===\n");
         sb.append("ID поддержки (Support ID): ").append(TelemetryHelper.getSupportCode(context)).append("\n");
         sb.append("Версия APK: ").append(ver).append(" (code=").append(code).append(")\n");
         sb.append("Оболочка / Модель: ").append(RomProfile.getOsShortLabel(context)).append(" · ")
@@ -170,6 +170,17 @@ public final class SettingsBackupHelper {
                     GeminiPowerService.setExcludedPackages(context, pkgs);
                 }
             }
+            if (trigObj.has(GeminiPowerService.PREF_BOTTOM_PILL_EXCLUDED_PACKAGES)) {
+                JSONArray arr = trigObj.optJSONArray(GeminiPowerService.PREF_BOTTOM_PILL_EXCLUDED_PACKAGES);
+                if (arr != null) {
+                    Set<String> pkgs = new HashSet<String>();
+                    for (int i = 0; i < arr.length(); i++) {
+                        String p = arr.optString(i, "").trim();
+                        if (!p.isEmpty()) pkgs.add(p);
+                    }
+                    GeminiPowerService.setBottomPillExcludedPackages(context, pkgs);
+                }
+            }
         }
 
         JSONObject chargeObj = root.optJSONObject("chargePrefs");
@@ -179,9 +190,9 @@ public final class SettingsBackupHelper {
 
         String customHost = root.optString("dnsCustomHost", "").trim();
         int dnsPreset = root.optInt("dnsPreset", OriginOsTweaksEngine.DNS_AUTO);
-        if (dnsPreset == OriginOsTweaksEngine.DNS_CUSTOM && !customHost.isEmpty()) {
+        if (!customHost.isEmpty() && (dnsPreset == OriginOsTweaksEngine.DNS_CUSTOM || dnsPreset > OriginOsTweaksEngine.DNS_YANDEX_SAFE)) {
             OriginOsTweaksEngine.applyCustomPrivateDns(context, customHost);
-        } else if (dnsPreset >= 0 && dnsPreset <= OriginOsTweaksEngine.DNS_MAGICDNS) {
+        } else if (dnsPreset >= OriginOsTweaksEngine.DNS_AUTO && dnsPreset <= OriginOsTweaksEngine.DNS_YANDEX_SAFE) {
             OriginOsTweaksEngine.applyPrivateDnsPreset(context, dnsPreset);
         }
 

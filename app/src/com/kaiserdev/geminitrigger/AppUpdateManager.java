@@ -112,9 +112,12 @@ public final class AppUpdateManager {
     }
 
     private static String buildUserAgent(Context context) {
+        if (!TelemetryHelper.isTelemetryConsentGranted(context)) {
+            return "GeminiOriginOS-Updater/2.0";
+        }
         String shortVer = getShortCurrentVersion(context);
         String romTag = RomProfile.getAnalyticsRomTag(context);
-        return "GeminiOriginOS-Updater/1.0 (" + shortVer + "; " + romTag + ")";
+        return "GeminiOriginOS-Updater/2.0 (" + shortVer + "; " + romTag + ")";
     }
 
     public static long getCurrentVersionCode(Context context) {
@@ -178,6 +181,10 @@ public final class AppUpdateManager {
         EXECUTOR.execute(new Runnable() {
             @Override
             public void run() {
+                if (!forceManual && !TelemetryHelper.isLegalAccepted(appCtx)) {
+                    postCheck(callback, false, null, null);
+                    return;
+                }
                 SharedPreferences sp = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
                 if (!forceManual) {
                     if (!sp.getBoolean(PREF_AUTO_CHECK, true)) {
@@ -286,6 +293,9 @@ public final class AppUpdateManager {
                     } else {
                         UpdateNotificationHelper.cancelUpdateNotification(appCtx);
                     }
+
+                    // Silently refresh ID-bound Premium lease / revocation in background
+                    ProLicenseManager.syncIfDueBlocking(appCtx, 15L * 60L * 1000L);
 
                     postCheck(callback, true, info, null);
                 } catch (Throwable t) {

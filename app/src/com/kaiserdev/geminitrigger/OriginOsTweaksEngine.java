@@ -41,7 +41,7 @@ import java.util.concurrent.Executors;
 /**
  * OriginOS Pro Lab Engine for Chinese Vivo / iQOO smartphones (no Root required):
  *  1) Push & Doze Booster (Vivo PEM sleep bypass via Shizuku)
- *  2) Private DNS (Auto / AdGuard / Comss / Cloudflare / MagicDNS for AI in Russia)
+ *  2) Private DNS (System Auto / Off / Yandex DNS DoT / User-defined Custom DoT)
  *  3) Animation Scale (0.5x / 0.75x / 1.0x), 120Hz Priority, DPI Scaler, Screen Timeout & Stay Awake
  *  4) Live Battery Wattmeter, Thermals, Cycle Count, RAM/Storage & OriginOS Build Inspector
  *  5) Hidden Vivo / Android Engineering Menus (4G/5G RadioInfo, CIT EngineerMode, Background Power)
@@ -54,18 +54,16 @@ public final class OriginOsTweaksEngine {
     private static final ExecutorService EXECUTOR = Executors.newCachedThreadPool();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
-    // Private DNS Presets
+    // Private DNS Presets (RF-compliant neutral system presets + user-defined DoT)
     public static final int DNS_AUTO = 0;
-    public static final int DNS_ADGUARD = 1;
-    public static final int DNS_COMSS = 2;
-    public static final int DNS_CLOUDFLARE = 3;
-    public static final int DNS_MAGICDNS = 4;
-    public static final int DNS_CUSTOM = 5;
+    public static final int DNS_OFF = 1;
+    public static final int DNS_YANDEX = 2;
+    public static final int DNS_YANDEX_SAFE = 3;
+    public static final int DNS_CUSTOM = 4;
 
-    public static final String HOST_ADGUARD = "dns.adguard-dns.com";
-    public static final String HOST_COMSS = "dns.comss.one";
-    public static final String HOST_CLOUDFLARE = "one.one.one.one";
-    public static final String HOST_MAGICDNS = "dns.magicdns.ru";
+    public static final String HOST_YANDEX = "common.dot.dns.yandex.net";
+    public static final String HOST_YANDEX_SAFE = "safe.dot.dns.yandex.net";
+    public static final String HOST_YANDEX_FAMILY = "family.dot.dns.yandex.net";
 
     // Hidden Menu IDs
     public static final int MENU_RADIO_5G = 0;
@@ -118,7 +116,7 @@ public final class OriginOsTweaksEngine {
         PUSH_CANDIDATES.put("com.wildberries.ru", "Wildberries");
         PUSH_CANDIDATES.put("com.google.android.googlequicksearchbox", "Google");
         PUSH_CANDIDATES.put("com.google.android.apps.bard", "Google Gemini");
-        PUSH_CANDIDATES.put("com.kaiserdev.geminitrigger", "Gemini by kaiser");
+        PUSH_CANDIDATES.put("com.kaiserdev.geminitrigger", "KaiAssist");
     }
 
     public static final class InstalledPushApp {
@@ -265,18 +263,19 @@ public final class OriginOsTweaksEngine {
         });
     }
 
-    // ==================== 2. PRIVATE DNS ADBLOCKER ====================
+    // ==================== 2. SYSTEM PRIVATE DNS (DoT) ====================
 
     public static int getCurrentPrivateDnsPreset(Context context) {
         try {
             String mode = Settings.Global.getString(context.getContentResolver(), "private_dns_mode");
             String host = Settings.Global.getString(context.getContentResolver(), "private_dns_specifier");
+            if ("off".equals(mode)) {
+                return DNS_OFF;
+            }
             if ("hostname".equals(mode) && host != null) {
                 String h = host.trim().toLowerCase(Locale.US);
-                if (h.contains("adguard")) return DNS_ADGUARD;
-                if (h.contains("comss")) return DNS_COMSS;
-                if (h.contains("one.one.one.one") || h.contains("cloudflare")) return DNS_CLOUDFLARE;
-                if (h.contains("magicdns")) return DNS_MAGICDNS;
+                if (HOST_YANDEX_SAFE.equals(h)) return DNS_YANDEX_SAFE;
+                if (HOST_YANDEX.equals(h)) return DNS_YANDEX;
                 if (!h.isEmpty()) return DNS_CUSTOM;
             }
         } catch (Throwable ignored) {
@@ -294,11 +293,10 @@ public final class OriginOsTweaksEngine {
     }
 
     public static String getPrivateDnsLabelForPreset(int preset) {
-        if (preset == DNS_ADGUARD) return "AdGuard DNS";
-        if (preset == DNS_COMSS) return "Comss DNS";
-        if (preset == DNS_CLOUDFLARE) return "Cloudflare 1.1.1.1";
-        if (preset == DNS_MAGICDNS) return "MagicDNS (ИИ РФ)";
-        if (preset == DNS_CUSTOM) return "Свой DNS";
+        if (preset == DNS_OFF) return "Выкл";
+        if (preset == DNS_YANDEX) return "Яндекс DNS";
+        if (preset == DNS_YANDEX_SAFE) return "Яндекс Безопасный";
+        if (preset == DNS_CUSTOM) return "Свой DoT";
         return "Авто";
     }
 
@@ -332,18 +330,15 @@ public final class OriginOsTweaksEngine {
     public static boolean applyPrivateDnsPreset(Context context, int preset) {
         final String mode;
         final String host;
-        if (preset == DNS_ADGUARD) {
+        if (preset == DNS_OFF) {
+            mode = "off";
+            host = null;
+        } else if (preset == DNS_YANDEX) {
             mode = "hostname";
-            host = HOST_ADGUARD;
-        } else if (preset == DNS_COMSS) {
+            host = HOST_YANDEX;
+        } else if (preset == DNS_YANDEX_SAFE) {
             mode = "hostname";
-            host = HOST_COMSS;
-        } else if (preset == DNS_CLOUDFLARE) {
-            mode = "hostname";
-            host = HOST_CLOUDFLARE;
-        } else if (preset == DNS_MAGICDNS) {
-            mode = "hostname";
-            host = HOST_MAGICDNS;
+            host = HOST_YANDEX_SAFE;
         } else {
             mode = "opportunistic";
             host = null;
@@ -356,10 +351,8 @@ public final class OriginOsTweaksEngine {
             try {
                 int p = DNS_CUSTOM;
                 String h = host.trim().toLowerCase(Locale.US);
-                if (h.contains("adguard")) p = DNS_ADGUARD;
-                else if (h.contains("comss")) p = DNS_COMSS;
-                else if (h.contains("one.one.one.one") || h.contains("cloudflare")) p = DNS_CLOUDFLARE;
-                else if (h.contains("magicdns")) p = DNS_MAGICDNS;
+                if (HOST_YANDEX_SAFE.equals(h)) p = DNS_YANDEX_SAFE;
+                else if (HOST_YANDEX.equals(h)) p = DNS_YANDEX;
                 GeminiPowerService.getPrefs(context).edit()
                         .putInt(PREF_LAST_DNS_PRESET, p)
                         .putString(PREF_LAST_DNS_HOST, host.trim())
@@ -389,7 +382,8 @@ public final class OriginOsTweaksEngine {
                         ShizukuHelper.exec("settings put global private_dns_specifier '" + safeHost
                                 + "' && settings put global private_dns_mode hostname");
                     } else {
-                        ShizukuHelper.exec("settings put global private_dns_mode opportunistic");
+                        String safeMode = "off".equals(mode) ? "off" : "opportunistic";
+                        ShizukuHelper.exec("settings put global private_dns_mode " + safeMode);
                     }
                     DnsToggleTileService.requestSync(context);
                 }
@@ -399,27 +393,34 @@ public final class OriginOsTweaksEngine {
         return false;
     }
 
-    /** Toggles Private DNS between Auto and the user's last active DoT server (defaults to MagicDNS). */
+    /** Toggles Private DNS between Auto and the user's last active DoT server (defaults to Yandex DNS). */
     public static int toggleSmartPrivateDns(Context context) {
         int cur = getCurrentPrivateDnsPreset(context);
-        if (cur != DNS_AUTO) {
+        if (cur != DNS_AUTO && cur != DNS_OFF) {
             if (applyPrivateDnsPreset(context, DNS_AUTO)) {
                 return DNS_AUTO;
             }
             return -1;
         }
-        int savedPreset = DNS_MAGICDNS;
+        int savedPreset = DNS_YANDEX;
         String savedHost = "";
         try {
-            savedPreset = GeminiPowerService.getPrefs(context).getInt(PREF_LAST_DNS_PRESET, DNS_MAGICDNS);
+            savedPreset = GeminiPowerService.getPrefs(context).getInt(PREF_LAST_DNS_PRESET, DNS_YANDEX);
             savedHost = GeminiPowerService.getPrefs(context).getString(PREF_LAST_DNS_HOST, "");
         } catch (Throwable ignored) {
         }
-        if (savedPreset == DNS_CUSTOM && savedHost != null && !savedHost.trim().isEmpty()) {
+        if (savedHost != null && !savedHost.trim().isEmpty()) {
+            String h = savedHost.trim().toLowerCase(Locale.US);
+            if (HOST_YANDEX_SAFE.equals(h)) {
+                return applyPrivateDnsPreset(context, DNS_YANDEX_SAFE) ? DNS_YANDEX_SAFE : -1;
+            }
+            if (HOST_YANDEX.equals(h)) {
+                return applyPrivateDnsPreset(context, DNS_YANDEX) ? DNS_YANDEX : -1;
+            }
             return applyCustomPrivateDns(context, savedHost) ? DNS_CUSTOM : -1;
         }
-        if (savedPreset <= DNS_AUTO || savedPreset > DNS_MAGICDNS) {
-            savedPreset = DNS_MAGICDNS;
+        if (savedPreset != DNS_YANDEX && savedPreset != DNS_YANDEX_SAFE) {
+            savedPreset = DNS_YANDEX;
         }
         return applyPrivateDnsPreset(context, savedPreset) ? savedPreset : -1;
     }
@@ -787,11 +788,16 @@ public final class OriginOsTweaksEngine {
             public void run() {
                 final List<PingNodeResult> out = new ArrayList<PingNodeResult>();
                 out.add(probeHost("KAI Studio (РФ)", "kaistudio.ru", false));
-                out.add(probeHost("MagicDNS (ИИ РФ)", HOST_MAGICDNS, true));
-                out.add(probeHost("Comss DoT", HOST_COMSS, true));
-                out.add(probeHost("AdGuard DoT", HOST_ADGUARD, true));
-                out.add(probeHost("Cloudflare 1.1.1.1", "1.1.1.1", true));
-                out.add(probeHost("Google DNS", "8.8.8.8", false));
+                out.add(probeHost("Яндекс DNS (DoT)", HOST_YANDEX, true));
+                out.add(probeHost("Яндекс Безопасный", HOST_YANDEX_SAFE, true));
+                out.add(probeHost("Яндекс (РФ)", "ya.ru", false));
+                out.add(probeHost("Google API", "www.googleapis.com", false));
+                String activeCustom = getCustomPrivateDnsHost(context);
+                if (!activeCustom.isEmpty()
+                        && !HOST_YANDEX.equalsIgnoreCase(activeCustom)
+                        && !HOST_YANDEX_SAFE.equalsIgnoreCase(activeCustom)) {
+                    out.add(probeHost("Ваш DoT (" + activeCustom + ")", activeCustom, true));
+                }
                 final String dnsLabel = getCurrentPrivateDnsLabel(context);
                 MAIN.post(new Runnable() {
                     @Override

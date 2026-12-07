@@ -20,7 +20,9 @@ public class UpdateAlarmReceiver extends BroadcastReceiver {
             return;
         }
         final Context appCtx = context.getApplicationContext();
-        if (!GeminiPowerService.isMasterEnabled(appCtx) || !AppUpdateManager.isAutoCheckEnabled(appCtx)) {
+        if (!GeminiPowerService.isMasterEnabled(appCtx)
+                || !AppUpdateManager.isAutoCheckEnabled(appCtx)
+                || !TelemetryHelper.isLegalAccepted(appCtx)) {
             return;
         }
 

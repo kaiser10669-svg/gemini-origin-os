@@ -2048,8 +2048,8 @@ public final class OriginOsLabDialogs {
         final Dialog dialog = createBaseDialog(a);
         final LinearLayout card = createModalCard(
                 a,
-                "Диагностика ИИ-облака и региона",
-                "Проверка влияния локальных настроек, DNS, DoH, TLS-хендшейка и региональных ограничений серверов ИИ"
+                "Диагностика сети и ИИ-сервисов",
+                "Проверка локальных настроек, системного DNS, TLS-соединения и ответа серверов Google"
         );
 
         final TextView tvVerdictTitle = new TextView(a);
@@ -2059,7 +2059,7 @@ public final class OriginOsLabDialogs {
         tvVerdictTitle.setTextColor(EliteUiComponents.COL_GOLD);
 
         final TextView tvVerdictBody = new TextView(a);
-        tvVerdictBody.setText("Проверяем DNS, TLS, DoH и доступность серверов Gemini...");
+        tvVerdictBody.setText("Проверяем системный DNS, TLS и ответ серверов...");
         tvVerdictBody.setTextSize(11.5f);
         tvVerdictBody.setLineSpacing(dp(a, 2), 1f);
         tvVerdictBody.setTextColor(EliteUiComponents.COL_PLATINUM);
@@ -2083,18 +2083,18 @@ public final class OriginOsLabDialogs {
         dnsBtnBar.setOrientation(LinearLayout.HORIZONTAL);
         dnsBtnBar.setPadding(0, dp(a, 12), 0, 0);
 
-        final TextView btnDnsMagic = createPillBtn(a, "DNS → MagicDNS (ИИ РФ)", false);
+        final TextView btnDnsCustom = createPillBtn(a, "Свой DoT...", false);
         final TextView btnDnsAuto = createPillBtn(a, "DNS → Авто", false);
-        btnDnsMagic.setTextSize(11.5f);
+        btnDnsCustom.setTextSize(11.5f);
         btnDnsAuto.setTextSize(11.5f);
-        btnDnsMagic.setPadding(dp(a, 10), dp(a, 9), dp(a, 10), dp(a, 9));
+        btnDnsCustom.setPadding(dp(a, 10), dp(a, 9), dp(a, 10), dp(a, 9));
         btnDnsAuto.setPadding(dp(a, 10), dp(a, 9), dp(a, 10), dp(a, 9));
-        LinearLayout.LayoutParams dmLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.35f);
+        LinearLayout.LayoutParams dmLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         LinearLayout.LayoutParams daLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         daLp.setMargins(dp(a, 8), 0, 0, 0);
-        btnDnsMagic.setLayoutParams(dmLp);
+        btnDnsCustom.setLayoutParams(dmLp);
         btnDnsAuto.setLayoutParams(daLp);
-        dnsBtnBar.addView(btnDnsMagic);
+        dnsBtnBar.addView(btnDnsCustom);
         dnsBtnBar.addView(btnDnsAuto);
         card.addView(dnsBtnBar);
 
@@ -2165,10 +2165,10 @@ public final class OriginOsLabDialogs {
                         detailsBox.addView(createMetricRow(a, "Частный DNS", tvDns));
 
                         detailsBox.addView(createThinDivider(a));
-                        TextView tvVpn = new TextView(a);
-                        tvVpn.setText((r.vpnActive ? "VPN активен" : "Без VPN") + " · Прокси: " + r.systemProxy);
-                        tvVpn.setTextColor(r.vpnActive ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_SECONDARY);
-                        detailsBox.addView(createMetricRow(a, "Маршрут", tvVpn));
+                        TextView tvNet = new TextView(a);
+                        tvNet.setText(r.networkSummary + " · Прокси: " + r.systemProxy);
+                        tvNet.setTextColor(EliteUiComponents.COL_SECONDARY);
+                        detailsBox.addView(createMetricRow(a, "Подключение", tvNet));
 
                         detailsBox.addView(createThinDivider(a));
                         TextView tvTz = new TextView(a);
@@ -2177,12 +2177,12 @@ public final class OriginOsLabDialogs {
                         detailsBox.addView(createMetricRow(a, "Пояс / Локаль", tvTz));
 
                         detailsBox.addView(createThinDivider(a));
-                        TextView tvDoh = new TextView(a);
-                        tvDoh.setText(r.dohSummary);
-                        tvDoh.setTextSize(11f);
-                        tvDoh.setTextColor(r.dnsMismatchSuspected ? EliteUiComponents.COL_LED_AMBER : EliteUiComponents.COL_SECONDARY);
-                        tvDoh.setPadding(dp(a, 12), dp(a, 8), dp(a, 12), dp(a, 8));
-                        detailsBox.addView(tvDoh);
+                        TextView tvDnsCheck = new TextView(a);
+                        tvDnsCheck.setText(r.dnsCheckSummary);
+                        tvDnsCheck.setTextSize(11f);
+                        tvDnsCheck.setTextColor(r.dnsIssueSuspected ? EliteUiComponents.COL_LED_AMBER : EliteUiComponents.COL_SECONDARY);
+                        tvDnsCheck.setPadding(dp(a, 12), dp(a, 8), dp(a, 12), dp(a, 8));
+                        detailsBox.addView(tvDnsCheck);
 
                         detailsBox.addView(createThinDivider(a));
                         TextView tvLocal = new TextView(a);
@@ -2196,33 +2196,21 @@ public final class OriginOsLabDialogs {
             }
         };
 
-        btnDnsMagic.setOnClickListener(new View.OnClickListener() {
+        btnDnsCustom.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 GeminiPowerService.performHaptic(a);
-                boolean ok = OriginOsTweaksEngine.applyPrivateDnsPreset(a, OriginOsTweaksEngine.DNS_MAGICDNS);
-                if (!ok) {
-                    Toast.makeText(a, "Нужен Shizuku или WRITE_SECURE_SETTINGS", Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                Toast.makeText(a, "Включён MagicDNS (dns.magicdns.ru) — перепроверка...", Toast.LENGTH_SHORT).show();
-                if (onDnsChanged != null) {
-                    onDnsChanged.run();
-                }
-                tvVerdictTitle.setText("Переключение на MagicDNS...");
-                tvVerdictTitle.setTextColor(EliteUiComponents.COL_GOLD);
-                tvVerdictBody.setText("Применяем dns.magicdns.ru и заново проверяем доступность Gemini...");
-                card.postDelayed(new Runnable() {
+                showCustomDnsDialog(a, new Runnable() {
                     @Override
                     public void run() {
+                        if (onDnsChanged != null) {
+                            onDnsChanged.run();
+                        }
                         if (dialog.isShowing() && !a.isFinishing() && !a.isDestroyed()) {
-                            if (onDnsChanged != null) {
-                                onDnsChanged.run();
-                            }
                             runDiag.run();
                         }
                     }
-                }, 700L);
+                });
             }
         });
 
@@ -2509,7 +2497,7 @@ public final class OriginOsLabDialogs {
         LinearLayout card = createModalCard(
                 a,
                 "Свой Private DNS (DoT)",
-                "Укажите домен DoT-сервера без https:// (например dns.magicdns.ru или p2.freedns.controld.com)"
+                "Укажите домен системного DoT-сервера без https:// (например, common.dot.dns.yandex.net)"
         );
 
         TextView tvCur = new TextView(a);
@@ -2524,7 +2512,7 @@ public final class OriginOsLabDialogs {
         String existing = OriginOsTweaksEngine.getCustomPrivateDnsHost(a);
         etHost.setText(existing);
         etHost.setSelection(existing.length());
-        etHost.setHint("Например: dns.magicdns.ru");
+        etHost.setHint("Например: common.dot.dns.yandex.net");
         etHost.setHintTextColor(0xFF7D8699);
         etHost.setTextSize(13f);
         etHost.setTextColor(EliteUiComponents.COL_INK);
@@ -2540,11 +2528,16 @@ public final class OriginOsLabDialogs {
         LinearLayout chipRow = new LinearLayout(a);
         chipRow.setOrientation(LinearLayout.HORIZONTAL);
         chipRow.setPadding(0, dp(a, 8), 0, 0);
-        String[] quickHosts = new String[]{"dns.magicdns.ru", "dns.adguard-dns.com", "one.one.one.one"};
+        String[] quickHosts = new String[]{
+                OriginOsTweaksEngine.HOST_YANDEX,
+                OriginOsTweaksEngine.HOST_YANDEX_SAFE,
+                OriginOsTweaksEngine.HOST_YANDEX_FAMILY
+        };
+        String[] quickLabels = new String[]{"Яндекс Базовый", "Яндекс Безопасный", "Яндекс Семейный"};
         for (int i = 0; i < quickHosts.length; i++) {
             final String qh = quickHosts[i];
             TextView chip = new TextView(a);
-            chip.setText(qh.replace("dns.", "").replace(".com", ""));
+            chip.setText(quickLabels[i]);
             chip.setTextSize(10.5f);
             chip.setTypeface(AppTypography.semiBold(a));
             chip.setTextColor(EliteUiComponents.COL_SECONDARY);

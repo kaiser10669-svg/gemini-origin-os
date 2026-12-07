@@ -14,7 +14,9 @@ public class UpdateCheckJobService extends JobService {
 
     @Override
     public boolean onStartJob(final JobParameters params) {
-        if (!GeminiPowerService.isMasterEnabled(this) || !AppUpdateManager.isAutoCheckEnabled(this)) {
+        if (!GeminiPowerService.isMasterEnabled(this)
+                || !AppUpdateManager.isAutoCheckEnabled(this)
+                || !TelemetryHelper.isLegalAccepted(this)) {
             return false;
         }
         AppUpdateManager.checkForUpdates(getApplicationContext(), false, new AppUpdateManager.CheckCallback() {

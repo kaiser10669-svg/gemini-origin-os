@@ -10,9 +10,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
-import java.io.BufferedReader;
-import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.SocketTimeoutException;
@@ -28,10 +25,9 @@ import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLHandshakeException;
 
 /**
- * Built-in AI Cloud Regional & Routing Diagnostics Engine.
- * Audits local device configuration (Private DNS, proxy, VPN, timezone/locale, disabled AI packages)
- * and runs live multi-stage DNS + TLS/HTTPS + DoH integrity probes to explain exact causes
- * of daytime / regional AI cloud failures (DNS block, DPI/TLS timeout, HTTP 403/451 geo-block, HTTP 429 peak throttle).
+ * Neutral Network & AI Cloud Technical Diagnostics Engine.
+ * Audits local device configuration (system Private DNS, proxy, network transport,
+ * timezone/locale, disabled AI packages) and runs read-only DNS + TLS/HTTPS probes.
  */
 public final class AiCloudDiagnosticsEngine {
 
@@ -47,7 +43,7 @@ public final class AiCloudDiagnosticsEngine {
         public boolean tlsOk;
         public int httpCode;
         public long totalMs;
-        public String errorKind; // "ok", "dns_fail", "timeout", "tls_blocked", "geo_block", "rate_limit", "net_error"
+        public String errorKind; // "ok", "dns_fail", "timeout", "tls_error", "geo_block", "rate_limit", "net_error"
         public String detail;
 
         public EndpointProbe(String label, String host) {
@@ -60,17 +56,17 @@ public final class AiCloudDiagnosticsEngine {
         public String privateDnsMode;
         public String privateDnsHost;
         public String systemProxy;
-        public boolean vpnActive;
+        public String networkSummary;
         public String timezoneId;
         public String localeTag;
         public boolean localAppConflict;
         public String localAuditNote;
-        public String dohSummary;
-        public boolean dnsMismatchSuspected;
+        public String dnsCheckSummary;
+        public boolean dnsIssueSuspected;
         public final List<EndpointProbe> probes = new ArrayList<EndpointProbe>();
         public String verdictTitle;
         public String verdictBody;
-        public int verdictTone; // 0=ok(green), 1=warn(amber), 2=blocked(red)
+        public int verdictTone; // 0=ok(green), 1=warn(amber), 2=error(red)
     }
 
     public interface Callback {
@@ -88,8 +84,8 @@ public final class AiCloudDiagnosticsEngine {
             public void run() {
                 DiagnosticsReport r = new DiagnosticsReport();
 
-                // 1. Local Configuration Audit (confirms our app does NOT break cloud AI)
-                postProgress(cb, "1/4 · Аудит локальных настроек DNS, прокси, VPN и пакетов ИИ...");
+                // 1. Local Configuration Audit (confirms our app does NOT break cloud services)
+                postProgress(cb, "1/3 · Аудит локальных настроек DNS, сети и пакетов...");
                 try {
                     String mode = Settings.Global.getString(appCtx.getContentResolver(), "private_dns_mode");
                     String spec = Settings.Global.getString(appCtx.getContentResolver(), "private_dns_specifier");
@@ -105,7 +101,7 @@ public final class AiCloudDiagnosticsEngine {
                 } catch (Throwable ignored) {
                     r.systemProxy = "нет";
                 }
-                r.vpnActive = isVpnTransportActive(appCtx);
+                r.networkSummary = describeActiveTransport(appCtx);
                 TimeZone tz = TimeZone.getDefault();
                 int offHrs = tz.getRawOffset() / 3600000;
                 r.timezoneId = tz.getID() + " (UTC" + (offHrs >= 0 ? "+" : "") + offHrs + ")";
@@ -115,19 +111,19 @@ public final class AiCloudDiagnosticsEngine {
                 List<String> disabledAi = findDisabledAiPackages(appCtx);
                 if (!disabledAi.isEmpty()) {
                     r.localAppConflict = true;
-                    r.localAuditNote = "Обнаружены отключённые пакеты ИИ: " + android.text.TextUtils.join(", ", disabledAi);
+                    r.localAuditNote = "Обнаружены отключённые системные пакеты: " + android.text.TextUtils.join(", ", disabledAi);
                 } else {
                     r.localAppConflict = false;
                     r.localAuditNote = "Все системные пакеты Google / " + RomProfile.getVoiceAssistantName(appCtx)
-                            + " активны; прокси/сертификаты не изменены.";
+                            + " активны; прокси и сертификаты не изменены.";
                 }
 
-                // 2. Probe key Cloud AI & baseline endpoints
-                postProgress(cb, "2/4 · Проверка gemini.google.com и API ИИ-облака (DNS + TLS + HTTP)...");
+                // 2. Probe key Cloud AI & baseline RF endpoints
+                postProgress(cb, "2/3 · Проверка ответа серверов Google / Gemini (DNS + TLS + HTTP)...");
                 EndpointProbe pGemini = probeHttpsEndpoint("Gemini Cloud", "gemini.google.com", "https://gemini.google.com/");
                 EndpointProbe pApi = probeHttpsEndpoint("Gemini API", "generativelanguage.googleapis.com", "https://generativelanguage.googleapis.com/");
                 EndpointProbe pGoogle = probeHttpsEndpoint("Google Core", "www.googleapis.com", "https://www.googleapis.com/generate_204");
-                postProgress(cb, "3/4 · Контрольная проверка маршрута РФ (kaistudio.ru)...");
+                postProgress(cb, "3/3 · Контрольная проверка сети в РФ (kaistudio.ru)...");
                 EndpointProbe pControl = probeHttpsEndpoint("Контроль РФ", "kaistudio.ru", "https://kaistudio.ru/");
 
                 r.probes.add(pGemini);
@@ -135,20 +131,20 @@ public final class AiCloudDiagnosticsEngine {
                 r.probes.add(pGoogle);
                 r.probes.add(pControl);
 
-                // 3. DNS-over-HTTPS (DoH) comparison against system DNS
-                postProgress(cb, "4/4 · Сравнение системного DNS с DNS-over-HTTPS (DoH)...");
-                String dohIp = queryDohIp("gemini.google.com");
-                if (dohIp != null) {
-                    boolean sinkholed = pGemini.resolvedIp != null && (pGemini.resolvedIp.startsWith("127.")
-                            || "0.0.0.0".equals(pGemini.resolvedIp)
-                            || pGemini.resolvedIp.startsWith("10."));
-                    r.dnsMismatchSuspected = (!pGemini.dnsOk) || sinkholed;
-                    r.dohSummary = "DoH вернул " + dohIp + (sinkholed ? " (системный DNS подменён!)" : " (маршрут DNS согласован)");
+                // System DNS resolution summary (strictly local / read-only)
+                boolean sinkholed = pGemini.resolvedIp != null && (pGemini.resolvedIp.startsWith("127.")
+                        || "0.0.0.0".equals(pGemini.resolvedIp)
+                        || pGemini.resolvedIp.startsWith("10."));
+                r.dnsIssueSuspected = (!pGemini.dnsOk) || sinkholed;
+                if (!pGemini.dnsOk) {
+                    r.dnsCheckSummary = "Системный DNS не разрешил домен gemini.google.com";
+                } else if (sinkholed) {
+                    r.dnsCheckSummary = "Системный DNS вернул локальный адрес (" + pGemini.resolvedIp + ")";
                 } else {
-                    r.dohSummary = "DoH-серверы (dns.google / cloudflare) недоступны напрямую из текущей сети";
+                    r.dnsCheckSummary = "Системный DNS: " + pGemini.resolvedIp + " (" + pGemini.dnsMs + " мс)";
                 }
 
-                // 4. Build honest, fact-based verdict
+                // 3. Build factual, neutral verdict
                 buildVerdict(r, pGemini, pApi, pControl);
                 postComplete(cb, r);
             }
@@ -165,7 +161,7 @@ public final class AiCloudDiagnosticsEngine {
             p.resolvedIp = addr.getHostAddress();
             if (p.resolvedIp != null && (p.resolvedIp.startsWith("127.") || "0.0.0.0".equals(p.resolvedIp))) {
                 p.errorKind = "dns_fail";
-                p.detail = "DNS-заглушка (" + p.resolvedIp + ")";
+                p.detail = "Локальный ответ DNS (" + p.resolvedIp + ")";
                 p.totalMs = p.dnsMs;
                 return p;
             }
@@ -191,7 +187,7 @@ public final class AiCloudDiagnosticsEngine {
             conn.setInstanceFollowRedirects(false);
             conn.setConnectTimeout(3500);
             conn.setReadTimeout(3500);
-            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Android; OriginOS)");
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Android)");
             int code = conn.getResponseCode();
             p.tlsOk = true;
             p.httpCode = code;
@@ -199,10 +195,10 @@ public final class AiCloudDiagnosticsEngine {
 
             if (code == 403 || code == 451) {
                 p.errorKind = "geo_block";
-                p.detail = "HTTP " + code + " (гео-ограничение)";
+                p.detail = "HTTP " + code + " (ограничение сервиса)";
             } else if (code == 429) {
                 p.errorKind = "rate_limit";
-                p.detail = "HTTP 429 (троттлинг/лимит)";
+                p.detail = "HTTP 429 (лимит запросов)";
             } else {
                 p.errorKind = "ok";
                 p.detail = "HTTP " + code + " · " + p.totalMs + " мс";
@@ -214,8 +210,8 @@ public final class AiCloudDiagnosticsEngine {
             p.totalMs = SystemClock.elapsedRealtime() - tStart;
         } catch (SSLHandshakeException ssl) {
             p.tlsOk = false;
-            p.errorKind = "tls_blocked";
-            p.detail = "Обрыв TLS/DPI";
+            p.errorKind = "tls_error";
+            p.detail = "Сбой TLS-соединения";
             p.totalMs = SystemClock.elapsedRealtime() - tStart;
         } catch (Throwable t) {
             p.tlsOk = false;
@@ -231,98 +227,63 @@ public final class AiCloudDiagnosticsEngine {
         return p;
     }
 
-    private static String queryDohIp(String domain) {
-        String[] urls = new String[]{
-                "https://dns.google/resolve?name=" + domain + "&type=A",
-                "https://cloudflare-dns.com/dns-query?name=" + domain + "&type=A"
-        };
-        for (int i = 0; i < urls.length; i++) {
-            HttpURLConnection conn = null;
-            try {
-                conn = (HttpsURLConnection) new URL(urls[i]).openConnection();
-                conn.setConnectTimeout(2600);
-                conn.setReadTimeout(2600);
-                conn.setRequestProperty("Accept", "application/dns-json");
-                if (conn.getResponseCode() == 200) {
-                    InputStream is = conn.getInputStream();
-                    BufferedReader br = new BufferedReader(new InputStreamReader(is));
-                    StringBuilder sb = new StringBuilder();
-                    String line;
-                    while ((line = br.readLine()) != null) {
-                        sb.append(line);
-                    }
-                    br.close();
-                    String body = sb.toString();
-                    int idx = body.indexOf("\"data\":\"");
-                    if (idx > 0) {
-                        int start = idx + 8;
-                        int end = body.indexOf('"', start);
-                        if (end > start) {
-                            return body.substring(start, end);
-                        }
-                    }
-                }
-            } catch (Throwable ignored) {
-            } finally {
-                if (conn != null) conn.disconnect();
-            }
-        }
-        return null;
-    }
-
     private static void buildVerdict(DiagnosticsReport r, EndpointProbe gemini, EndpointProbe api, EndpointProbe control) {
         if (!control.tlsOk && !gemini.tlsOk) {
             r.verdictTone = 2;
             r.verdictTitle = "Нет стабильного выхода в интернет";
-            r.verdictBody = "Даже контрольный узел РФ недоступен (" + control.detail + "). Проверьте мобильную сеть, Wi-Fi или активный Частный DNS (" + r.privateDnsHost + ").";
+            r.verdictBody = "Даже контрольный узел РФ недоступен (" + control.detail + "). Проверьте мобильную сеть, Wi-Fi или текущий Частный DNS (" + r.privateDnsHost + ").";
             return;
         }
 
         if ("geo_block".equals(gemini.errorKind) || "geo_block".equals(api.errorKind)) {
             int code = "geo_block".equals(gemini.errorKind) ? gemini.httpCode : api.httpCode;
             r.verdictTone = 2;
-            r.verdictTitle = "Региональная блокировка серверов ИИ (HTTP " + code + ")";
-            r.verdictBody = "Серверы вендора явно отклонили запрос с вашего текущего IP (код " + code + "). Для РФ попробуйте включить Частный DNS «MagicDNS» (dns.magicdns.ru) кнопкой ниже или используйте доверенный VPN с раздельным туннелированием для Google/Gemini.";
+            r.verdictTitle = "Региональное ограничение на стороне сервера (HTTP " + code + ")";
+            r.verdictBody = "Серверы Google отклонили запрос для текущего региона (код " + code + "). Приложение не изменяет регион, системные прокси и сертификаты — убедитесь, что сервис официально поддерживается в вашем регионе.";
             return;
         }
 
         if ("rate_limit".equals(gemini.errorKind) || "rate_limit".equals(api.errorKind)) {
             r.verdictTone = 1;
-            r.verdictTitle = "Дневной троттлинг / перегрузка ИИ-облака (HTTP 429)";
-            r.verdictBody = "Сервер отвечает, но ограничивает частоту запросов (HTTP 429) — типично для дневных пиковых часов на общих IP/подсетях. Попробуйте сменить сеть (Wi-Fi ↔ 4G/5G) или сменить выходной IP.";
+            r.verdictTitle = "Временное ограничение частоты запросов (HTTP 429)";
+            r.verdictBody = "Сервер отвечает, но временно ограничивает частоту запросов (HTTP 429). Попробуйте повторить позже или переключиться между Wi-Fi и мобильной сетью.";
             return;
         }
 
-        if (r.dnsMismatchSuspected || "dns_fail".equals(gemini.errorKind) || "dns_fail".equals(api.errorKind)) {
+        if (r.dnsIssueSuspected || "dns_fail".equals(gemini.errorKind) || "dns_fail".equals(api.errorKind)) {
             r.verdictTone = 1;
-            r.verdictTitle = "Блокировка или сбой на уровне DNS";
-            r.verdictBody = "Домены ИИ-облака не резолвятся корректно через текущий DNS (" + r.privateDnsHost + "). Попробуйте переключить Частный DNS на «MagicDNS (ИИ РФ)» или «Авто» прямо кнопками ниже.";
+            r.verdictTitle = "Сбой разрешения имени на уровне DNS";
+            r.verdictBody = "Домены не разрешаются корректно через текущий системный DNS (" + r.privateDnsHost + "). Попробуйте переключить Частный DNS в режим «Авто» или проверить параметры сети.";
             return;
         }
 
         if (!gemini.tlsOk || !api.tlsOk) {
             String err = !gemini.tlsOk ? gemini.detail : api.detail;
             r.verdictTone = 2;
-            r.verdictTitle = "Фильтрация маршрута / обрыв TLS (" + err + ")";
-            r.verdictBody = "Интернет в РФ работает (" + control.detail + "), но соединение к облаку ИИ обрывается или зависает по таймауту. Это внешняя фильтрация (DPI / дневное ограничение маршрута провайдером или DoT-сервера). Рекомендация: попробуйте Частный DNS «MagicDNS (ИИ РФ)» или «Авто», либо включите маршрутизацию (VPN/split-tunnel) для Google/Gemini.";
+            r.verdictTitle = "Таймаут или сброс соединения (" + err + ")";
+            r.verdictBody = "Контрольный узел РФ доступен (" + control.detail + "), но соединение с серверами ИИ завершается ошибкой (" + err + "). Причина находится вне приложения (параметры сетевого подключения или системного Частного DNS). Попробуйте переключить DNS в режим «Авто» или проверить другую сеть.";
             return;
         }
 
         r.verdictTone = 0;
-        r.verdictTitle = "ИИ-облако сейчас доступно · Конфликтов приложения нет";
-        r.verdictBody = "Gemini Cloud (" + gemini.detail + ") и API (" + api.detail + ") отвечают корректно. Наше приложение не меняет регион, прокси и сертификаты. Если обрывы происходят строго днём — причина в дневных лимитах/фильтрации вашего оператора или региональной квоте сервера (помогает смена маршрута/VPN в часы пик).";
+        r.verdictTitle = "Серверы отвечают корректно · Конфликтов нет";
+        r.verdictBody = "Gemini Cloud (" + gemini.detail + ") и API (" + api.detail + ") доступны. Приложение не меняет регион, системные прокси и сертификаты.";
     }
 
-    private static boolean isVpnTransportActive(Context ctx) {
+    private static String describeActiveTransport(Context ctx) {
         try {
             ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
-            if (cm == null) return false;
+            if (cm == null) return "Нет данных";
             Network active = cm.getActiveNetwork();
-            if (active == null) return false;
+            if (active == null) return "Нет активной сети";
             NetworkCapabilities caps = cm.getNetworkCapabilities(active);
-            return caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+            if (caps == null) return "Нет данных";
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return "Wi-Fi";
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return "Мобильная сеть";
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) return "Ethernet";
+            return "Активное подключение";
         } catch (Throwable ignored) {
-            return false;
+            return "Нет данных";
         }
     }
 

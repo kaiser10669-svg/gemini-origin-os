@@ -1,15 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Gemini by kaiser</string>
-    <string name="cts_name">Circle to Search</string>
-    <string name="tile_name">Gemini Оверлей</string>
-    <string name="cts_tile_name">Circle to Search</string>
-    <string name="master_tile_name">Gemini · Пауза</string>
-    <string name="dns_tile_name">MagicDNS</string>
+    <string name="app_name">KaiAssist</string>
+    <string name="cts_name">Поиск по экрану</string>
+    <string name="tile_name">Голосовой ИИ</string>
+    <string name="cts_tile_name">Поиск по экрану</string>
+    <string name="master_tile_name">KaiAssist · Пауза</string>
+    <string name="dns_tile_name">Частный DNS</string>
     <string name="ask_screen_tile_name">Спросить экран</string>
     <string name="caffeine_tile_name">Кофеин</string>
-    <string name="process_text_label">Спросить у Gemini</string>
-    <string name="share_label">Отправить в Gemini</string>
-    <string name="a11y_name">Gemini &amp; Circle to Search by kaiser</string>
-    <string name="a11y_desc">Перехватывает кнопку питания (0.5 сек) для вызова голосового оверлея Google Gemini, а также обеспечивает 3 способа запуска Circle to Search (двойной клик питания, двойной тап по крышке, удержание нижней планки), двойное зажатие для меню выключения и перехват Vivo VTouch. Разработано KAI Studio (kaistudio.ru).</string>
+    <string name="process_text_label">Спросить у ИИ</string>
+    <string name="share_label">Отправить в ИИ</string>
+    <string name="eraser_label">AI-Студия · Ластик</string>
+    <string name="eraser_edit_label">AI-Студия (Офлайн)</string>
+    <string name="a11y_name">KaiAssist · Служба жестов</string>
+    <string name="a11y_desc">Перехватывает кнопку питания (0.5 сек) для вызова выбранного ИИ-ассистента (Google Gemini, ChatGPT, Perplexity, Яндекс Алиса), обеспечивает 3 способа быстрого поиска по экрану (двойной клик питания, двойной тап по крышке, удержание нижней планки), двойное зажатие для меню выключения и перехват Vivo VTouch. Независимая утилита KAI Studio (kaistudio.ru).</string>
 </resources>

@@ -17,3 +17,18 @@ Thumbs.db
 *.log
 installer/backups/
 build_temp/
+
+# Built APK release binaries (distributed via kaistudio.ru/dl & GitHub Releases)
+releases/*.apk
+releases/*.idsig
+installer/*.apk
+server_kaistudio/dl/*.apk
+server_kaistudio/dl/*.idsig
+
+# Pro License Private Keys, DBs & Large Models (NEVER commit secrets!)
+server_kaistudio/PRIVATE_KEEP_SECRET/
+server_kaistudio/api/license/data/
+server_kaistudio/dl/*.onnx
+*.pem
+*.sqlite
+*.sqlite3

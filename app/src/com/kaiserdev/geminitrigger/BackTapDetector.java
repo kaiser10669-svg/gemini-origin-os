@@ -132,6 +132,14 @@ public final class BackTapDetector implements SensorEventListener {
         return registered;
     }
 
+    public boolean isEnabled() {
+        return enabled;
+    }
+
+    public boolean isScreenInteractive() {
+        return screenInteractive;
+    }
+
     public int getSensitivity() {
         return sensitivity;
     }
@@ -144,7 +152,8 @@ public final class BackTapDetector implements SensorEventListener {
     }
 
     public void setScreenInteractive(boolean interactive) {
-        if (this.screenInteractive == interactive) {
+        boolean needsHeal = interactive && enabled && !registered;
+        if (this.screenInteractive == interactive && !needsHeal) {
             return;
         }
         this.screenInteractive = interactive;

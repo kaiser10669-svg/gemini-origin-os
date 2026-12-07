@@ -115,10 +115,10 @@ public final class UpdateNotificationHelper {
             }
             NotificationChannel ch = new NotificationChannel(
                     CHANNEL_ID,
-                    "Обновления Gemini by kaiser",
+                    "Обновления KaiAssist",
                     NotificationManager.IMPORTANCE_HIGH
             );
-            ch.setDescription("Уведомления о выходе новых версий Gemini by kaiser для OriginOS и ColorOS");
+            ch.setDescription("Уведомления о выходе новых версий KaiAssist для OriginOS и ColorOS");
             ch.enableVibration(true);
             ch.setVibrationPattern(new long[]{0L, 180L, 90L, 220L});
             ch.enableLights(true);
@@ -208,7 +208,7 @@ public final class UpdateNotificationHelper {
             b.setSmallIcon(R.drawable.ic_qs_gemini)
                     .setColor(0xFF5B95FF)
                     .setContentTitle("Уведомления обновлений работают ✓")
-                    .setContentText("Как только выйдет новая версия Gemini by kaiser, вы сразу получите такое уведомление.")
+                    .setContentText("Как только выйдет новая версия KaiAssist, вы сразу получите такое уведомление.")
                     .setStyle(new Notification.BigTextStyle().bigText(
                             "Фоновая проверка включена (JobScheduler каждые 30 мин + при разблокировке экрана). "
                                     + "Как только на kaistudio.ru выйдет обновление, телефон сам сообщит вам об этом."))
@@ -279,7 +279,7 @@ public final class UpdateNotificationHelper {
             }
             PendingIntent contentPi = PendingIntent.getActivity(appCtx, 38101, openIntent, piFlags);
 
-            String title = "Доступно обновление Gemini by kaiser v" + ver;
+            String title = "Доступно обновление KaiAssist v" + ver;
             String shortBody = "Вышла новая версия v" + ver + " (у вас v" + cur + "). Нажмите, чтобы обновить в 1 клик.";
             String fullBody = shortBody;
             if (!TextUtils.isEmpty(info.changelog)) {
@@ -336,7 +336,9 @@ public final class UpdateNotificationHelper {
             return;
         }
         final Context appCtx = context.getApplicationContext();
-        if (!GeminiPowerService.isMasterEnabled(appCtx) || !AppUpdateManager.isAutoCheckEnabled(appCtx)) {
+        if (!GeminiPowerService.isMasterEnabled(appCtx)
+                || !AppUpdateManager.isAutoCheckEnabled(appCtx)
+                || !TelemetryHelper.isLegalAccepted(appCtx)) {
             return;
         }
         AppUpdateManager.checkForUpdates(appCtx, forceNetwork, new AppUpdateManager.CheckCallback() {

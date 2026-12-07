@@ -10,8 +10,8 @@ import android.service.quicksettings.TileService;
 import android.widget.Toast;
 
 /**
- * 1-Tap Private DNS Quick Settings Tile (Auto <-> Last Selected DoT / MagicDNS).
- * Remembers the user's preferred Private DNS (MagicDNS, AdGuard, Comss, Cloudflare, or Custom DoT).
+ * 1-Tap Private DNS Quick Settings Tile (Auto <-> Last Selected System DoT / Yandex DNS).
+ * Controls standard Android Settings.Global Private DNS without any built-in proxy or VPN.
  */
 public class DnsToggleTileService extends TileService {
 
@@ -62,9 +62,9 @@ public class DnsToggleTileService extends TileService {
         if (tile == null) {
             return;
         }
-        boolean isCustomOrPreset = (preset != OriginOsTweaksEngine.DNS_AUTO);
+        boolean isCustomOrPreset = (preset != OriginOsTweaksEngine.DNS_AUTO && preset != OriginOsTweaksEngine.DNS_OFF);
         tile.setState(isCustomOrPreset ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
-        tile.setLabel(preset == OriginOsTweaksEngine.DNS_MAGICDNS ? "MagicDNS" : "Частный DNS");
+        tile.setLabel("Частный DNS");
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             String sub = (preset == OriginOsTweaksEngine.DNS_CUSTOM)
                     ? OriginOsTweaksEngine.getCurrentPrivateDnsLabel(this)

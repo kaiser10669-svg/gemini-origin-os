@@ -117,6 +117,34 @@
 -dontwarn sun.misc.Unsafe
 -dontwarn dalvik.system.**
 
+# Keep ONNX Runtime Java/JNI bindings intact (called natively by libonnxruntime4j_jni.so)
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
+
+# Keep Offline AI Eraser Studio & ECDSA P-256 Pro License classes
+-keep class com.kaiserdev.geminitrigger.ProLicenseManager { *; }
+-keep class com.kaiserdev.geminitrigger.ProLicenseManager$* { *; }
+-keep class com.kaiserdev.geminitrigger.AiModelManager { *; }
+-keep class com.kaiserdev.geminitrigger.AiModelManager$* { *; }
+-keep class com.kaiserdev.geminitrigger.AiEraserEngine { *; }
+-keep class com.kaiserdev.geminitrigger.AiEraserEngine$* { *; }
+-keep class com.kaiserdev.geminitrigger.AiSmartSegmenter { *; }
+-keep class com.kaiserdev.geminitrigger.AiSmartSegmenter$* { *; }
+-keep class com.kaiserdev.geminitrigger.AiDiffusionUltraEngine { *; }
+-keep class com.kaiserdev.geminitrigger.AiDiffusionUltraEngine$* { *; }
+-keep class com.kaiserdev.geminitrigger.AiEraserCanvasView { *; }
+-keep class com.kaiserdev.geminitrigger.AiEraserCanvasView$* { *; }
+-keep class com.kaiserdev.geminitrigger.ProLicenseDialogs { *; }
+-keep class com.kaiserdev.geminitrigger.ProLicenseDialogs$* { *; }
+-keep class com.kaiserdev.geminitrigger.AiEraserActivity { *; }
+-keep class com.kaiserdev.geminitrigger.AiEraserActivity$* { *; }
+-keep class com.kaiserdev.geminitrigger.ModelDownloadService { *; }
+-keep class com.kaiserdev.geminitrigger.ModelDownloadService$* { *; }
+-keep class com.kaiserdev.geminitrigger.BottomPillUiSection { *; }
+-keep class com.kaiserdev.geminitrigger.BottomPillUiSection$* { *; }
+-keep class com.kaiserdev.geminitrigger.InfoModalsHelper { *; }
+-keep class com.kaiserdev.geminitrigger.InfoModalsHelper$* { *; }
+
 # Hidden Android APIs referenced via reflection in VoiceAssistInvoker / ShizukuHelper
 -dontwarn android.os.ServiceManager
 -dontwarn com.android.internal.app.IVoiceInteractionManagerService

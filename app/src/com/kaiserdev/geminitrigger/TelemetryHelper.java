@@ -19,12 +19,21 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * Technical analytics, universal Support ID (KAI-XXXX-XXXX), bug-fix diagnostics,
  * and legal terms acceptance state for Gemini by kaiser.
+ *
+ * - Every installation (both legacy upgrades and brand-new installs) is assigned a
+ *   persistent anonymized Support ID ("KAI-XXXX-XXXX") derived from a locally generated
+ *   random 64-bit hex ID stored in SharedPreferences.
+ * - Users can share their Support ID with the developer to inspect their device's exact
+ *   compatibility/permissions state on kaistudio.ru/stats for rapid bug fixing.
+ * - Never collects voice recordings, screen content, passwords, or raw IP addresses.
  */
 public final class TelemetryHelper {
 
-    public static final int LEGAL_TERMS_VERSION = 1;
+    public static final int LEGAL_TERMS_VERSION = 2;
+    public static final int TELEMETRY_CONSENT_VERSION = 1;
     public static final String TERMS_URL = "https://kaistudio.ru/legal/gemini/terms";
     public static final String PRIVACY_URL = "https://kaistudio.ru/legal/gemini/privacy";
+    public static final String CONSENT_URL = "https://kaistudio.ru/legal/gemini/consent";
 
     private static final String PREFS_NAME = "gemini_update_prefs";
     private static final String KEY_INSTALL_ID = "anon_install_id";
@@ -34,6 +43,9 @@ public final class TelemetryHelper {
     private static final String KEY_USAGE_LAST_TS = "usage_last_trigger_ts";
     private static final String KEY_LEGAL_ACCEPTED_VER = "legal_terms_accepted_ver";
     private static final String KEY_LEGAL_ACCEPTED_TS = "legal_terms_accepted_ts";
+    private static final String KEY_TELEMETRY_CONSENT = "telemetry_consent_granted";
+    private static final String KEY_TELEMETRY_CONSENT_VER = "telemetry_consent_ver";
+    private static final String KEY_TELEMETRY_CONSENT_TS = "telemetry_consent_ts";
 
     private static final long TRIGGER_DEDUP_MS = 900L;
     private static final AtomicLong LAST_TRIGGER_ELAPSED = new AtomicLong(0L);
@@ -43,7 +55,10 @@ public final class TelemetryHelper {
     private TelemetryHelper() {
     }
 
-    /** Eagerly guarantees every user (legacy upgrades and fresh installs) receives a Support ID. */
+    /**
+     * Eagerly guarantees that EVERY user (both legacy upgrades and fresh installs)
+     * receives their persistent Support ID immediately on app launch, boot, or service start.
+     */
     public static void ensureInitialized(Context context) {
         if (context == null) return;
         getOrCreateInstallId(context);
@@ -81,7 +96,10 @@ public final class TelemetryHelper {
         }
     }
 
-    /** Returns the human-readable Support ID ("KAI-XXXX-XXXX") matching kaistudio.ru/stats 1-to-1. */
+    /**
+     * Returns the human-readable Support ID ("KAI-XXXX-XXXX") displayed in the app,
+     * included in 4PDA diagnostic reports, and matched 1-to-1 in kaistudio.ru/stats.
+     */
     public static String getSupportCode(Context context) {
         String uid = getOrCreateInstallId(context);
         if (uid.length() < 8) {
@@ -115,6 +133,38 @@ public final class TelemetryHelper {
         }
     }
 
+    /**
+     * Separate opt-in consent for technical telemetry & diagnostics (Federal Law No. 152-FZ / 156-FZ).
+     * Defaults to false; can be granted or revoked at any time without limiting core app features.
+     */
+    public static boolean isTelemetryConsentGranted(Context context) {
+        if (context == null || !isLegalAccepted(context)) {
+            return false;
+        }
+        try {
+            SharedPreferences sp = context.getApplicationContext()
+                    .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            return sp.getBoolean(KEY_TELEMETRY_CONSENT, false)
+                    && sp.getInt(KEY_TELEMETRY_CONSENT_VER, 0) >= TELEMETRY_CONSENT_VERSION;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static void setTelemetryConsentGranted(Context context, boolean granted) {
+        if (context == null) return;
+        try {
+            context.getApplicationContext()
+                    .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putBoolean(KEY_TELEMETRY_CONSENT, granted)
+                    .putInt(KEY_TELEMETRY_CONSENT_VER, granted ? TELEMETRY_CONSENT_VERSION : 0)
+                    .putLong(KEY_TELEMETRY_CONSENT_TS, System.currentTimeMillis() / 1000L)
+                    .apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
     private static boolean isValidHexId(String id) {
         if (id == null || id.length() != 16) {
             return false;
@@ -127,6 +177,9 @@ public final class TelemetryHelper {
         return true;
     }
 
+    /**
+     * Records a real user invocation asynchronously off the hot path with 900ms dedup.
+     */
     public static void recordTriggerAsync(Context context) {
         if (context == null) {
             return;
@@ -188,8 +241,16 @@ public final class TelemetryHelper {
         }
     }
 
+    /**
+     * Attaches technical compatibility, Support ID, and compact bug-fix diagnostic headers
+     * to the existing kaistudio.ru OTA request ONLY when the user explicitly granted separate
+     * telemetry consent (152-FZ / 156-FZ). Never throws.
+     */
     public static void applyOtaHeaders(HttpURLConnection conn, Context context, String source) {
         if (conn == null || context == null) {
+            return;
+        }
+        if (!isTelemetryConsentGranted(context)) {
             return;
         }
         try {
@@ -246,6 +307,11 @@ public final class TelemetryHelper {
         }
     }
 
+    /**
+     * Compact strictly technical diagnostic summary (no user text/PII) so developer can inspect
+     * common failure states (VoiceInteraction error, accessibility listing, legal consent, Pro status)
+     * directly by Support ID in kaistudio.ru/stats.
+     */
     private static String buildCompactDiagnostics(Context appCtx) {
         try {
             String visState = RomProfile.sanitizeAscii(TriggerActivity.getLastLaunchState());
@@ -255,10 +321,16 @@ public final class TelemetryHelper {
             int a11yListed = ShizukuHelper.isAccessibilityServiceListed(appCtx) ? 1 : 0;
             int notifOk = UpdateNotificationHelper.hasNotificationPermission(appCtx) ? 1 : 0;
             int legalOk = isLegalAccepted(appCtx) ? 1 : 0;
+            int proOk = 0;
+            try {
+                proOk = ProLicenseManager.isProActive(appCtx) ? 1 : 0;
+            } catch (Throwable ignored) {
+            }
             String out = "vis=" + (visState.isEmpty() ? "idle" : visState)
                     + ";err=" + (visErr.isEmpty() ? "none" : visErr)
                     + ";list=" + a11yListed
                     + ";ntf=" + notifOk
+                    + ";pro=" + proOk
                     + ";tos=" + legalOk;
             return out.length() > 150 ? out.substring(0, 150) : out;
         } catch (Throwable ignored) {
@@ -286,10 +358,9 @@ public final class TelemetryHelper {
         String dnsTag = "auto";
         try {
             int preset = OriginOsTweaksEngine.getCurrentPrivateDnsPreset(appCtx);
-            if (preset == OriginOsTweaksEngine.DNS_MAGICDNS) dnsTag = "magic";
-            else if (preset == OriginOsTweaksEngine.DNS_ADGUARD) dnsTag = "adguard";
-            else if (preset == OriginOsTweaksEngine.DNS_COMSS) dnsTag = "comss";
-            else if (preset == OriginOsTweaksEngine.DNS_CLOUDFLARE) dnsTag = "cf";
+            if (preset == OriginOsTweaksEngine.DNS_OFF) dnsTag = "off";
+            else if (preset == OriginOsTweaksEngine.DNS_YANDEX) dnsTag = "yandex";
+            else if (preset == OriginOsTweaksEngine.DNS_YANDEX_SAFE) dnsTag = "yandex_safe";
             else if (preset == OriginOsTweaksEngine.DNS_CUSTOM) dnsTag = "custom";
         } catch (Throwable ignored) {
         }

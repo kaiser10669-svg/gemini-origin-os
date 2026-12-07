@@ -3,6 +3,7 @@ package com.kaiserdev.geminitrigger;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.accessibilityservice.GestureDescription;
+import android.app.ActivityManager;
 import android.app.KeyguardManager;
 import android.content.BroadcastReceiver;
 import android.content.ClipData;
@@ -13,6 +14,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.ColorSpace;
 import android.graphics.Path;
@@ -100,8 +102,13 @@ public class GeminiPowerService extends AccessibilityService {
     public static final String PREF_BOTTOM_PILL_HOLD_MS = "pref_bottom_pill_hold_ms";
     public static final String PREF_BOTTOM_PILL_WIDTH_DP = "pref_bottom_pill_width_dp";
     public static final String PREF_BOTTOM_PILL_HEIGHT_DP = "pref_bottom_pill_height_dp";
+    public static final String PREF_BOTTOM_PILL_OFFSET_Y_DP = "pref_bottom_pill_offset_y_dp";
+    public static final String PREF_BOTTOM_PILL_OFFSET_X_DP = "pref_bottom_pill_offset_x_dp";
     public static final String PREF_BOTTOM_PILL_HIGHLIGHT = "pref_bottom_pill_highlight";
     public static final String PREF_BOTTOM_PILL_IME_HIDE = "pref_bottom_pill_ime_hide";
+    public static final String PREF_BOTTOM_PILL_LANDSCAPE_HIDE = "pref_bottom_pill_landscape_hide";
+    public static final String PREF_BOTTOM_PILL_EXCLUDED_PACKAGES = "pref_bottom_pill_excluded_packages";
+    public static final String PREF_POWER_HOLD_ACTION = "pref_power_hold_action";
     public static final String PREF_LIVE_VIDEO_BG = "pref_live_video_bg";
     public static final String PREF_BG_THEME = "pref_bg_theme";
     public static final String PREF_BG_STYLE_V39 = "pref_bg_style_v39";
@@ -130,6 +137,7 @@ public class GeminiPowerService extends AccessibilityService {
     private static volatile boolean masterEnabledCache = true;
     private static volatile boolean masterCacheLoaded = false;
     private static volatile Set<String> excludedPackagesCache = null;
+    private static volatile Set<String> bottomPillExcludedPackagesCache = null;
 
     // Active foreground tracking (for Camera-safe VTouch & Blacklist auto-pause)
     private String lastForegroundAppPkg = "";
@@ -141,10 +149,11 @@ public class GeminiPowerService extends AccessibilityService {
     private boolean deferredEmptyWindowScanScheduled = false;
     private boolean bottomPillEnabledCache = false;
     private boolean bottomPillImeHideCache = true;
+    private boolean bottomPillLandscapeHideCache = true;
     private boolean walletCtsEnabledCache = true;
     private boolean vtouchCtsEnabledCache = true;
 
-    // v3.6.0 / v3.7.0: Configurable multi-action triggers (Back Tap / Bottom Pill)
+    // v3.6.0 / v3.7.0 / v5.6.0: Configurable multi-action triggers (Power Hold / Power 2x / Back Tap / Bottom Pill)
     public static final String PREF_BACK_TAP_ACTION = "pref_back_tap_action";
     public static final String PREF_BOTTOM_PILL_ACTION = "pref_bottom_pill_action";
     public static final int ACTION_CTS = 0;
@@ -159,9 +168,12 @@ public class GeminiPowerService extends AccessibilityService {
     public static final int ACTION_ASK_GEMINI_SCREEN = 9;
     public static final int ACTION_SPLIT_SCREEN = 10;
     public static final int ACTION_NOTIFICATIONS = 11;
+    public static final int ACTION_CHATGPT = 12;
+    public static final int ACTION_PERPLEXITY = 13;
+    public static final int ACTION_ALICE = 14;
 
     public static final String[] TRIGGER_ACTION_LABELS = new String[]{
-            "Circle to Search",
+            "Поиск по экрану (CTS)",
             "Голосовой Gemini",
             "Перевод экрана (Lens)",
             "Фонарик (Вкл / Выкл)",
@@ -172,7 +184,10 @@ public class GeminiPowerService extends AccessibilityService {
             "Очистить буфер обмена",
             "Спросить Gemini про экран",
             "Сплит-экран (2 окна)",
-            "Шторка уведомлений"
+            "Шторка уведомлений",
+            "ChatGPT (Голос / Чат)",
+            "Perplexity AI",
+            "Яндекс Алиса"
     };
 
     // Unified CTS cross-trigger debounce & trigger module instances
@@ -187,6 +202,23 @@ public class GeminiPowerService extends AccessibilityService {
     private boolean screenReceiverRegistered = false;
     private int backTapTriggerCount = 0;
     private int bottomPillTriggerCount = 0;
+
+    // Bottom-Pill CTS Return-to-App Guard (prevents QuickStep Home hijack on Back exit)
+    private static final String BARD_PKG = "com.google.android.apps.bard";
+    private String lastNonLauncherAppPkg = "";
+    private long lastNonLauncherAppTimeMs = 0L;
+    private boolean isCurrentlyOnLauncher = false;
+    private long launcherBecameVisibleMs = 0L;
+    private String pendingTouchDownAppPkg = "";
+    private long pendingTouchDownTimeMs = 0L;
+    private String bottomPillOriginAppPkg = "";
+    private long bottomPillCtsLaunchMs = 0L;
+    private boolean bottomPillSawGoogleCts = false;
+    private String bottomPillPostRestorePkg = "";
+    private long bottomPillPostRestoreUntilMs = 0L;
+    private long bottomPillLastRestoreDispatchMs = 0L;
+    private int bottomPillPostRestoreRetries = 0;
+    private int bottomPillReturnRestoreCount = 0;
 
     // Voice session tracking (mic verification + auto-TTS speech output)
     private long voiceSessionStartTime = 0L;
@@ -338,6 +370,47 @@ public class GeminiPowerService extends AccessibilityService {
         if (cached == null) {
             getExcludedPackages(context);
             cached = excludedPackagesCache;
+        }
+        return cached != null && cached.contains(pkg);
+    }
+
+    public static Set<String> getBottomPillExcludedPackages(Context context) {
+        if (context == null) {
+            return new HashSet<String>();
+        }
+        try {
+            SharedPreferences sp = getPrefs(context);
+            Set<String> saved = sp.getStringSet(PREF_BOTTOM_PILL_EXCLUDED_PACKAGES, null);
+            Set<String> copy = saved != null ? new HashSet<String>(saved) : new HashSet<String>();
+            bottomPillExcludedPackagesCache = Collections.unmodifiableSet(new HashSet<String>(copy));
+            return copy;
+        } catch (Throwable ignored) {
+            return new HashSet<String>();
+        }
+    }
+
+    public static void setBottomPillExcludedPackages(Context context, Set<String> packages) {
+        Set<String> copy = new HashSet<String>(packages != null ? packages : Collections.<String>emptySet());
+        bottomPillExcludedPackagesCache = Collections.unmodifiableSet(new HashSet<String>(copy));
+        if (context != null) {
+            try {
+                getPrefs(context).edit()
+                        .putStringSet(PREF_BOTTOM_PILL_EXCLUDED_PACKAGES, copy)
+                        .apply();
+            } catch (Throwable ignored) {
+            }
+        }
+        reloadTriggerConfigs();
+    }
+
+    public static boolean isBottomPillPackageExcluded(Context context, String pkg) {
+        if (pkg == null || pkg.isEmpty() || isNonReturnableSystemPackage(pkg)) {
+            return false;
+        }
+        Set<String> cached = bottomPillExcludedPackagesCache;
+        if (cached == null) {
+            getBottomPillExcludedPackages(context);
+            cached = bottomPillExcludedPackagesCache;
         }
         return cached != null && cached.contains(pkg);
     }
@@ -911,9 +984,9 @@ public class GeminiPowerService extends AccessibilityService {
     }
 
     public static String getWalletSpeedLabel(int speed) {
-        if (speed == WALLET_SPEED_FAST) return "Быстрый (240 мс)";
-        if (speed == WALLET_SPEED_MAX) return "Максимум (500 мс)";
-        return "Надёжный (360 мс)";
+        if (speed == WALLET_SPEED_FAST) return "Быстрый (110 мс)";
+        if (speed == WALLET_SPEED_MAX) return "Максимум (360 мс)";
+        return "Надёжный (180 мс)";
     }
 
     public static String getLastAssistantDiagnosticSummary() {
@@ -944,6 +1017,9 @@ public class GeminiPowerService extends AccessibilityService {
         String st = svc.lastCtsStatus != null ? svc.lastCtsStatus : "idle";
         if ("idle".equals(st)) {
             return "Ожидает вызова (нажмите питание 2×)";
+        }
+        if ("cts_direct_zero_flash".equals(st)) {
+            return "OK (0 мс · прямой перехват без Wallet)";
         }
         if ("cts_verified_ok".equals(st)) {
             return "OK (" + svc.lastCtsDismissMs + " мс · " + svc.lastCtsBackCount + "×BACK)";
@@ -1207,12 +1283,126 @@ public class GeminiPowerService extends AccessibilityService {
                 }
                 break;
             }
+            case ACTION_CHATGPT: {
+                performHaptic(context);
+                launchExternalAssistantApp(
+                        context,
+                        new String[]{"com.openai.chatgpt"},
+                        new String[]{"com.openai.voice.assistant.AssistantActivity"},
+                        null,
+                        "ChatGPT не установлен"
+                );
+                break;
+            }
+            case ACTION_PERPLEXITY: {
+                performHaptic(context);
+                launchExternalAssistantApp(
+                        context,
+                        new String[]{"ai.perplexity.app.android"},
+                        null,
+                        null,
+                        "Perplexity AI не установлен"
+                );
+                break;
+            }
+            case ACTION_ALICE: {
+                performHaptic(context);
+                launchExternalAssistantApp(
+                        context,
+                        new String[]{"com.yandex.searchapp", "ru.yandex.searchplugin", "com.yandex.aliceapp", "com.yandex.browser"},
+                        null,
+                        "ru.yandex.searchplugin.ACTION_VOICE_SEARCH",
+                        "Яндекс / Алиса не установлена"
+                );
+                break;
+            }
             case ACTION_CTS:
             default: {
                 triggerCircleToSearchUnified(context, source);
                 break;
             }
         }
+    }
+
+    private static void launchExternalAssistantApp(
+            final Context context,
+            String[] candidatePackages,
+            String[] voiceActivities,
+            String customVoiceAction,
+            final String missingToast
+    ) {
+        if (context == null) return;
+        final Context appCtx = context.getApplicationContext();
+        PackageManager pm = appCtx.getPackageManager();
+        if (pm == null) return;
+
+        // 1. Custom voice intent (e.g. Yandex Alice voice search)
+        if (customVoiceAction != null && !customVoiceAction.isEmpty()) {
+            for (String pkg : candidatePackages) {
+                try {
+                    Intent vi = new Intent(customVoiceAction);
+                    vi.setPackage(pkg);
+                    vi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                    if (vi.resolveActivity(pm) != null) {
+                        appCtx.startActivity(vi);
+                        return;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+
+        // 2. Direct voice/assistant activity if known
+        if (voiceActivities != null) {
+            for (String pkg : candidatePackages) {
+                for (String cls : voiceActivities) {
+                    try {
+                        Intent ai = new Intent();
+                        ai.setComponent(new ComponentName(pkg, cls));
+                        ai.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                        if (ai.resolveActivity(pm) != null) {
+                            appCtx.startActivity(ai);
+                            return;
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        }
+
+        // 3. Standard ACTION_ASSIST targeted to the installed assistant package
+        for (String pkg : candidatePackages) {
+            try {
+                Intent assist = new Intent(Intent.ACTION_ASSIST);
+                assist.setPackage(pkg);
+                assist.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                if (assist.resolveActivity(pm) != null) {
+                    appCtx.startActivity(assist);
+                    return;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
+        // 4. Fallback: main launcher activity of the app
+        for (String pkg : candidatePackages) {
+            try {
+                Intent launch = pm.getLaunchIntentForPackage(pkg);
+                if (launch != null) {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                    appCtx.startActivity(launch);
+                    return;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
+        new Handler(Looper.getMainLooper()).post(new Runnable() {
+            @Override
+            public void run() {
+                android.widget.Toast.makeText(appCtx, missingToast, android.widget.Toast.LENGTH_SHORT).show();
+            }
+        });
     }
 
     private void initCtsTriggerModules() {
@@ -1232,11 +1422,32 @@ public class GeminiPowerService extends AccessibilityService {
         if (bottomPillController == null) {
             bottomPillController = new BottomPillOverlayController(this, new BottomPillOverlayController.Listener() {
                 @Override
+                public void onBottomPillTouchDown() {
+                    if (masterEnabledCache && !foregroundAppBlacklisted
+                            && isPrefEnabled(GeminiPowerService.this, PREF_BOTTOM_PILL_CTS, false)) {
+                        captureBottomPillTouchDownOrigin();
+                    }
+                }
+
+                @Override
+                public void onBottomPillHoldArmed() {
+                    if (masterEnabledCache && !foregroundAppBlacklisted
+                            && isPrefEnabled(GeminiPowerService.this, PREF_BOTTOM_PILL_CTS, false)) {
+                        performHaptic(GeminiPowerService.this);
+                        VoiceAssistInvoker.thawGoogleAssistant(GeminiPowerService.this);
+                    }
+                }
+
+                @Override
                 public void onBottomPillLongPress() {
                     if (masterEnabledCache && !foregroundAppBlacklisted
                             && isPrefEnabled(GeminiPowerService.this, PREF_BOTTOM_PILL_CTS, false)) {
                         bottomPillTriggerCount++;
                         int act = getPrefInt(GeminiPowerService.this, PREF_BOTTOM_PILL_ACTION, ACTION_CTS);
+                        if (act == ACTION_CTS || act == ACTION_GEMINI
+                                || act == ACTION_SCREEN_TRANSLATE || act == ACTION_ASK_GEMINI_SCREEN) {
+                            armBottomPillReturnGuard();
+                        }
                         executeConfiguredTriggerAction(GeminiPowerService.this, act, "bottom_pill_overlay");
                     }
                 }
@@ -1246,10 +1457,86 @@ public class GeminiPowerService extends AccessibilityService {
         applyTriggerConfigsInternal();
     }
 
+    private static volatile long lastDirectDoublePowerMs = 0L;
+
+    /**
+     * Zero-Flash direct handler invoked by DoublePowerBridgeActivity when OriginOS
+     * dispatches vivo.intent.action.NFC_BUS_SWINGSPLASH directly to Gemini by kaiser.
+     * Vivo Wallet never starts (0 frames, 0 ms flash, 0 BACK injections).
+     */
+    public static void handleDirectDoublePowerBridge(final Context context) {
+        if (context == null) {
+            return;
+        }
+        final Context appCtx = context.getApplicationContext();
+        if (!isMasterEnabled(appCtx) || !isPrefEnabled(appCtx, PREF_WALLET_CTS, true)) {
+            return;
+        }
+        final GeminiPowerService svc = instance;
+        if (svc != null && svc.foregroundAppBlacklisted) {
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastDirectDoublePowerMs < 750L) {
+            return;
+        }
+        lastDirectDoublePowerMs = now;
+
+        // Pre-thaw Google immediately on frame 0
+        VoiceAssistInvoker.thawGoogleAssistant(appCtx);
+
+        if (svc != null) {
+            svc.pendingCtsMatcher = null;
+            svc.handler.removeCallbacks(svc.ctsDismissWatcherRunnable);
+            svc.lastCtsEvent = "direct_power_bridge/NFC_BUS_SWINGSPLASH";
+            svc.lastCtsTriggerTime = now;
+            svc.lastCtsDismissMs = 0L;
+            svc.lastCtsBackCount = 0;
+            svc.lastCtsStatus = "cts_direct_zero_flash";
+            Runnable cb = statusListener;
+            if (cb != null) svc.handler.post(cb);
+        }
+
+        // Wait 35ms after NoDisplay finish() so top window focus is cleanly back on user's app
+        new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                int configuredAct = getPrefInt(appCtx, PREF_WALLET_ACTION, ACTION_CTS);
+                if (configuredAct == ACTION_CTS) {
+                    triggerCircleToSearchUnified(appCtx, "power_direct_zero_flash");
+                } else {
+                    executeConfiguredTriggerAction(appCtx, configuredAct, "power_direct_zero_flash");
+                }
+            }
+        }, 35L);
+    }
+
+    public static void syncDoublePowerBridgeComponent(Context context, boolean enable) {
+        if (context == null) {
+            return;
+        }
+        try {
+            PackageManager pm = context.getPackageManager();
+            if (pm == null) return;
+            ComponentName cn = new ComponentName(context, DoublePowerBridgeActivity.class);
+            int targetState = enable
+                    ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                    : PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
+            int current = pm.getComponentEnabledSetting(cn);
+            boolean currentlyEnabled = (current == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                    || current == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT);
+            if (currentlyEnabled != enable) {
+                pm.setComponentEnabledSetting(cn, targetState, PackageManager.DONT_KILL_APP);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     private void applyTriggerConfigsInternal() {
         walletCtsEnabledCache = isPrefEnabled(this, PREF_WALLET_CTS, true);
         vtouchCtsEnabledCache = isPrefEnabled(this, PREF_VTOUCH_CTS, true);
         boolean activeAndAllowed = masterEnabledCache && !foregroundAppBlacklisted;
+        syncDoublePowerBridgeComponent(this, masterEnabledCache && walletCtsEnabledCache && !RomProfile.isColorOs(this));
         boolean interactive = activeAndAllowed && isScreenInteractiveNow() && !isKeyguardLockedNow();
         if (backTapDetector != null) {
             boolean backTapOn = activeAndAllowed && isPrefEnabled(this, PREF_BACK_TAP_CTS, false);
@@ -1258,13 +1545,35 @@ public class GeminiPowerService extends AccessibilityService {
         }
         bottomPillEnabledCache = isPrefEnabled(this, PREF_BOTTOM_PILL_CTS, false);
         bottomPillImeHideCache = isPrefEnabled(this, PREF_BOTTOM_PILL_IME_HIDE, true);
+        bottomPillLandscapeHideCache = isPrefEnabled(this, PREF_BOTTOM_PILL_LANDSCAPE_HIDE, true);
         if (bottomPillController != null) {
             boolean pillOn = activeAndAllowed && bottomPillEnabledCache;
             int holdMs = getPrefInt(this, PREF_BOTTOM_PILL_HOLD_MS, BottomPillOverlayController.DEFAULT_HOLD_MS);
             int widthDp = getPrefInt(this, PREF_BOTTOM_PILL_WIDTH_DP, BottomPillOverlayController.DEFAULT_WIDTH_DP);
             int heightDp = getPrefInt(this, PREF_BOTTOM_PILL_HEIGHT_DP, BottomPillOverlayController.DEFAULT_HEIGHT_DP);
+            int offsetYDp = getPrefInt(this, PREF_BOTTOM_PILL_OFFSET_Y_DP, BottomPillOverlayController.DEFAULT_OFFSET_Y_DP);
+            int offsetXDp = getPrefInt(this, PREF_BOTTOM_PILL_OFFSET_X_DP, BottomPillOverlayController.DEFAULT_OFFSET_X_DP);
             boolean highlight = isPrefEnabled(this, PREF_BOTTOM_PILL_HIGHLIGHT, false);
-            bottomPillController.configure(pillOn, holdMs, widthDp, heightDp, highlight, bottomPillImeHideCache, interactive);
+            String curApp = !lastNonLauncherAppPkg.isEmpty() ? lastNonLauncherAppPkg : lastForegroundAppPkg;
+            bottomPillController.setAppExcluded(isBottomPillPackageExcluded(this, curApp));
+            bottomPillController.configure(
+                    pillOn, holdMs, widthDp, heightDp, offsetYDp, offsetXDp,
+                    highlight, bottomPillImeHideCache, bottomPillLandscapeHideCache, interactive
+            );
+        }
+    }
+
+    public static void pulseBottomPillCalibrationPreview(final long durationMs) {
+        final GeminiPowerService svc = instance;
+        if (svc != null) {
+            svc.handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (svc.bottomPillController != null) {
+                        svc.bottomPillController.pulseCalibrationPreview(durationMs);
+                    }
+                }
+            });
         }
     }
 
@@ -1276,23 +1585,61 @@ public class GeminiPowerService extends AccessibilityService {
     }
 
     private void syncBottomPillImeState() {
-        if (bottomPillController == null || !bottomPillEnabledCache || !bottomPillImeHideCache) {
+        if (bottomPillController == null || !bottomPillEnabledCache) {
+            return;
+        }
+        if (!bottomPillImeHideCache && !bottomPillLandscapeHideCache) {
             return;
         }
         boolean imeShown = false;
+        boolean statusBarVisible = false;
+        boolean hasActiveNonLauncherApp = false;
         try {
             List<AccessibilityWindowInfo> windows = getWindows();
             if (windows != null) {
                 for (AccessibilityWindowInfo w : windows) {
-                    if (w != null && w.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+                    if (w == null) continue;
+                    int type = w.getType();
+                    if (type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
                         imeShown = true;
-                        break;
+                    } else if (type == AccessibilityWindowInfo.TYPE_SYSTEM) {
+                        Rect r = new Rect();
+                        w.getBoundsInScreen(r);
+                        if (r.top <= 4 && r.height() > 16 && r.height() < 260) {
+                            statusBarVisible = true;
+                        }
+                    } else if (type == AccessibilityWindowInfo.TYPE_APPLICATION && (w.isActive() || w.isFocused())) {
+                        AccessibilityNodeInfo root = w.getRoot();
+                        if (root != null) {
+                            CharSequence p = root.getPackageName();
+                            String pkg = p != null ? p.toString() : "";
+                            root.recycle();
+                            if (!pkg.isEmpty() && !isLauncherOrRecentsPackage(pkg) && !isNonReturnableSystemPackage(pkg)) {
+                                hasActiveNonLauncherApp = true;
+                            }
+                        }
                     }
                 }
             }
         } catch (Throwable ignored) {
         }
-        bottomPillController.setImeVisible(imeShown);
+        if (bottomPillImeHideCache) {
+            bottomPillController.setImeVisible(imeShown);
+        }
+        if (bottomPillLandscapeHideCache) {
+            // Immersive fullscreen games/video hide the StatusBar window from interactive windows
+            boolean immersiveFullscreen = hasActiveNonLauncherApp && !statusBarVisible && !imeShown;
+            bottomPillController.setFullscreenAppActive(immersiveFullscreen);
+            bottomPillController.syncDisplayState();
+        }
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (bottomPillController != null && bottomPillEnabledCache) {
+            bottomPillController.syncDisplayState();
+        }
     }
 
     /**
@@ -1374,6 +1721,7 @@ public class GeminiPowerService extends AccessibilityService {
                         false, false);
             }
             applyDynamicAccessibilityProfile(false, false);
+            syncDoublePowerBridgeComponent(this, false);
             TriggerActivity.pauseSystemSettingsIfPermitted(this);
             // Release any temporary screenshot file to keep RAM/storage footprint minimal
             try {
@@ -1399,6 +1747,76 @@ public class GeminiPowerService extends AccessibilityService {
         }
     }
 
+    private long lastTriggerHealCheckMs = 0L;
+
+    private final Runnable unlockReconcileRunnable = new Runnable() {
+        @Override
+        public void run() {
+            reconcileInteractiveTriggers(false);
+        }
+    };
+
+    private void reconcileInteractiveTriggers(boolean forceUnlockedHint) {
+        if (!masterEnabledCache) {
+            return;
+        }
+        boolean activeAndAllowed = !foregroundAppBlacklisted;
+        boolean screenOn = isScreenInteractiveNow();
+        boolean unlocked = forceUnlockedHint ? (!isKeyguardLockedNow() || screenOn) : !isKeyguardLockedNow();
+        boolean interactive = activeAndAllowed && screenOn && unlocked;
+        if (backTapDetector != null) {
+            backTapDetector.setScreenInteractive(interactive);
+        }
+        if (bottomPillController != null) {
+            if (interactive) {
+                bottomPillController.setTemporarilySuppressed(false);
+            }
+            bottomPillController.setScreenInteractive(interactive);
+            if (interactive && bottomPillEnabledCache) {
+                syncBottomPillImeState();
+                bottomPillController.ensureAttachedIfActive();
+            }
+        }
+        if (interactive) {
+            TriggerActivity.ensureSystemSettingsIfPermitted(GeminiPowerService.this);
+        }
+    }
+
+    private void scheduleStaggeredUnlockReconcile() {
+        handler.removeCallbacks(unlockReconcileRunnable);
+        handler.postDelayed(unlockReconcileRunnable, 250L);
+        handler.postDelayed(unlockReconcileRunnable, 750L);
+        handler.postDelayed(unlockReconcileRunnable, 1650L);
+    }
+
+    /**
+     * Zero-cost self-healing guard called on unlocked foreground window transitions:
+     * if OEM lock/AOD fingerprint unlock or freezer dropped ACTION_USER_PRESENT (or WindowManager
+     * silently detached the accessibility overlay), instantly restores Bottom Pill & Back Tap
+     * on the very first unlocked window event without needing the user to toggle any setting!
+     */
+    private void ensureTriggersAliveWhileUnlocked() {
+        if (!masterEnabledCache || foregroundAppBlacklisted) {
+            return;
+        }
+        boolean pillNeedsHeal = bottomPillEnabledCache && bottomPillController != null
+                && !bottomPillController.isHiddenByContext()
+                && (!bottomPillController.isScreenInteractive() || !bottomPillController.isTrulyAttached());
+        boolean backTapNeedsHeal = backTapDetector != null && backTapDetector.isEnabled()
+                && (!backTapDetector.isScreenInteractive() || !backTapDetector.isActiveListening());
+        if (!pillNeedsHeal && !backTapNeedsHeal) {
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastTriggerHealCheckMs < 450L) {
+            return;
+        }
+        lastTriggerHealCheckMs = now;
+        if (isScreenInteractiveNow() && !isKeyguardLockedNow()) {
+            reconcileInteractiveTriggers(false);
+        }
+    }
+
     private void registerScreenStateReceiver() {
         if (screenReceiverRegistered) {
             return;
@@ -1411,23 +1829,22 @@ public class GeminiPowerService extends AccessibilityService {
                 }
                 String action = intent.getAction();
                 if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                    handler.removeCallbacks(unlockReconcileRunnable);
                     if (backTapDetector != null) {
                         backTapDetector.setScreenInteractive(false);
                     }
                     if (bottomPillController != null) {
                         bottomPillController.setScreenInteractive(false);
                     }
-                } else if (Intent.ACTION_SCREEN_ON.equals(action) || Intent.ACTION_USER_PRESENT.equals(action)) {
-                    boolean activeAndAllowed = masterEnabledCache && !foregroundAppBlacklisted;
-                    boolean unlocked = Intent.ACTION_USER_PRESENT.equals(action) || !isKeyguardLockedNow();
-                    boolean interactive = activeAndAllowed && isScreenInteractiveNow() && unlocked;
-                    if (backTapDetector != null) {
-                        backTapDetector.setScreenInteractive(interactive);
-                    }
-                    if (bottomPillController != null) {
-                        bottomPillController.setScreenInteractive(interactive);
-                    }
-                    if (unlocked && masterEnabledCache) {
+                } else if (Intent.ACTION_SCREEN_ON.equals(action)
+                        || Intent.ACTION_USER_PRESENT.equals(action)
+                        || Intent.ACTION_USER_UNLOCKED.equals(action)) {
+                    boolean fromUserPresent = Intent.ACTION_USER_PRESENT.equals(action)
+                            || Intent.ACTION_USER_UNLOCKED.equals(action);
+                    reconcileInteractiveTriggers(fromUserPresent);
+                    // Handle AOD fingerprint / Face Unlock / OriginOS keyguard dismissal races
+                    scheduleStaggeredUnlockReconcile();
+                    if ((fromUserPresent || !isKeyguardLockedNow()) && masterEnabledCache) {
                         UpdateNotificationHelper.checkAndNotifyInBackground(GeminiPowerService.this, false);
                     }
                 }
@@ -1438,8 +1855,11 @@ public class GeminiPowerService extends AccessibilityService {
             filter.addAction(Intent.ACTION_SCREEN_OFF);
             filter.addAction(Intent.ACTION_SCREEN_ON);
             filter.addAction(Intent.ACTION_USER_PRESENT);
+            filter.addAction(Intent.ACTION_USER_UNLOCKED);
             if (Build.VERSION.SDK_INT >= 33) {
-                registerReceiver(screenStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+                // System-protected broadcasts MUST use RECEIVER_EXPORTED on Android 13-16 so
+                // OriginOS / ColorOS / HyperOS never drop ACTION_USER_PRESENT after screen unlock!
+                registerReceiver(screenStateReceiver, filter, Context.RECEIVER_EXPORTED);
             } else {
                 registerReceiver(screenStateReceiver, filter);
             }
@@ -1610,6 +2030,7 @@ public class GeminiPowerService extends AccessibilityService {
         getExcludedPackages(this);
         VoiceAssistInvoker.warmUp();
         applyMasterSwitchStateInternal(masterOn);
+        seedInitialForegroundApp();
     }
 
     @Override
@@ -1742,27 +2163,56 @@ public class GeminiPowerService extends AccessibilityService {
             return;
         }
 
-        // Track foreground application context for Camera-safe VTouch, Copilot Settings exit & Blacklist auto-pause
-        if (evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !pkg.isEmpty() && !isSystemOrOverlayPackage(pkg)) {
-            lastForegroundAppPkg = pkg;
-            if (copilotSettingsActive || copilotSettingsIgnoreUntilMs != 0L) {
-                copilotSettingsActive = false;
-                copilotSettingsIgnoreUntilMs = 0L;
+        // Track foreground application context for Camera-safe VTouch, Copilot Settings exit,
+        // Bottom-Pill CTS Return-to-App guard & Blacklist auto-pause
+        if (evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !pkg.isEmpty()) {
+            long nowWin = SystemClock.elapsedRealtime();
+            if (isLauncherOrRecentsPackage(pkg)) {
+                if (!isCurrentlyOnLauncher) {
+                    isCurrentlyOnLauncher = true;
+                    launcherBecameVisibleMs = nowWin;
+                }
+                if (bottomPillController != null) {
+                    bottomPillController.setAppExcluded(false);
+                }
+            } else if (!isNonReturnableSystemPackage(pkg) && !isReturnGuardOverlayPackage(pkg)
+                    && !isOwnNonActivityEvent(pkg, cls)) {
+                lastNonLauncherAppPkg = pkg;
+                lastNonLauncherAppTimeMs = nowWin;
+                isCurrentlyOnLauncher = false;
+                launcherBecameVisibleMs = 0L;
+                if (bottomPillController != null) {
+                    bottomPillController.setAppExcluded(isBottomPillPackageExcluded(this, pkg));
+                }
             }
-            if (isCameraPackage(pkg)) {
-                lastCameraVisibleTimeMs = SystemClock.elapsedRealtime();
+            handleBottomPillCtsWindowChange(pkg, evType);
+            if (!isSystemOrOverlayPackage(pkg)) {
+                lastForegroundAppPkg = pkg;
+                if (copilotSettingsActive || copilotSettingsIgnoreUntilMs != 0L) {
+                    copilotSettingsActive = false;
+                    copilotSettingsIgnoreUntilMs = 0L;
+                }
+                if (isCameraPackage(pkg)) {
+                    lastCameraVisibleTimeMs = nowWin;
+                }
+                boolean nowBlacklisted = isPackageExcluded(this, pkg);
+                if (nowBlacklisted != foregroundAppBlacklisted) {
+                    foregroundAppBlacklisted = nowBlacklisted;
+                    applyDynamicAccessibilityProfile(masterEnabledCache, foregroundAppBlacklisted);
+                    applyTriggerConfigsInternal();
+                }
             }
-            boolean nowBlacklisted = isPackageExcluded(this, pkg);
-            if (nowBlacklisted != foregroundAppBlacklisted) {
-                foregroundAppBlacklisted = nowBlacklisted;
-                applyDynamicAccessibilityProfile(masterEnabledCache, foregroundAppBlacklisted);
-                applyTriggerConfigsInternal();
-            }
+            // Instant self-heal if Bottom Pill / Back Tap stayed paused after lock/unlock!
+            ensureTriggersAliveWhileUnlocked();
+        } else if (evType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
+                && (!bottomPillOriginAppPkg.isEmpty() || !bottomPillPostRestorePkg.isEmpty())) {
+            handleBottomPillCtsWindowChange(pkg, evType);
         }
 
-        if (bottomPillEnabledCache && bottomPillImeHideCache
+        if (bottomPillEnabledCache && (bottomPillImeHideCache || bottomPillLandscapeHideCache)
                 && (evType == AccessibilityEvent.TYPE_WINDOWS_CHANGED || evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)) {
             syncBottomPillImeState();
+            ensureTriggersAliveWhileUnlocked();
         }
 
         // Inside any excluded/offline-AI app: completely pause all interceptions
@@ -1976,9 +2426,14 @@ public class GeminiPowerService extends AccessibilityService {
             }
             pendingGeminiLaunchRetry = false;
             long t0 = SystemClock.elapsedRealtime();
-            TriggerActivity.launchGeminiOverlay(GeminiPowerService.this);
+            int powerAct = getPrefInt(GeminiPowerService.this, PREF_POWER_HOLD_ACTION, ACTION_GEMINI);
+            if (powerAct == ACTION_GEMINI) {
+                TriggerActivity.launchGeminiOverlay(GeminiPowerService.this);
+                TelemetryHelper.recordTriggerAsync(GeminiPowerService.this);
+            } else {
+                executeConfiguredTriggerAction(GeminiPowerService.this, powerAct, "power_hold");
+            }
             lastGeminiInvokeMs = Math.max(1L, SystemClock.elapsedRealtime() - t0);
-            TelemetryHelper.recordTriggerAsync(GeminiPowerService.this);
         }
     };
 
@@ -2010,37 +2465,41 @@ public class GeminiPowerService extends AccessibilityService {
                     return;
                 }
                 long sinceFirstSeen = now - pendingCtsFirstSeenTime;
-                long firstBackDelayMs = isWallet ? 75L : 35L;
-                long backRetryGapMs = isWallet ? 240L : 200L;
-                int maxBacks = isWallet ? 4 : 3;
+                boolean activeFocused = isActiveWindowMatching(matcher);
+                long firstBackDelayMs = isWallet ? (activeFocused ? 0L : 40L) : 20L;
+                long backRetryGapMs = isWallet ? 220L : 180L;
+                int maxBacks = isWallet ? 3 : 2;
 
-                // Wait briefly after overlay first renders so OriginOS/ColorOS hands input focus to Wallet
-                // before sending BACK #1, preventing dropped BACK or backing out of the user's underlying app.
-                if (pendingCtsBackCount == 0 && sinceFirstSeen >= firstBackDelayMs) {
-                    performGlobalAction(GLOBAL_ACTION_BACK);
-                    pendingCtsBackCount = 1;
-                    lastCtsBackTime = now;
+                // Fire BACK #1 the instant Wallet gains active focus (0ms delay instead of 105ms flash!),
+                // and NEVER send a retry BACK unless Wallet is STILL the active focused window and CTS is not open!
+                if (pendingCtsBackCount == 0 && (activeFocused || sinceFirstSeen >= firstBackDelayMs)) {
+                    if (!isGoogleFloatyVisible()) {
+                        performGlobalAction(GLOBAL_ACTION_BACK);
+                        pendingCtsBackCount = 1;
+                        lastCtsBackTime = now;
+                    }
                 } else if (pendingCtsBackCount > 0 && pendingCtsBackCount < maxBacks
+                        && activeFocused && !isGoogleFloatyVisible()
                         && (now - lastCtsBackTime >= backRetryGapMs)) {
                     performGlobalAction(GLOBAL_ACTION_BACK);
                     pendingCtsBackCount++;
                     lastCtsBackTime = now;
                 }
-                handler.postDelayed(this, 35L);
+                handler.postDelayed(this, 18L);
                 return;
             }
 
             // Cold-start patience: Vivo/OPPO Wallet can take 250-550ms to create its window when cold-started.
             // Never launch Circle to Search prematurely before dismissing it, or Wallet will pop up on top of CTS.
-            long coldStartWaitMs = isWallet ? 650L : 220L;
+            long coldStartWaitMs = isWallet ? 520L : 200L;
             if (!pendingCtsSawOverlay && totalElapsed < coldStartWaitMs) {
-                handler.postDelayed(this, 35L);
+                handler.postDelayed(this, 18L);
                 return;
             }
 
             if (pendingCtsGoneTime == 0L) {
                 pendingCtsGoneTime = now;
-                handler.postDelayed(this, 35L);
+                handler.postDelayed(this, 18L);
                 return;
             }
 
@@ -2049,21 +2508,21 @@ public class GeminiPowerService extends AccessibilityService {
             if (isWallet) {
                 int speed = getPrefInt(GeminiPowerService.this, PREF_WALLET_CTS_SPEED, WALLET_SPEED_RELIABLE);
                 if (speed == WALLET_SPEED_FAST) {
-                    settleDelayMs = 240L;
+                    settleDelayMs = 110L;
                 } else if (speed == WALLET_SPEED_MAX) {
-                    settleDelayMs = 500L;
-                } else {
                     settleDelayMs = 360L;
+                } else {
+                    settleDelayMs = 180L;
                 }
                 if (pendingCtsBackCount >= 2) {
-                    settleDelayMs += 60L;
+                    settleDelayMs += 50L;
                 }
             } else {
-                settleDelayMs = 220L;
+                settleDelayMs = 150L;
             }
 
             if (now - pendingCtsGoneTime < settleDelayMs) {
-                handler.postDelayed(this, 35L);
+                handler.postDelayed(this, 18L);
                 return;
             }
 
@@ -2202,13 +2661,454 @@ public class GeminiPowerService extends AccessibilityService {
         pendingCtsSawOverlay = false;
         lastCtsStatus = "dismissing_overlay";
 
+        // Pre-thaw Google Assistant at frame 0 while Wallet is dismissing so CTS snaps open immediately
+        VoiceAssistInvoker.thawGoogleAssistant(this);
+
         if (isMatchingOverlayVisible(matcher)) {
             pendingCtsSawOverlay = true;
             pendingCtsFirstSeenTime = now;
+            // If Wallet ALREADY holds active focus right now, send BACK #1 immediately (0ms flash!)
+            if (isActiveWindowMatching(matcher) && !isGoogleFloatyVisible()) {
+                performGlobalAction(GLOBAL_ACTION_BACK);
+                pendingCtsBackCount = 1;
+                lastCtsBackTime = now;
+            }
         }
         handler.removeCallbacks(ctsVerifyRetryRunnable);
         handler.removeCallbacks(ctsDismissWatcherRunnable);
-        handler.postDelayed(ctsDismissWatcherRunnable, 35L);
+        handler.postDelayed(ctsDismissWatcherRunnable, 18L);
+    }
+
+    private boolean isActiveWindowMatching(String pkgPrefix) {
+        if (pkgPrefix == null || pkgPrefix.isEmpty()) {
+            return false;
+        }
+        try {
+            AccessibilityNodeInfo active = getRootInActiveWindow();
+            if (active != null) {
+                CharSequence p = active.getPackageName();
+                boolean hit = p != null && p.toString().startsWith(pkgPrefix);
+                active.recycle();
+                return hit;
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private static boolean isLauncherPackage(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return false;
+        String p = pkg.toLowerCase(Locale.ROOT);
+        return p.equals("com.bbk.launcher2")
+                || p.equals("com.vivo.launcher")
+                || p.equals("com.android.launcher")
+                || p.equals("com.android.launcher3")
+                || p.equals("com.oplus.launcher")
+                || p.equals("com.oppo.launcher")
+                || p.equals("com.miui.home")
+                || p.equals("com.google.android.apps.nexuslauncher")
+                || p.equals("com.sec.android.app.launcher")
+                || p.equals("com.huawei.android.launcher")
+                || p.contains("launcher");
+    }
+
+    private static boolean isLauncherOrRecentsPackage(String pkg) {
+        if (isLauncherPackage(pkg)) {
+            return true;
+        }
+        if (pkg == null || pkg.isEmpty()) {
+            return false;
+        }
+        String p = pkg.toLowerCase(Locale.US);
+        return p.equals("com.vivo.recents")
+                || p.equals("com.oplus.recents")
+                || p.equals("com.coloros.recents");
+    }
+
+    private boolean isOwnNonActivityEvent(String pkg, String cls) {
+        if (!getPackageName().equals(pkg)) {
+            return false;
+        }
+        if (cls == null || cls.isEmpty()) {
+            return true;
+        }
+        return !cls.endsWith(".InfoActivity") && !cls.endsWith(".AiEraserActivity");
+    }
+
+    private static boolean isReturnGuardOverlayPackage(String pkg) {
+        return GSA_PKG.equals(pkg) || BARD_PKG.equals(pkg);
+    }
+
+    /**
+     * Packages that are transient system chrome / overlays and must NEVER overwrite
+     * lastNonLauncherAppPkg. Crucially does NOT exclude our own app package
+     * (com.kaiserdev.geminitrigger), so invoking CTS from inside InfoActivity or
+     * AiEraserActivity cleanly returns right back to them!
+     */
+    private static boolean isNonReturnableSystemPackage(String pkg) {
+        if (pkg == null || pkg.isEmpty()) {
+            return true;
+        }
+        String p = pkg.toLowerCase(Locale.US);
+        return "com.android.systemui".equals(p)
+                || "com.vivo.upslide".equals(p)
+                || "com.vivo.frameworkui".equals(p)
+                || "com.vivo.aiengine".equals(p)
+                || "com.vivo.bluelm".equals(p)
+                || "com.vivo.hiboard".equals(p)
+                || "com.vivo.globalsearch".equals(p)
+                || "com.vivo.globalanimation".equals(p)
+                || p.contains("inputmethod")
+                || p.contains("gboard")
+                || p.contains("swiftkey")
+                || RomProfile.isScreenTouchPackage(pkg)
+                || RomProfile.isNativeWalletPackage(pkg)
+                || RomProfile.isNativeAssistantPackage(pkg);
+    }
+
+    private void seedInitialForegroundApp() {
+        String top = getTopAppWindowPackageSafe();
+        long now = SystemClock.elapsedRealtime();
+        if (isLauncherOrRecentsPackage(top)) {
+            isCurrentlyOnLauncher = true;
+            launcherBecameVisibleMs = now;
+        } else if (!top.isEmpty() && !isNonReturnableSystemPackage(top) && !isReturnGuardOverlayPackage(top)) {
+            lastNonLauncherAppPkg = top;
+            lastNonLauncherAppTimeMs = now;
+            isCurrentlyOnLauncher = false;
+            launcherBecameVisibleMs = 0L;
+        }
+    }
+
+    /**
+     * Captured immediately on MotionEvent.ACTION_DOWN BEFORE OriginOS QuickStep's
+     * [Gesture Monitor] swipe-up can invoke startExistingRecents (~6ms later) and
+     * push com.bbk.launcher2/.Launcher to RESUMED behind the active app!
+     */
+    private void captureBottomPillTouchDownOrigin() {
+        clearPostRestoreShield();
+        long now = SystemClock.elapsedRealtime();
+        String topApp = getTopAppWindowPackageSafe();
+        if (!topApp.isEmpty()
+                && !isLauncherOrRecentsPackage(topApp)
+                && !isReturnGuardOverlayPackage(topApp)
+                && !isNonReturnableSystemPackage(topApp)) {
+            pendingTouchDownAppPkg = topApp;
+            pendingTouchDownTimeMs = now;
+            lastNonLauncherAppPkg = topApp;
+            lastNonLauncherAppTimeMs = now;
+            isCurrentlyOnLauncher = false;
+            launcherBecameVisibleMs = 0L;
+            return;
+        }
+        // If Launcher just became visible <900ms ago (e.g. QuickStep startExistingRecents raced
+        // ahead of ACTION_DOWN or on a rapid second touch), preserve the real underlying app!
+        if (isLauncherOrRecentsPackage(topApp)
+                && !lastNonLauncherAppPkg.isEmpty()
+                && launcherBecameVisibleMs > 0L
+                && (now - launcherBecameVisibleMs) < 900L) {
+            pendingTouchDownAppPkg = lastNonLauncherAppPkg;
+            pendingTouchDownTimeMs = now;
+            return;
+        }
+        // User genuinely was sitting on the Home screen / App Drawer before touching the pill
+        pendingTouchDownAppPkg = "";
+        pendingTouchDownTimeMs = now;
+    }
+
+    private void armBottomPillReturnGuard() {
+        long now = SystemClock.elapsedRealtime();
+        String origin = "";
+        if (!pendingTouchDownAppPkg.isEmpty() && (now - pendingTouchDownTimeMs) < 3000L) {
+            origin = pendingTouchDownAppPkg;
+        } else {
+            String top = getTopAppWindowPackageSafe();
+            if (!top.isEmpty()
+                    && !isLauncherOrRecentsPackage(top)
+                    && !isReturnGuardOverlayPackage(top)
+                    && !isNonReturnableSystemPackage(top)) {
+                origin = top;
+            } else if (isLauncherOrRecentsPackage(top)
+                    && !lastNonLauncherAppPkg.isEmpty()
+                    && launcherBecameVisibleMs > 0L
+                    && (now - launcherBecameVisibleMs) < 1500L) {
+                origin = lastNonLauncherAppPkg;
+            }
+        }
+        pendingTouchDownAppPkg = "";
+
+        if (!origin.isEmpty() && !isLauncherOrRecentsPackage(origin) && !isReturnGuardOverlayPackage(origin)) {
+            bottomPillOriginAppPkg = origin;
+            bottomPillCtsLaunchMs = now;
+            bottomPillSawGoogleCts = false;
+            handler.removeCallbacks(bottomPillGuardPollRunnable);
+            handler.postDelayed(bottomPillGuardPollRunnable, 220L);
+        } else {
+            clearBottomPillReturnGuard();
+        }
+        if (bottomPillController != null) {
+            bottomPillController.setTemporarilySuppressed(true);
+            handler.removeCallbacks(unsuppressBottomPillRunnable);
+            handler.postDelayed(unsuppressBottomPillRunnable, 1800L);
+        }
+    }
+
+    private void clearBottomPillReturnGuard() {
+        handler.removeCallbacks(bottomPillGuardPollRunnable);
+        bottomPillOriginAppPkg = "";
+        bottomPillCtsLaunchMs = 0L;
+        bottomPillSawGoogleCts = false;
+    }
+
+    private void clearPostRestoreShield() {
+        handler.removeCallbacks(bottomPillPostRestoreShieldRunnable);
+        bottomPillPostRestorePkg = "";
+        bottomPillPostRestoreUntilMs = 0L;
+        bottomPillPostRestoreRetries = 0;
+    }
+
+    private final Runnable bottomPillPostRestoreShieldRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (bottomPillPostRestorePkg.isEmpty()) {
+                return;
+            }
+            long now = SystemClock.elapsedRealtime();
+            if (now >= bottomPillPostRestoreUntilMs || bottomPillPostRestoreRetries >= 2) {
+                clearPostRestoreShield();
+                return;
+            }
+            String top = getTopAppWindowPackageSafe();
+            if (!isReturnGuardOverlayPackage(top) && isLauncherOrRecentsPackage(top)
+                    && (now - bottomPillLastRestoreDispatchMs) >= 220L) {
+                bottomPillLastRestoreDispatchMs = now;
+                bottomPillPostRestoreRetries++;
+                bottomPillReturnRestoreCount++;
+                bringAppTaskToFront(bottomPillPostRestorePkg);
+            }
+            handler.postDelayed(this, 160L);
+        }
+    };
+
+    private final Runnable unsuppressBottomPillRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (bottomPillController != null) {
+                String top = getTopAppWindowPackageSafe();
+                if (!isReturnGuardOverlayPackage(top) && !isGoogleFloatyVisible()) {
+                    bottomPillController.setTemporarilySuppressed(false);
+                } else {
+                    handler.postDelayed(this, 800L);
+                }
+            }
+        }
+    };
+
+    /**
+     * Lightweight fallback watcher while CTS is open: even if OriginOS suppresses
+     * TYPE_WINDOW_STATE_CHANGED when LensientActivity closes onto an already-resumed
+     * Launcher (startExistingRecents), this catches Launcher focus within <=180ms
+     * and brings the user's real app task straight back to front.
+     */
+    private final Runnable bottomPillGuardPollRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (bottomPillOriginAppPkg.isEmpty()) {
+                return;
+            }
+            long elapsed = SystemClock.elapsedRealtime() - bottomPillCtsLaunchMs;
+            if (elapsed > 45000L) {
+                clearBottomPillReturnGuard();
+                return;
+            }
+            String top = getTopAppWindowPackageSafe();
+            if (isReturnGuardOverlayPackage(top)) {
+                bottomPillSawGoogleCts = true;
+                if (bottomPillController != null) {
+                    bottomPillController.setTemporarilySuppressed(true);
+                }
+            } else if (bottomPillSawGoogleCts && isLauncherOrRecentsPackage(top)) {
+                dispatchBottomPillReturnRestore(bottomPillOriginAppPkg);
+                return;
+            } else if (bottomPillSawGoogleCts
+                    && !top.isEmpty()
+                    && !isNonReturnableSystemPackage(top)) {
+                // Cleanly returned to origin app OR navigated into a new app from CTS
+                clearBottomPillReturnGuard();
+                return;
+            }
+            handler.postDelayed(this, 180L);
+        }
+    };
+
+    private void handleBottomPillCtsWindowChange(String eventPkg, int evType) {
+        String topApp = getTopAppWindowPackageSafe();
+        boolean isOverlayNow = isReturnGuardOverlayPackage(eventPkg) || isReturnGuardOverlayPackage(topApp);
+
+        if (isOverlayNow) {
+            if (bottomPillController != null) {
+                bottomPillController.setTemporarilySuppressed(true);
+            }
+            if (!bottomPillOriginAppPkg.isEmpty()) {
+                bottomPillSawGoogleCts = true;
+            }
+            return;
+        }
+
+        // Any non-overlay app/launcher became active: re-enable bottom pill overlay cleanly
+        if (bottomPillController != null
+                && !topApp.isEmpty()
+                && !isNonReturnableSystemPackage(topApp)) {
+            handler.removeCallbacks(unsuppressBottomPillRunnable);
+            bottomPillController.setTemporarilySuppressed(false);
+        }
+
+        // Wave-2 Post-Restore Shield: defeats OriginOS QuickStep's delayed (~950ms)
+        // secondary transition back to Launcher after CTS closes!
+        if (!bottomPillPostRestorePkg.isEmpty()) {
+            long nowShield = SystemClock.elapsedRealtime();
+            String effShield = !topApp.isEmpty() ? topApp : eventPkg;
+            if (nowShield >= bottomPillPostRestoreUntilMs || bottomPillPostRestoreRetries >= 2) {
+                clearPostRestoreShield();
+            } else if (isLauncherOrRecentsPackage(effShield)
+                    && (nowShield - bottomPillLastRestoreDispatchMs) >= 220L) {
+                bottomPillLastRestoreDispatchMs = nowShield;
+                bottomPillPostRestoreRetries++;
+                bottomPillReturnRestoreCount++;
+                bringAppTaskToFront(bottomPillPostRestorePkg);
+                return;
+            } else if (!effShield.isEmpty()
+                    && !effShield.equals(bottomPillPostRestorePkg)
+                    && !isNonReturnableSystemPackage(effShield)) {
+                clearPostRestoreShield();
+            }
+        }
+
+        if (bottomPillOriginAppPkg.isEmpty()) {
+            return;
+        }
+        long elapsed = SystemClock.elapsedRealtime() - bottomPillCtsLaunchMs;
+        if (elapsed > 45000L) {
+            clearBottomPillReturnGuard();
+            return;
+        }
+
+        String effectivePkg = !topApp.isEmpty() ? topApp : eventPkg;
+        if (isLauncherOrRecentsPackage(effectivePkg)) {
+            if (bottomPillSawGoogleCts) {
+                // User exited CTS and OriginOS QuickStep dropped them onto Launcher ->
+                // immediately restore their original app task!
+                dispatchBottomPillReturnRestore(bottomPillOriginAppPkg);
+            }
+            return;
+        }
+
+        if (!effectivePkg.isEmpty() && !isNonReturnableSystemPackage(effectivePkg)) {
+            // User cleanly returned to their app OR opened another app from CTS search results
+            if (bottomPillSawGoogleCts || elapsed > 1200L) {
+                clearBottomPillReturnGuard();
+            }
+        }
+    }
+
+    private void dispatchBottomPillReturnRestore(final String restorePkg) {
+        if (restorePkg == null || restorePkg.isEmpty()) {
+            clearBottomPillReturnGuard();
+            return;
+        }
+        clearBottomPillReturnGuard();
+        long now = SystemClock.elapsedRealtime();
+        bottomPillLastRestoreDispatchMs = now;
+        bottomPillReturnRestoreCount++;
+        // Immediate 0ms restore so user barely notices Launcher underneath
+        bringAppTaskToFront(restorePkg);
+        // Arm 1.8s Wave-2 Post-Restore Shield to catch OriginOS QuickStep's delayed (~950ms)
+        // secondary Launcher push after LensientActivity finishes!
+        bottomPillPostRestorePkg = restorePkg;
+        bottomPillPostRestoreUntilMs = now + 1800L;
+        bottomPillPostRestoreRetries = 0;
+        handler.removeCallbacks(bottomPillPostRestoreShieldRunnable);
+        handler.postDelayed(bottomPillPostRestoreShieldRunnable, 240L);
+    }
+
+    private String getTopAppWindowPackageSafe() {
+        String activePkg = getActiveWindowPackageSafe();
+        if (!activePkg.isEmpty() && !isNonReturnableSystemPackage(activePkg)) {
+            return activePkg;
+        }
+        String bestPkg = "";
+        int bestLayer = Integer.MIN_VALUE;
+        try {
+            List<AccessibilityWindowInfo> windows = getWindows();
+            if (windows != null) {
+                for (AccessibilityWindowInfo w : windows) {
+                    if (w == null || w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) {
+                        continue;
+                    }
+                    AccessibilityNodeInfo root = w.getRoot();
+                    if (root == null) {
+                        continue;
+                    }
+                    CharSequence pCs = root.getPackageName();
+                    String p = pCs != null ? pCs.toString() : "";
+                    root.recycle();
+                    if (p.isEmpty() || isNonReturnableSystemPackage(p)) {
+                        continue;
+                    }
+                    if (w.isFocused() || w.isActive()) {
+                        return p;
+                    }
+                    int layer = w.getLayer();
+                    if (layer > bestLayer) {
+                        bestLayer = layer;
+                        bestPkg = p;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return bestPkg;
+    }
+
+    private String getActiveWindowPackageSafe() {
+        try {
+            AccessibilityNodeInfo active = getRootInActiveWindow();
+            if (active != null) {
+                CharSequence p = active.getPackageName();
+                String s = p != null ? p.toString() : "";
+                active.recycle();
+                return s;
+            }
+        } catch (Throwable ignored) {
+        }
+        return "";
+    }
+
+    private void bringAppTaskToFront(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return;
+        try {
+            // For our own package, moveToFront() resumes the EXACT task (InfoActivity or AiEraserActivity)
+            if (getPackageName().equals(pkg)) {
+                ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+                if (am != null) {
+                    List<ActivityManager.AppTask> tasks = am.getAppTasks();
+                    if (tasks != null && !tasks.isEmpty()) {
+                        tasks.get(0).moveToFront();
+                        return;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                        | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                startActivity(launch);
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     private boolean isMatchingOverlayVisible(String pkgPrefix) {
@@ -2261,8 +3161,9 @@ public class GeminiPowerService extends AccessibilityService {
 
     @Override
     protected void dump(FileDescriptor fd, PrintWriter writer, String[] args) {
-        writer.println("Gemini by kaiser " + AppUpdateManager.getCurrentVersionName(this));
+        writer.println("KaiAssist " + AppUpdateManager.getCurrentVersionName(this));
         writer.println("masterEnabled=" + masterEnabledCache);
+        writer.println("powerHoldAction=" + getPrefInt(this, PREF_POWER_HOLD_ACTION, ACTION_GEMINI));
         writer.println("voiceContentEventsEnabled=" + voiceContentEventsEnabled);
         writer.println("lastForegroundAppPkg=" + lastForegroundAppPkg);
         writer.println("foregroundAppBlacklisted=" + foregroundAppBlacklisted);
@@ -2287,7 +3188,14 @@ public class GeminiPowerService extends AccessibilityService {
         writer.println("bottomPillHoldMs=" + getPrefInt(this, PREF_BOTTOM_PILL_HOLD_MS, BottomPillOverlayController.DEFAULT_HOLD_MS));
         writer.println("bottomPillSizeDp=" + getPrefInt(this, PREF_BOTTOM_PILL_WIDTH_DP, BottomPillOverlayController.DEFAULT_WIDTH_DP)
                 + "x" + getPrefInt(this, PREF_BOTTOM_PILL_HEIGHT_DP, BottomPillOverlayController.DEFAULT_HEIGHT_DP));
+        writer.println("bottomPillOffsetYDp=" + getPrefInt(this, PREF_BOTTOM_PILL_OFFSET_Y_DP, BottomPillOverlayController.DEFAULT_OFFSET_Y_DP));
+        writer.println("bottomPillOffsetXDp=" + getPrefInt(this, PREF_BOTTOM_PILL_OFFSET_X_DP, BottomPillOverlayController.DEFAULT_OFFSET_X_DP));
+        writer.println("bottomPillLandscapeHide=" + isPrefEnabled(this, PREF_BOTTOM_PILL_LANDSCAPE_HIDE, true));
+        writer.println("bottomPillExcludedCount=" + getBottomPillExcludedPackages(this).size());
         writer.println("bottomPillTriggerCount=" + bottomPillTriggerCount);
+        writer.println("lastNonLauncherAppPkg=" + lastNonLauncherAppPkg);
+        writer.println("bottomPillOriginAppPkg=" + bottomPillOriginAppPkg);
+        writer.println("bottomPillReturnRestoreCount=" + bottomPillReturnRestoreCount);
         writer.println("voiceSessionActive=" + (voiceSessionStartTime != 0L));
         writer.println("micConfirmedActive=" + micConfirmedActive);
         writer.println("micAttemptCount=" + micAttemptCount);

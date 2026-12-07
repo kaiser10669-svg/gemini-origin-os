@@ -1,34 +1,44 @@
 ﻿param([switch]$SkipInstall)
 $ErrorActionPreference = 'Stop'
-$root = $PSScriptRoot
 $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
 $buildTools = "C:\Users\kaiser\AppData\Local\Android\Sdk\build-tools\35.0.0"
 $androidJar = "C:\Users\kaiser\AppData\Local\Android\Sdk\platforms\android-34\android.jar"
 $keystore = "$env:USERPROFILE\.android\debug.keystore"
-$adb = "c:\vivo\adb_vivo.cmd"
+$adbExe = "C:\Users\kaiser\AppData\Local\Android\Sdk\platform-tools\adb.exe"
+$adbCmd = "C:\vivo\adb_vivo.cmd"
 
-$outDir = Join-Path $root "build_temp"
+$repoRoot = "C:\vivo\gemini-origin-os"
+$manifestPath = "$repoRoot\app\AndroidManifest.xml"
+$manifestXml = Get-Content $manifestPath -Raw -Encoding UTF8
+$vCode = if ($manifestXml -match 'android:versionCode="(\d+)"') { [int]$matches[1] } else { 50 }
+$vName = if ($manifestXml -match 'android:versionName="([^"]+)"') { $matches[1] } else { "5.6.0-by-kaiser" }
+$shortVer = ($vName -split '-')[0]
+Write-Host "=== Building KaiAssist v$shortVer (versionCode=$vCode) ==="
+
+$outDir = "$repoRoot\build_temp"
 if (Test-Path $outDir) { Remove-Item -Recurse -Force $outDir }
 New-Item -ItemType Directory -Force -Path "$outDir\classes" | Out-Null
 New-Item -ItemType Directory -Force -Path "$outDir\res" | Out-Null
 
 Write-Host "1. AAPT2 compile..."
-& "$buildTools\aapt2.exe" compile --dir (Join-Path $root "app\res") -o "$outDir\res.zip"
+& "$buildTools\aapt2.exe" compile --dir "$repoRoot\app\res" -o "$outDir\res.zip"
+if ($LASTEXITCODE -ne 0) { throw "aapt2 compile failed" }
 
 Write-Host "2. AAPT2 link..."
 & "$buildTools\aapt2.exe" link -o "$outDir\unsigned.apk" -I $androidJar "$outDir\res.zip" `
     -0 mp4 `
-    --manifest (Join-Path $root "app\AndroidManifest.xml") `
+    --manifest $manifestPath `
     --java "$outDir\gen" `
     --proguard "$outDir\aapt_rules.pro"
 if ($LASTEXITCODE -ne 0) { throw "aapt2 link failed" }
 
 Write-Host "3. Javac..."
-$shizukuJar = Join-Path $root "app\libs\shizuku.jar"
-$hiddenApiJar = Join-Path $root "app\libs\hiddenapibypass.jar"
-$javaSources = @(Get-ChildItem -Path (Join-Path $root "app\src"), "$outDir\gen" -Recurse -Filter "*.java" | Select-Object -ExpandProperty FullName)
-javac.exe -source 11 -target 11 -encoding UTF-8 -cp "$androidJar;$shizukuJar;$hiddenApiJar" -d "$outDir\classes" $javaSources
+$shizukuJar = "$repoRoot\app\libs\shizuku.jar"
+$hiddenApiJar = "$repoRoot\app\libs\hiddenapibypass.jar"
+$onnxJar = "$repoRoot\app\libs\onnxruntime.jar"
+$javaSources = @(Get-ChildItem -Path "$repoRoot\app\src", "$outDir\gen" -Recurse -Filter "*.java" | Select-Object -ExpandProperty FullName)
+javac.exe -source 11 -target 11 -encoding UTF-8 -cp "$androidJar;$shizukuJar;$hiddenApiJar;$onnxJar" -d "$outDir\classes" $javaSources
 if ($LASTEXITCODE -ne 0) { throw "javac failed" }
 
 Write-Host "4. R8 release optimization & DEX..."
@@ -39,10 +49,10 @@ if ($LASTEXITCODE -ne 0) { throw "jar pack failed" }
     --min-api 30 `
     --lib $androidJar `
     --pg-conf "$outDir\aapt_rules.pro" `
-    --pg-conf (Join-Path $root "app\proguard-rules.pro") `
+    --pg-conf "$repoRoot\app\proguard-rules.pro" `
     --pg-map-output "$outDir\mapping.txt" `
     --output "$outDir" `
-    "$outDir\app_classes.jar" "$shizukuJar" "$hiddenApiJar"
+    "$outDir\app_classes.jar" "$shizukuJar" "$hiddenApiJar" "$onnxJar"
 if ($LASTEXITCODE -ne 0) { throw "R8 optimization failed" }
 if (-not (Test-Path "$outDir\classes.dex")) { throw "classes.dex was not generated" }
 
@@ -54,42 +64,51 @@ New-Item -ItemType Directory -Force -Path $dbgOut | Out-Null
     --min-api 30 `
     --lib $androidJar `
     --output "$dbgOut" `
-    "$outDir\app_classes.jar" "$shizukuJar" "$hiddenApiJar"
+    "$outDir\app_classes.jar" "$shizukuJar" "$hiddenApiJar" "$onnxJar"
 if ($LASTEXITCODE -ne 0) { throw "D8 debug DEX failed" }
 
-Write-Host "5. Packaging release & debug APKs..."
+Write-Host "5. Packaging release & debug APKs (with ARM64 ONNX Runtime native libs)..."
+$nativeStage = "$outDir\native_stage\lib\arm64-v8a"
+New-Item -ItemType Directory -Force -Path $nativeStage | Out-Null
+Copy-Item "$repoRoot\app\jniLibs\arm64-v8a\*.so" $nativeStage -Force
+
 Copy-Item "$outDir\unsigned.apk" "$outDir\unsigned_debug.apk" -Force
 jar.exe uf "$outDir\unsigned.apk" -C "$outDir" classes.dex
+if ($LASTEXITCODE -ne 0) { throw "jar add classes.dex failed" }
+jar.exe uf "$outDir\unsigned.apk" -C "$outDir\native_stage" lib
+if ($LASTEXITCODE -ne 0) { throw "jar add native libs failed" }
 & "$buildTools\zipalign.exe" -f -p 4 "$outDir\unsigned.apk" "$outDir\aligned.apk"
+if ($LASTEXITCODE -ne 0) { throw "zipalign release failed" }
 
 jar.exe uf "$outDir\unsigned_debug.apk" -C "$dbgOut" classes.dex
+if ($LASTEXITCODE -ne 0) { throw "jar add debug classes.dex failed" }
+jar.exe uf "$outDir\unsigned_debug.apk" -C "$outDir\native_stage" lib
+if ($LASTEXITCODE -ne 0) { throw "jar add debug native libs failed" }
 & "$buildTools\zipalign.exe" -f -p 4 "$outDir\unsigned_debug.apk" "$outDir\aligned_debug.apk"
+if ($LASTEXITCODE -ne 0) { throw "zipalign debug failed" }
 
-$relDir = Join-Path $root "releases"
-$instDir = Join-Path $root "installer"
-$apkRelease = Join-Path $relDir "Gemini_by_kaiser_v3.2.apk"
-$apkReleaseV516 = Join-Path $relDir "Gemini_by_kaiser_v5.1.6.apk"
-$apkDebugV516 = Join-Path $relDir "Gemini_by_kaiser_v5.1.6_debug.apk"
+New-Item -ItemType Directory -Force -Path "$repoRoot\releases" | Out-Null
+New-Item -ItemType Directory -Force -Path "$repoRoot\server_kaistudio\dl" | Out-Null
+New-Item -ItemType Directory -Force -Path "$repoRoot\installer" | Out-Null
+
+$apkRelease = "$repoRoot\releases\Gemini_by_kaiser_v$shortVer.apk"
+$apkDebug   = "$repoRoot\releases\Gemini_by_kaiser_v${shortVer}_debug.apk"
+$apkLatest  = "$repoRoot\releases\Gemini_by_kaiser_latest.apk"
 
 & "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkRelease "$outDir\aligned.apk"
-& "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkDebugV516 "$outDir\aligned_debug.apk"
+if ($LASTEXITCODE -ne 0) { throw "apksigner release failed" }
+& "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkDebug "$outDir\aligned_debug.apk"
+if ($LASTEXITCODE -ne 0) { throw "apksigner debug failed" }
 
-$verTags = @("3.3.0","3.3.1","3.3.2","3.4.0","3.5.0","3.5.1","3.6.0","3.6.1","3.6.2","3.7.0","3.8.0","3.8.1","3.8.2","3.9.0","3.9.1","3.9.2","4.0.0","5.0.0","5.1.0","5.1.1","5.1.2","5.1.3","5.1.4","5.1.5","5.1.6")
-foreach ($v in $verTags) {
-    Copy-Item $apkRelease (Join-Path $relDir "Gemini_by_kaiser_v$v.apk") -Force
-}
-foreach ($v in @("3.2","3.9.2","4.0.0","5.0.0","5.1.0","5.1.1","5.1.2","5.1.3","5.1.4","5.1.5","5.1.6")) {
-    Copy-Item $apkRelease (Join-Path $instDir "Gemini_by_kaiser_v$v.apk") -Force
-}
-Copy-Item $apkRelease "C:\vivo\Gemini_by_kaiser_v5.1.6_4PDA.apk" -Force
+Copy-Item $apkRelease $apkLatest -Force
+Copy-Item $apkRelease "$repoRoot\server_kaistudio\dl\Gemini_by_kaiser_v$shortVer.apk" -Force
+Copy-Item $apkRelease "$repoRoot\installer\Gemini_by_kaiser_latest.apk" -Force
+Copy-Item $apkRelease "C:\vivo\KaiAssist_v${shortVer}_4PDA.apk" -Force
 
 # Auto-generate OTA manifest releases/gemini-latest.json with real SHA-256 and exact APK byte size
-$manifestXml = Get-Content (Join-Path $root "app\AndroidManifest.xml") -Raw
-$vCode = if ($manifestXml -match 'android:versionCode="(\d+)"') { [int]$matches[1] } else { 39 }
-$vName = if ($manifestXml -match 'android:versionName="([^"]+)"') { $matches[1] } else { "5.1.6-by-kaiser" }
-$shortVer = ($vName -split '-')[0]
-$apkBytes = (Get-Item $apkReleaseV516).Length
-$apkSha256 = (Get-FileHash -Path $apkReleaseV516 -Algorithm SHA256).Hash.ToLowerInvariant()
+$apkBytes = (Get-Item $apkRelease).Length
+$apkMb = [math]::Round($apkBytes / 1MB, 2)
+$apkSha256 = (Get-FileHash -Path $apkRelease -Algorithm SHA256).Hash.ToLowerInvariant()
 $otaObj = [ordered]@{
     versionCode  = $vCode
     versionName  = $vName
@@ -99,18 +118,31 @@ $otaObj = [ordered]@{
     sha256       = $apkSha256
     releasedAt   = (Get-Date -Format "yyyy-MM-dd")
     changelog    = @(
-        "Добавлен персональный ID поддержки (Support ID) во вкладке «Система» и в «Отчёте 4PDA» — скопируйте его в 1 тап и назовите при обращении, чтобы разработчик сразу видел тех. состояние устройства и быстрее чинил баги",
-        "Расширенная диагностика VoiceInteraction, системных прав и уведомлений, ускоренная синхронизация после обновления и улучшения стабильности на OriginOS 6–7 и ColorOS 16–17"
+        "Новое независимое имя KaiAssist (обновление ставится поверх без потери настроек) и на 3,3 МБ легче APK за счёт H.265/HEVC видеофонов",
+        "Умная нижняя планка: автоскрытие в играх и горизонтальном видео, сдвиг по горизонтали (X), 3 быстрых пресета по вертикали (0 / 22 / 56 dp) и свой чёрный список приложений",
+        "AI-Студия Pro: интерактивная шторка «До / После», многошаговый Undo/Redo для маски и фото, кнопка «Поделиться» и фоновая загрузка Ultra AI (1,23 ГБ) через Foreground Service",
+        "Выбор действия для удержания питания 0,5 с + добавлены ChatGPT, Perplexity AI и Яндекс Алиса во все триггеры"
     )
 }
 $otaJson = $otaObj | ConvertTo-Json -Depth 4
-[System.IO.File]::WriteAllText((Join-Path $relDir "gemini-latest.json"), $otaJson, [System.Text.UTF8Encoding]::new($false))
-Write-Host "OTA Manifest: v$shortVer (code=$vCode, size=$apkBytes, sha256=$apkSha256)"
+[System.IO.File]::WriteAllText("$repoRoot\releases\gemini-latest.json", $otaJson, [System.Text.UTF8Encoding]::new($false))
+[System.IO.File]::WriteAllText("$repoRoot\server_kaistudio\dl\gemini-latest.json", $otaJson, [System.Text.UTF8Encoding]::new($false))
+Write-Host "OTA Manifest: KaiAssist v$shortVer (code=$vCode, size=$apkMb MB / $apkBytes bytes, sha256=$apkSha256)"
 Remove-Item -Recurse -Force $outDir
 
 if (-not $SkipInstall) {
-    Write-Host "6. Installing onto phone via ADB..."
-    & $adb install -r $apkRelease
-    if ($LASTEXITCODE -ne 0) { throw "adb install failed" }
+    Write-Host "6. Detecting active ADB device & installing..."
+    $devLines = @(& $adbExe devices | Select-Object -Skip 1 | Where-Object { $_ -match '^\S+\s+device\b' })
+    if ($devLines.Count -gt 0) {
+        $serial = ($devLines[0] -split '\s+')[0]
+        Write-Host "   Target device: $serial"
+        & $adbExe -s $serial install -r $apkRelease
+        if ($LASTEXITCODE -ne 0) { throw "adb install failed on $serial" }
+    } elseif (Test-Path $adbCmd) {
+        & $adbCmd install -r $apkRelease
+        if ($LASTEXITCODE -ne 0) { throw "adb install failed" }
+    } else {
+        throw "No online ADB device found. Re-run with -SkipInstall if building offline."
+    }
 }
 Write-Host "BUILD COMPLETED SUCCESSFULLY!"
