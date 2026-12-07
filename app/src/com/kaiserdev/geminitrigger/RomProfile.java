@@ -196,7 +196,7 @@ public final class RomProfile {
     }
 
     public static String getWalletName(Context context) {
-        return isColorOs(context) ? "FinShell / OPPO Wallet" : "Vivo Wallet";
+        return isColorOs(context) ? "Кошелёк ColorOS (HeyTap / FinShell)" : "Vivo Wallet";
     }
 
     public static boolean isNativeAssistantPackage(String pkg) {
@@ -227,13 +227,22 @@ public final class RomProfile {
                 || "com.vivo.quickpay".equals(pkg)
                 || "com.vivo.pay".equals(pkg)
                 || pkg.startsWith("com.vivo.pay.")
+                // ColorOS / OPPO / OnePlus / Realme native wallets & NFC system card package (2x Power)
+                || "com.heytap.tas".equals(pkg)
+                || "com.oplus.tas".equals(pkg)
+                || "com.coloros.tas".equals(pkg)
+                || "com.nearme.wallet".equals(pkg)
+                || pkg.startsWith("com.nearme.wallet.")
                 || "com.finshell.wallet".equals(pkg)
+                || pkg.startsWith("com.finshell.wallet.")
                 || "com.coloros.wallet".equals(pkg)
                 || "com.oplus.wallet".equals(pkg)
                 || "com.heytap.wallet".equals(pkg)
                 || "com.oppo.wallet".equals(pkg)
                 || "com.heytap.pay".equals(pkg)
-                || "com.oplus.pay".equals(pkg);
+                || "com.oplus.pay".equals(pkg)
+                || "com.coloros.pay".equals(pkg)
+                || "com.oppo.pay".equals(pkg);
     }
 
     public static boolean isScreenTouchPackage(String pkg) {

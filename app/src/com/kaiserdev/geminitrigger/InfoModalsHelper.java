@@ -214,7 +214,7 @@ public final class InfoModalsHelper {
                 activity, dp,
                 EliteUiComponents.ICON_LOCK_SHIELD,
                 "Анти-сон и полная стабилизация для OPPO / ColorOS и Vivo OriginOS",
-                "Добавлен тихий «Щит от выгрузки» (включён по умолчанию на ColorOS, опционально на OriginOS), авто-переподключение «зависшей» службы Accessibility, защита от усыпления Athena/PEM через Shizuku и ПК-скрипт, расширенные пакеты Breeno 14–16 и фикс ложного скрытия нижней планки на OPPO."
+                "Добавлен тихий «Щит от выгрузки» (вкл. по умолчанию на ColorOS, опционально на OriginOS), авто-переподключение «зависшей» службы Accessibility, полная поддержка 2× питания → CTS для кошелька OPPO (com.heytap.tas / NfcConsumeActivity / FinShell) без изменения идеального Vivo-моста, защита от усыпления Athena/PEM через Shizuku и фикс нижней планки на OPPO."
         ));
         card.addView(createPillarRow(
                 activity, dp,

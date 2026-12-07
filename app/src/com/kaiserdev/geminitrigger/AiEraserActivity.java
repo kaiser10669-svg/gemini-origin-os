@@ -442,7 +442,9 @@ public class AiEraserActivity extends Activity {
         emptyStateCard.addView(esBadge);
 
         TextView esTitle = new TextView(this);
-        esTitle.setText("AI-Студия и Ластик\nкак на флагмане Vivo");
+        esTitle.setText(RomProfile.isColorOs(this)
+                ? "Офлайн AI-Студия Pro\nи мгновенный Блюр"
+                : "AI-Студия и Ластик\nкак на флагмане Vivo");
         esTitle.setGravity(Gravity.CENTER);
         esTitle.setTextSize(19.5f);
         esTitle.setTypeface(AppTypography.bold(this));

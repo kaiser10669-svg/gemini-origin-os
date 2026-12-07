@@ -2163,6 +2163,20 @@ public class GeminiPowerService extends AccessibilityService {
                 }
                 return;
             }
+            // ColorOS-only frame-0 fast path for double-power NFC Wallet overlays (com.heytap.tas / FinShell)
+            if (walletCtsEnabledCache && !foregroundAppBlacklisted && RomProfile.isColorOs(this)
+                    && !pkg.isEmpty() && RomProfile.isNativeWalletPackage(pkg)) {
+                CharSequence clsCs = event.getClassName();
+                String cls = clsCs != null ? clsCs.toString() : "";
+                if (isWalletSettingsOrMainActivity(pkg, cls)) {
+                    walletSettingsIgnoreUntilMs = SystemClock.elapsedRealtime() + 5000L;
+                    return;
+                }
+                if (SystemClock.elapsedRealtime() >= walletSettingsIgnoreUntilMs) {
+                    handleOverlayForCircleToSearch(normalizeWalletMatcher(pkg), pkg, cls);
+                }
+                return;
+            }
             if (!foregroundAppBlacklisted && voiceSessionStartTime != 0L && GSA_PKG.equals(pkg)) {
                 long nowEv = SystemClock.elapsedRealtime();
                 long elapsed = nowEv - voiceSessionStartTime;
@@ -2513,7 +2527,8 @@ public class GeminiPowerService extends AccessibilityService {
                         lastCtsBackTime = now;
                     }
                 } else if (pendingCtsBackCount > 0 && pendingCtsBackCount < maxBacks
-                        && activeFocused && !isGoogleFloatyVisible()
+                        && (activeFocused || (isWallet && RomProfile.isColorOs(GeminiPowerService.this)))
+                        && !isGoogleFloatyVisible()
                         && (now - lastCtsBackTime >= backRetryGapMs)) {
                     performGlobalAction(GLOBAL_ACTION_BACK);
                     pendingCtsBackCount++;
@@ -2587,6 +2602,8 @@ public class GeminiPowerService extends AccessibilityService {
         if (pkg == null) return "";
         if (pkg.startsWith("com.vivo.wallet.")) return "com.vivo.wallet";
         if (pkg.startsWith("com.vivo.pay.")) return "com.vivo.pay";
+        if (pkg.startsWith("com.finshell.wallet.")) return "com.finshell.wallet";
+        if (pkg.startsWith("com.nearme.wallet.")) return "com.nearme.wallet";
         return pkg;
     }
 
@@ -2595,6 +2612,18 @@ public class GeminiPowerService extends AccessibilityService {
             return false;
         }
         String c = cls.toLowerCase(Locale.ROOT);
+        // Never treat double-press NFC card / quick-pay overlays (ColorOS com.heytap.tas NfcConsumeActivity etc.) as settings
+        if (c.contains("nfcconsume")
+                || c.contains("swipecard")
+                || c.contains("nfcswipe")
+                || c.contains("quickpay")
+                || c.contains("flashpay")
+                || c.contains("buscard")
+                || c.contains("paycard")
+                || c.contains("taptopay")
+                || c.contains("consumeactivity")) {
+            return false;
+        }
         return c.contains("setting")
                 || c.contains("preference")
                 || c.contains("cardbagsetting")

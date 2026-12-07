@@ -53,6 +53,10 @@
         <package android:name="com.coloros.breeno" />
         <package android:name="com.oplus.xiaobu" />
         <package android:name="com.oplus.superagent" />
+        <package android:name="com.heytap.tas" />
+        <package android:name="com.oplus.tas" />
+        <package android:name="com.coloros.tas" />
+        <package android:name="com.nearme.wallet" />
         <package android:name="com.finshell.wallet" />
         <package android:name="com.coloros.wallet" />
         <package android:name="com.oplus.wallet" />
@@ -60,6 +64,8 @@
         <package android:name="com.oppo.wallet" />
         <package android:name="com.heytap.pay" />
         <package android:name="com.oplus.pay" />
+        <package android:name="com.coloros.pay" />
+        <package android:name="com.oppo.pay" />
         <package android:name="com.coloros.directui" />
         <package android:name="com.oplus.directui" />
         <package android:name="com.heytap.directui" />

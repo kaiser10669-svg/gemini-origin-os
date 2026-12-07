@@ -499,12 +499,15 @@ public final class CinematicVideoBgView extends FrameLayout
     public void onAccuracyChanged(Sensor sensor, int accuracy) {
     }
 
+    private long lastTitaniumDrawMs = 0L;
+
     private void stepParallax() {
         if (!isEffectiveLiveActive()) {
             return;
         }
         float dE = targetEnergy - smoothEnergy;
-        if (Math.abs(dE) > 0.002f) {
+        boolean energyMoving = Math.abs(dE) > 0.002f;
+        if (energyMoving) {
             smoothEnergy += dE * 0.08f;
         } else {
             smoothEnergy = targetEnergy;
@@ -519,7 +522,13 @@ public final class CinematicVideoBgView extends FrameLayout
         }
 
         if (activeTheme == THEME_TITANIUM) {
-            atmosphereOverlay.invalidate();
+            long nowMs = SystemClock.uptimeMillis();
+            boolean interactiveMotion = tiltMoved || energyMoving || atmosphereOverlay.isShockwaveActive();
+            // Full 60-120 FPS during tilt/shockwave; calm 30 FPS (~33ms) during idle ambient silk flow (3-4x less CPU/GPU)
+            if (interactiveMotion || (nowMs - lastTitaniumDrawMs) >= 33L) {
+                lastTitaniumDrawMs = nowMs;
+                atmosphereOverlay.invalidate();
+            }
             return;
         }
 
@@ -822,6 +831,10 @@ public final class CinematicVideoBgView extends FrameLayout
                 shockProgress = -1f;
                 invalidate();
             }
+        }
+
+        boolean isShockwaveActive() {
+            return shockProgress >= 0f && shockProgress < 1f;
         }
 
         void launchShockwave(float normX, float normY) {

@@ -572,7 +572,7 @@ public final class SetupGuideDialog {
             }
         }));
         String step6Body = RomProfile.isColorOs(activity)
-                ? "На OPPO / OnePlus / Realme (ColorOS) включите вызов «Breeno / Голосовой помощник» на удержание кнопки питания 0,5 с — приложение перехватит Breeno за 0 мс и сразу поднимет голосовой Google Gemini.\nДля Circle to Search по двойному клику питания выберите запуск Камеры или FinShell Wallet."
+                ? "На OPPO / OnePlus / Realme (ColorOS) включите вызов «Breeno / Голосовой помощник» на удержание кнопки питания 0,5 с — приложение перехватит Breeno и сразу поднимет голосовой Google Gemini.\nДля Circle to Search по двойному клику питания выберите в настройках кнопки питания «Кошелёк / FinShell / Системный кошелёк (NFC)» — KaiAssist перехватит com.heytap.tas и FinShell Wallet."
                 : "В «Настройки → Ярлыки и спецвозможности → Нажатие и удержание кнопки питания» ОБЯЗАТЕЛЬНО оставьте «Пробуждение Jovi / BlueLM»! Приложение мгновенно перехватывает Jovi за 0 мс и запускает Google Gemini.\nА для Circle to Search по двойному клику питания — включите быстрый запуск Vivo Wallet.";
         col.addView(createStepCard(
                 activity, dp,
