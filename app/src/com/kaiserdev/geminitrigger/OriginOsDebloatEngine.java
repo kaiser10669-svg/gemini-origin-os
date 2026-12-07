@@ -149,7 +149,8 @@ public final class OriginOsDebloatEngine {
             "com.oplus.systemui",
             "com.oplus.launcher",
             "com.coloros.lockscreen",
-            "com.oplus.gesture"
+            "com.oplus.gesture",
+            "com.heytap.usercenter"
     )));
 
     public static final List<String> LEVEL1_ISOLATED_BLOAT = Collections.unmodifiableList(Arrays.asList(
@@ -240,7 +241,6 @@ public final class OriginOsDebloatEngine {
             "com.coloros.floatassistant",
             "com.oplus.metis",
             "com.coloros.karaoke",
-            "com.heytap.usercenter",
             "com.coloros.feedback",
             "com.oplus.crashbox",
             "com.nearme.statistics.rom",

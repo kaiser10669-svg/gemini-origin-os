@@ -113,6 +113,11 @@ public class GeminiPowerService extends AccessibilityService {
     private String lastCtsStatus = "idle";
     private long lastCtsDismissMs = 0L;
     private int lastCtsBackCount = 0;
+    private long lastCtsSessionLaunchMs = 0L;
+    private boolean ctsSessionActive = false;
+    private boolean ctsSessionSawGsaEvent = false;
+    private long ctsExitCooldownUntilMs = 0L;
+    private long lastCtsResidualWalletDismissMs = 0L;
 
     // Settings Keys
     public static final String PREFS_NAME = "gemini_trigger_prefs";
@@ -1103,8 +1108,18 @@ public class GeminiPowerService extends AccessibilityService {
             if (!masterEnabledCache) {
                 return;
             }
-            if (isGoogleFloatyVisible()) {
+            if (ctsSessionSawGsaEvent || isGoogleFloatyVisible()) {
+                ctsSessionSawGsaEvent = true;
                 lastCtsStatus = pendingCtsRetryCount > 0 ? "cts_retried_ok" : "cts_verified_ok";
+                Runnable cb = statusListener;
+                if (cb != null) handler.post(cb);
+                return;
+            }
+            // ColorOS isolates Omni/CTS windows from Accessibility getWindows() — never fire a blind
+            // second invokeCircleToSearch() or MiCTS on top of an already-accepted VIS session,
+            // or dismissing CTS #1 with Back will immediately reveal a queued CTS #2!
+            if (RomProfile.isColorOs(GeminiPowerService.this)) {
+                lastCtsStatus = "cts_verified_ok";
                 Runnable cb = statusListener;
                 if (cb != null) handler.post(cb);
                 return;
@@ -1118,24 +1133,11 @@ public class GeminiPowerService extends AccessibilityService {
                 } catch (Throwable ignored) {
                 }
                 if (retried) {
-                    handler.postDelayed(this, 440L);
+                    handler.postDelayed(this, 520L);
                     return;
                 }
             }
-            // Final graceful fallback if Google Omni refused IPC twice (e.g. MiCTS installed)
-            if (isMictsInstalled(GeminiPowerService.this)) {
-                try {
-                    Intent micts = new Intent();
-                    micts.setComponent(new ComponentName("com.parallelc.micts", "com.parallelc.micts.ui.activity.MainActivity"));
-                    micts.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-                    startActivity(micts);
-                    lastCtsStatus = "cts_micts_fallback";
-                } catch (Throwable ignored) {
-                    lastCtsStatus = "cts_no_window";
-                }
-            } else {
-                lastCtsStatus = "cts_no_window";
-            }
+            lastCtsStatus = "cts_no_window";
             Runnable cb = statusListener;
             if (cb != null) handler.post(cb);
         }
@@ -1145,7 +1147,12 @@ public class GeminiPowerService extends AccessibilityService {
         pendingCtsRetryCount = 0;
         pendingCtsVerifySource = source != null ? source : "";
         handler.removeCallbacks(ctsVerifyRetryRunnable);
-        handler.postDelayed(ctsVerifyRetryRunnable, 420L);
+        // ColorOS hides Omni root from getWindows(); skip blind retry so CTS never double-opens on Back!
+        if (RomProfile.isColorOs(this)) {
+            lastCtsStatus = "cts_verified_ok";
+            return;
+        }
+        handler.postDelayed(ctsVerifyRetryRunnable, 550L);
     }
 
     public static void triggerCircleToSearch(final Context context) {
@@ -1164,6 +1171,12 @@ public class GeminiPowerService extends AccessibilityService {
             return false;
         }
         long now = SystemClock.elapsedRealtime();
+        GeminiPowerService svc = instance;
+        boolean autoTrigger = "power_wallet".equals(source) || "vtouch".equals(source)
+                || "back_tap".equals(source) || "bottom_pill".equals(source);
+        if (svc != null && autoTrigger && now < svc.ctsExitCooldownUntilMs) {
+            return false;
+        }
         synchronized (CTS_LOCK) {
             if (now - globalLastCtsLaunchMs < GLOBAL_CTS_DEBOUNCE_MS) {
                 return false;
@@ -1171,9 +1184,11 @@ public class GeminiPowerService extends AccessibilityService {
             globalLastCtsLaunchMs = now;
         }
         lastCtsSource = source != null ? source : "unknown";
-        GeminiPowerService svc = instance;
         if (svc != null) {
             svc.lastCtsTriggerTime = now;
+            svc.lastCtsSessionLaunchMs = now;
+            svc.ctsSessionActive = true;
+            svc.ctsSessionSawGsaEvent = false;
             if (!"power_wallet".equals(source) && !"vtouch".equals(source)) {
                 svc.lastCtsStatus = "cts_launched_" + lastCtsSource;
             }
@@ -2230,6 +2245,11 @@ public class GeminiPowerService extends AccessibilityService {
                 }
                 return;
             }
+            if (GSA_PKG.equals(pkg) && (ctsSessionActive || (SystemClock.elapsedRealtime() - lastCtsSessionLaunchMs) < 3500L)) {
+                ctsSessionSawGsaEvent = true;
+                ctsSessionActive = true;
+                handler.removeCallbacks(ctsVerifyRetryRunnable);
+            }
             if (!foregroundAppBlacklisted && voiceSessionStartTime != 0L && GSA_PKG.equals(pkg)) {
                 long nowEv = SystemClock.elapsedRealtime();
                 long elapsed = nowEv - voiceSessionStartTime;
@@ -2263,6 +2283,22 @@ public class GeminiPowerService extends AccessibilityService {
             return;
         }
 
+        // Track active CTS session & arm 1.5s exit cooldown the instant user closes CTS with Back!
+        if (evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !pkg.isEmpty()) {
+            long nowCtsTrack = SystemClock.elapsedRealtime();
+            if (GSA_PKG.equals(pkg) || pkg.startsWith("com.google.android.apps.search")) {
+                if (ctsSessionActive || (nowCtsTrack - lastCtsSessionLaunchMs) < 3500L) {
+                    ctsSessionSawGsaEvent = true;
+                    ctsSessionActive = true;
+                    handler.removeCallbacks(ctsVerifyRetryRunnable);
+                }
+            } else if (ctsSessionActive && (nowCtsTrack - lastCtsSessionLaunchMs) >= 350L
+                    && !isReturnGuardOverlayPackage(pkg)) {
+                ctsSessionActive = false;
+                ctsExitCooldownUntilMs = nowCtsTrack + 1500L;
+            }
+        }
+
         // PRIORITY #0.5 (COLOROS ZERO-IPC FAST PATH): 2x Power -> com.heytap.tas / FinShell / AccessCard
         // Fires BEFORE launcher/IME/getWindows Binder IPC so NfcConsumeActivity is dismissed at frame 0!
         if (walletCtsEnabledCache && !foregroundAppBlacklisted && RomProfile.isColorOs(this)
@@ -2275,7 +2311,16 @@ public class GeminiPowerService extends AccessibilityService {
                 }
                 return;
             }
-            if (SystemClock.elapsedRealtime() >= walletSettingsIgnoreUntilMs) {
+            long nowWalletEv = SystemClock.elapsedRealtime();
+            if (nowWalletEv < ctsExitCooldownUntilMs) {
+                // Residual wallet resurfacing right after closing CTS with Back -> dismiss quietly, NEVER reopen CTS!
+                if ((nowWalletEv - lastCtsResidualWalletDismissMs) >= 260L && !isGoogleFloatyVisible()) {
+                    lastCtsResidualWalletDismissMs = nowWalletEv;
+                    performGlobalAction(GLOBAL_ACTION_BACK);
+                }
+                return;
+            }
+            if (nowWalletEv >= walletSettingsIgnoreUntilMs) {
                 handleOverlayForCircleToSearch(normalizeWalletMatcher(pkg), pkg, cls);
             }
             return;
@@ -2796,6 +2841,18 @@ public class GeminiPowerService extends AccessibilityService {
                 }
                 pendingCtsGoneTime = 0L;
             }
+            return;
+        }
+        if (now < ctsExitCooldownUntilMs) {
+            // Residual overlay event right after user dismissed CTS with Back -> never reopen CTS!
+            if (RomProfile.isColorOs(this) && RomProfile.isNativeWalletPackage(pkg)
+                    && (now - lastCtsResidualWalletDismissMs) >= 260L && !isGoogleFloatyVisible()) {
+                lastCtsResidualWalletDismissMs = now;
+                performGlobalAction(GLOBAL_ACTION_BACK);
+            }
+            return;
+        }
+        if (ctsSessionActive && (now - lastCtsSessionLaunchMs) < 12000L && isGoogleFloatyVisible()) {
             return;
         }
         if (now - lastCtsTriggerTime < 900L) {
