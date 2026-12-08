@@ -455,8 +455,10 @@ public class InfoActivity extends Activity {
         UpdateNotificationHelper.ensureChannel(this);
         UpdateNotificationHelper.schedulePeriodicAlarm(this);
         TelemetryHelper.ensureInitialized(this);
+        OnlineLogManager.installCrashHandler(this);
         openUpdateDialogOnResult = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_UPDATE_DIALOG, false);
         if (TelemetryHelper.isLegalAccepted(this)) {
+            OnlineLogManager.flushIfDueAsync(this, false);
             if (Build.VERSION.SDK_INT >= 33 && !UpdateNotificationHelper.hasRuntimeNotificationPermission(this)) {
                 try {
                     requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, REQ_POST_NOTIFICATIONS);
@@ -5637,6 +5639,12 @@ public class InfoActivity extends Activity {
             public void run() {
                 boolean next = sw.isChecked();
                 TelemetryHelper.setTelemetryConsentGranted(InfoActivity.this, next);
+                if (next) {
+                    OnlineLogManager.recordInfo(InfoActivity.this, "log", "consent_on");
+                    OnlineLogManager.flushIfDueAsync(InfoActivity.this, true, true);
+                } else {
+                    OnlineLogManager.onConsentRevoked(InfoActivity.this);
+                }
                 GeminiPowerService.performHaptic(InfoActivity.this);
                 refreshTelemetryConsentUi();
                 Toast.makeText(
@@ -5674,7 +5682,7 @@ public class InfoActivity extends Activity {
         }
         if (tvTelemetryConsentSub != null) {
             tvTelemetryConsentSub.setText(granted
-                    ? "Согласие активно · отправка Support ID и диагностики на kaistudio.ru (РФ)"
+                    ? "Согласие активно · отправка Support ID, диагностики и тех. логов на kaistudio.ru (РФ)"
                     : "Отключено · обновления проверяются анонимно без передачи ID");
             tvTelemetryConsentSub.setTextColor(granted ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_SECONDARY);
         }
@@ -5746,6 +5754,7 @@ public class InfoActivity extends Activity {
                                 showObsidianBanner(statusNote, updated);
                             }
                         });
+                        OnlineLogManager.flushIfDueAsync(InfoActivity.this, true, true);
                     }
                 })
                 .setNeutralButton("Сбросить кэш", new android.content.DialogInterface.OnClickListener() {
@@ -5776,6 +5785,7 @@ public class InfoActivity extends Activity {
                 refreshDriverProfileBadges();
             }
         });
+        OnlineLogManager.flushIfDueAsync(this, forceManual, forceManual);
         AppUpdateManager.checkForUpdates(this, forceManual, forceManual ? "man" : "ui", new AppUpdateManager.CheckCallback() {
             @Override
             public void onResult(boolean ok, AppUpdateManager.UpdateInfo info, String errorMessage) {
@@ -6244,7 +6254,7 @@ public class InfoActivity extends Activity {
         card.addView(createWelcomePillarRow(
                 EliteUiComponents.ICON_OTA_LIVE,
                 "Документ 2 · Отдельное согласие на телеметрию (необязательно)",
-                "При включении чекбокса ниже на российский сервер kaistudio.ru передаются технические данные диагностики: Support ID, модель, SoC, версия ОС/ROM/APK, состояние прав/модулей и счётчик запусков (без голоса, экрана, ФИО и хранения открытого IP). Отказ не ограничивает функции приложения — обновления проверяются анонимно. Отозвать согласие можно в любой момент на вкладке «Система»."
+                "При включении чекбокса ниже на российский сервер kaistudio.ru передаются технические данные диагностики: Support ID, модель, SoC, версия ОС/ROM/APK/драйвера/Google, состояние прав/модулей, обезличенный журнал тех. событий, краш-коды самого KaiAssist и счётчик запусков (без голоса, экрана, списка ваших приложений, ФИО и открытого IP). Отказ не ограничивает функции приложения — обновления проверяются анонимно. Отозвать согласие можно в любой момент на вкладке «Система»."
         ));
 
         // Direct web links row (separate legal documents)
@@ -6320,6 +6330,12 @@ public class InfoActivity extends Activity {
                 if (!readOnlyView) {
                     TelemetryHelper.markLegalAccepted(InfoActivity.this);
                     TelemetryHelper.setTelemetryConsentGranted(InfoActivity.this, telemetryChecked[0]);
+                    if (telemetryChecked[0]) {
+                        OnlineLogManager.recordInfo(InfoActivity.this, "log", "consent_on");
+                        OnlineLogManager.flushIfDueAsync(InfoActivity.this, true, true);
+                    } else {
+                        OnlineLogManager.onConsentRevoked(InfoActivity.this);
+                    }
                     refreshTelemetryConsentUi();
                     AppUpdateManager.onPackageReplaced(InfoActivity.this);
                     if (Build.VERSION.SDK_INT >= 33 && !UpdateNotificationHelper.hasRuntimeNotificationPermission(InfoActivity.this)) {
@@ -6342,6 +6358,12 @@ public class InfoActivity extends Activity {
                 } else {
                     boolean prev = TelemetryHelper.isTelemetryConsentGranted(InfoActivity.this);
                     TelemetryHelper.setTelemetryConsentGranted(InfoActivity.this, telemetryChecked[0]);
+                    if (telemetryChecked[0]) {
+                        OnlineLogManager.recordInfo(InfoActivity.this, "log", "consent_on");
+                        OnlineLogManager.flushIfDueAsync(InfoActivity.this, true, true);
+                    } else {
+                        OnlineLogManager.onConsentRevoked(InfoActivity.this);
+                    }
                     refreshTelemetryConsentUi();
                     if (prev != telemetryChecked[0]) {
                         Toast.makeText(

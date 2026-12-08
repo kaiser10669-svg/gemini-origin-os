@@ -67,6 +67,7 @@ public final class BottomPillOverlayController {
     private PillTouchView overlayView;
     private WindowManager.LayoutParams layoutParams;
     private boolean attached = false;
+    private String lastAttachError = "";
 
     private boolean enabled = false;
     private boolean screenInteractive = true;
@@ -148,6 +149,41 @@ public final class BottomPillOverlayController {
         return attached && overlayView != null && overlayView.isAttachedToWindow();
     }
 
+    public String getLastAttachError() {
+        return lastAttachError;
+    }
+
+    public String getDiagnosticStateCode() {
+        if (!enabled) {
+            return "off";
+        }
+        if (!screenInteractive) {
+            return "screen_off";
+        }
+        if (imeAutoHide && imeVisible) {
+            return "hide_ime";
+        }
+        if (landscapeAutoHide && isLandscapeNow()) {
+            return "hide_land";
+        }
+        if (landscapeAutoHide && fullscreenAppActive) {
+            return "hide_fs";
+        }
+        if (appExcluded) {
+            return "hide_excl";
+        }
+        if (temporarilySuppressed) {
+            return "hide_suppr";
+        }
+        if (isTrulyAttached()) {
+            return "ok";
+        }
+        if (lastAttachError != null && !lastAttachError.isEmpty()) {
+            return "wm_err:" + lastAttachError;
+        }
+        return "detached";
+    }
+
     public void configure(boolean enabled, int holdDelayMs, int widthDp, int heightDp,
                           boolean highlightPreview, boolean interactive) {
         configure(enabled, holdDelayMs, widthDp, heightDp, offsetYDp, offsetXDp, highlightPreview, true, landscapeAutoHide, interactive);
@@ -179,7 +215,13 @@ public final class BottomPillOverlayController {
         }
         this.highlightPreview = highlightPreview;
         this.imeAutoHide = imeAutoHide;
+        if (!imeAutoHide) {
+            this.imeVisible = false;
+        }
         this.landscapeAutoHide = landscapeAutoHide;
+        if (!landscapeAutoHide) {
+            this.fullscreenAppActive = false;
+        }
         this.screenInteractive = interactive;
         if (!interactive) {
             this.imeVisible = false;
@@ -325,10 +367,12 @@ public final class BottomPillOverlayController {
 
             windowManager.addView(overlayView, layoutParams);
             attached = true;
-        } catch (Throwable ignored) {
+            lastAttachError = "";
+        } catch (Throwable err) {
             overlayView = null;
             layoutParams = null;
             attached = false;
+            lastAttachError = err != null ? err.getClass().getSimpleName() : "AddViewError";
         }
     }
 

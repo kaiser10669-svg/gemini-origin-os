@@ -85,6 +85,9 @@ public final class SettingsBackupHelper {
                 .append(" (vis=").append(VoiceAssistInvoker.getLastError()).append(")\n");
         sb.append("Кнопка питания (OS): ").append(readPowerButtonSettingsSummary(context)).append("\n");
         sb.append("CTS диагностика: ").append(GeminiPowerService.getLastCtsDiagnosticSummary()).append("\n");
+        sb.append("BottomPill: state=").append(GeminiPowerService.getBottomPillDiagnosticState())
+                .append(" (").append(GeminiPowerService.getBottomPillMetaSummary(context)).append(")\n");
+        sb.append("CrashLog: ").append(OnlineLogManager.getLastCrashSummaryForReport(context)).append("\n");
         sb.append("Исключения ИИ: ").append(GeminiPowerService.getExcludedPackages(context).size()).append(" пакетов\n");
         sb.append("Вызовов: сессия=").append(GeminiPowerService.getTriggerCount())
                 .append(", сегодня=").append(TelemetryHelper.getTodayTriggers(context))

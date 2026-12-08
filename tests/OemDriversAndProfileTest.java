@@ -1,3 +1,5 @@
+import com.kaiserdev.geminitrigger.BottomPillContextHelper;
+import com.kaiserdev.geminitrigger.OnlineLogManager;
 import com.kaiserdev.geminitrigger.drivers.ColorOsOplusDriver;
 import com.kaiserdev.geminitrigger.drivers.DeviceFingerprint;
 import com.kaiserdev.geminitrigger.drivers.EventClassification;
@@ -266,6 +268,62 @@ public final class OemDriversAndProfileTest {
         OemDriverRegistry.applyProfileConfig(cfgX300);
         checkEq("1.0", observed.get().profileVersion, "Reset-to-bundled hot-reloaded v1.0");
         OemDriverRegistry.removeConfigUpdateListener(listener);
+
+        // =========================================================================
+        // 5. BottomPillContextHelper (fixes app w/o keyboard false-fullscreen bug)
+        // =========================================================================
+        check(!BottomPillContextHelper.isFullWidthStatusBarRect(300, 0, 320, 80, 1260),
+                "Narrow floating top capsule / Atomic Island rejected as StatusBar");
+        check(BottomPillContextHelper.isFullWidthStatusBarRect(0, 0, 1260, 110, 1260),
+                "Real full-width top StatusBar accepted");
+        check(!BottomPillContextHelper.isVisibleImeWindowRect(0, 2700, 1260, 2740, 1260, 2800, 3f),
+                "Tiny 40px pre-warm IME window ignored");
+        check(BottomPillContextHelper.isVisibleImeWindowRect(0, 1850, 1260, 2800, 1260, 2800, 3f),
+                "Real expanded keyboard window detected");
+
+        BottomPillContextHelper bpCtx = new BottomPillContextHelper();
+        // Desktop with StatusBar -> must NEVER poison normal apps where StatusBar isn't exposed!
+        check(!bpCtx.evaluatePortraitImmersiveFullscreen(true, "", true, true, false),
+                "Desktop shows pill");
+        // User opens Telegram/Chrome on ROM/edge-to-edge app that omits TYPE_SYSTEM StatusBar:
+        // Previously worked when IME open, broke when IME closed! Must stay false in both!
+        check(!bpCtx.evaluatePortraitImmersiveFullscreen(true, "org.telegram.messenger", true, false, true),
+                "Edge-to-edge app with IME open not fullscreen");
+        check(!bpCtx.evaluatePortraitImmersiveFullscreen(true, "org.telegram.messenger", true, false, false),
+                "Edge-to-edge app with IME CLOSED does NOT false-hide pill");
+        // App that DOES expose full-width StatusBar -> enters fullscreen video -> exits fullscreen
+        check(!bpCtx.evaluatePortraitImmersiveFullscreen(true, "com.google.android.youtube", true, true, false),
+                "YouTube portrait feed with StatusBar keeps pill");
+        check(bpCtx.evaluatePortraitImmersiveFullscreen(true, "com.google.android.youtube", true, false, false),
+                "Same-app transition losing StatusBar while full-screen triggers immersive hide");
+        check(!bpCtx.evaluatePortraitImmersiveFullscreen(true, "com.google.android.youtube", true, true, false),
+                "Exiting YouTube fullscreen restores pill");
+        check(!bpCtx.evaluatePortraitImmersiveFullscreen(false, "com.google.android.youtube", true, false, false),
+                "Landscape-hide disabled never triggers fullscreen hide");
+
+        // =========================================================================
+        // 6. OnlineLogManager 152-FZ PII Scrubbing & Own-App Crash Formatter
+        // =========================================================================
+        String scrubbed = OnlineLogManager.sanitizeDetail(
+                "user test@mail.ru at 192.168.1.55 /storage/emulated/0/DCIM/a.jpg org.telegram.messenger -> com.kaiserdev.geminitrigger",
+                200);
+        check(!scrubbed.contains("test@mail.ru") && scrubbed.contains("[email]"), "Email scrubbed");
+        check(!scrubbed.contains("192.168.1.55") && scrubbed.contains("[ip]"), "IPv4 scrubbed");
+        check(!scrubbed.contains("/storage/emulated") && scrubbed.contains("[path]"), "Storage path scrubbed");
+        check(!scrubbed.contains("org.telegram.messenger") && scrubbed.contains("[app]"), "Third-party user package masked");
+        check(scrubbed.contains("com.kaiserdev.geminitrigger"), "Own package preserved");
+
+        RuntimeException synth = new RuntimeException("boom at 10.0.0.1 for /data/user/0/com.bank.app");
+        synth.setStackTrace(new StackTraceElement[]{
+                new StackTraceElement("android.view.ViewRootImpl", "performTraversals", "ViewRootImpl.java", 100),
+                new StackTraceElement("k.x", "a", "SourceFile", 42),
+                new StackTraceElement("com.kaiserdev.geminitrigger.GeminiPowerService", "syncBottomPillImeState", "GeminiPowerService.java", 1710)
+        });
+        String crashSum = OnlineLogManager.formatCrashSummary(synth);
+        check(crashSum.contains("RuntimeException"), "Crash exception class captured");
+        check(!crashSum.contains("10.0.0.1") && !crashSum.contains("ViewRootImpl"), "AOSP frame and IP stripped from crash");
+        check(crashSum.contains("k.x.a:42"), "R8 repackaged frame preserved cleanly");
+        check(crashSum.contains("GeminiPowerService.syncBottomPillImeState:1710"), "Own app frame preserved cleanly");
 
         System.out.println("ALL " + passed + " ASSERTIONS PASSED!");
     }

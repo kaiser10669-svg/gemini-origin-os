@@ -1,7 +1,7 @@
 # R8 / ProGuard release optimization rules for Gemini by kaiser (v3.5.0)
 -allowaccessmodification
 -repackageclasses 'k'
--keepattributes Signature,InnerClasses,EnclosingMethod,Exceptions
+-keepattributes Signature,InnerClasses,EnclosingMethod,Exceptions,SourceFile,LineNumberTable
 
 # Keep all Android application components & entry points
 -keep public class * extends android.app.Activity
@@ -68,6 +68,8 @@
 -keep class com.kaiserdev.geminitrigger.BackTapDetector { *; }
 -keep class com.kaiserdev.geminitrigger.BottomPillOverlayController { *; }
 -keep class com.kaiserdev.geminitrigger.BottomPillOverlayController$* { *; }
+-keep class com.kaiserdev.geminitrigger.BottomPillContextHelper { *; }
+-keep class com.kaiserdev.geminitrigger.OnlineLogManager { *; }
 -keep class com.kaiserdev.geminitrigger.VoiceAssistInvoker { *; }
 -keep class com.kaiserdev.geminitrigger.GeminiPowerService {
     public static *;

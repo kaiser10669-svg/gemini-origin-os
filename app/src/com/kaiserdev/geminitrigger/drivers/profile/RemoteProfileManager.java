@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import com.kaiserdev.geminitrigger.OnlineLogManager;
 import com.kaiserdev.geminitrigger.drivers.DeviceFingerprint;
 import com.kaiserdev.geminitrigger.drivers.OemDriverRegistry;
 import com.kaiserdev.geminitrigger.drivers.OemInterceptionDriver;
@@ -244,12 +245,14 @@ public final class RemoteProfileManager {
 
                     if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
                         Log.i(TAG, "HTTP 304 Not Modified (ETag=" + etag + ") — cache untouched");
+                        OnlineLogManager.recordInfo(appCtx, "prof", "304_etag");
                         postCallback(callback, false, OemDriverRegistry.getActiveConfig(appCtx), "Профиль актуален (304)");
                         return;
                     }
                     if (code != HttpURLConnection.HTTP_OK) {
                         // Silent offline/404 fallback — never logs Error
                         Log.i(TAG, "HTTP " + code + " — keeping local profile");
+                        OnlineLogManager.recordWarn(appCtx, "prof", "http_" + code);
                         postCallback(callback, false, OemDriverRegistry.getActiveConfig(appCtx),
                                 "Локальный эталон (HTTP " + code + ")");
                         return;
@@ -277,9 +280,11 @@ public final class RemoteProfileManager {
                     EffectiveDriverConfig hot = hotReloadFromStorage(appCtx);
                     Log.i(TAG, "HTTP 200 OK (ETag=" + (newEtag != null ? newEtag.trim() : "none")
                             + ") -> atomic cache saved & hot-reloaded v" + hot.profileVersion);
+                    OnlineLogManager.recordInfo(appCtx, "prof", "200_v" + hot.profileVersion);
                     postCallback(callback, true, hot, "Профиль обновлён до v" + hot.profileVersion);
                 } catch (Throwable silentOffline) {
                     // Silent offline fallback (0 Log.e!)
+                    OnlineLogManager.recordWarn(appCtx, "prof", "err:" + silentOffline.getClass().getSimpleName());
                     postCallback(callback, false, OemDriverRegistry.getActiveConfig(appCtx), "Офлайн · локальный профиль");
                 } finally {
                     if (conn != null) {
