@@ -35,6 +35,7 @@ public final class DeviceFingerprint {
     public final String manufacturer;
     public final String brand;
     public final String model;
+    public final String marketName;
     public final int sdkInt;
     public final String region; // "CN" or "GLOBAL"
     public final String vivoOsVersion;
@@ -86,9 +87,34 @@ public final class DeviceFingerprint {
             String googleAppVersion,
             Set<String> installedPackages
     ) {
+        this(manufacturer, brand, model, "", sdkInt, region,
+                vivoOsVersion, vivoDisplayId, vivoProductVersion, vivoOverseas,
+                oplusRomVersion, oppoRomVersion, oplusThemeVersion, miuiVersion,
+                googleAppVersion, installedPackages);
+    }
+
+    public DeviceFingerprint(
+            String manufacturer,
+            String brand,
+            String model,
+            String marketName,
+            int sdkInt,
+            String region,
+            String vivoOsVersion,
+            String vivoDisplayId,
+            String vivoProductVersion,
+            String vivoOverseas,
+            String oplusRomVersion,
+            String oppoRomVersion,
+            String oplusThemeVersion,
+            String miuiVersion,
+            String googleAppVersion,
+            Set<String> installedPackages
+    ) {
         this.manufacturer = safe(manufacturer);
         this.brand = safe(brand);
         this.model = safe(model);
+        this.marketName = safe(marketName);
         this.sdkInt = sdkInt;
         this.region = normalizeRegion(region, vivoOverseas);
         this.vivoOsVersion = safe(vivoOsVersion);
@@ -123,6 +149,10 @@ public final class DeviceFingerprint {
         return model.toLowerCase(Locale.US);
     }
 
+    public String getMarketNameLower() {
+        return marketName.toLowerCase(Locale.US);
+    }
+
     /**
      * Ultra-fast zero-IPC snapshot safe for Main Thread (Build.* + SystemProperties ONLY,
      * zero PackageManager binder calls).
@@ -132,6 +162,11 @@ public final class DeviceFingerprint {
         String br = safe(Build.BRAND);
         String mod = safe(Build.MODEL);
         int sdk = Build.VERSION.SDK_INT;
+
+        String market = getSysProp("ro.vivo.market.name");
+        if (market.isEmpty()) market = getSysProp("ro.vendor.oplus.market.name");
+        if (market.isEmpty()) market = getSysProp("ro.oplus.market.name");
+        if (market.isEmpty()) market = getSysProp("ro.oppo.market.name");
 
         String vivoOs = getSysProp("ro.vivo.os.version");
         String vivoDisp = getSysProp("ro.vivo.os.build.display.id");
@@ -149,7 +184,7 @@ public final class DeviceFingerprint {
         if (regionProp.isEmpty()) regionProp = getSysProp("ro.product.locale.region");
 
         return new DeviceFingerprint(
-                mfg, br, mod, sdk, regionProp,
+                mfg, br, mod, market, sdk, regionProp,
                 vivoOs, vivoDisp, vivoProd, vivoOver,
                 oplusRom, oppoRom, oplusTheme, miuiVer, "", Collections.<String>emptySet()
         );
@@ -183,7 +218,7 @@ public final class DeviceFingerprint {
             }
         }
         return new DeviceFingerprint(
-                base.manufacturer, base.brand, base.model, base.sdkInt, base.region,
+                base.manufacturer, base.brand, base.model, base.marketName, base.sdkInt, base.region,
                 base.vivoOsVersion, base.vivoDisplayId, base.vivoProductVersion, base.vivoOverseas,
                 base.oplusRomVersion, base.oppoRomVersion, base.oplusThemeVersion, base.miuiVersion,
                 gsaVer, installed

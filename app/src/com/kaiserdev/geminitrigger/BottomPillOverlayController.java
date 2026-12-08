@@ -55,6 +55,14 @@ public final class BottomPillOverlayController {
         void onBottomPillTouchDown();
         void onBottomPillHoldArmed();
         void onBottomPillLongPress();
+        void onBottomPillTouchEnd(boolean holdAttempted, boolean triggeredOrArmed);
+    }
+
+    public void cancelPendingHoldTrigger() {
+        PillTouchView v = overlayView;
+        if (v != null) {
+            v.cancelPendingTriggerInternal();
+        }
     }
 
     private final AccessibilityService service;
@@ -641,6 +649,17 @@ public final class BottomPillOverlayController {
             }
         }
 
+        void cancelPendingTriggerInternal() {
+            handler.removeCallbacks(holdRunnable);
+            handler.removeCallbacks(holdFallbackWhilePressedRunnable);
+            handler.removeCallbacks(postReleaseTriggerRunnable);
+            holdTriggered = true;
+            holdArmedForRelease = false;
+            if (highlight) {
+                invalidate();
+            }
+        }
+
         @Override
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
@@ -730,12 +749,16 @@ public final class BottomPillOverlayController {
                     float upX = event.getRawX();
                     float upY = event.getRawY();
                     long elapsed = SystemClock.uptimeMillis() - downTimeMs;
+                    boolean wasSteadyHold = !gestureMoved && elapsed >= 180L;
                     touching = false;
                     holdTriggered = false;
                     holdArmedForRelease = false;
                     gestureMoved = false;
                     if (highlight) {
                         invalidate();
+                    }
+                    if (listener != null) {
+                        listener.onBottomPillTouchEnd(wasSteadyHold || wasArmed || wasHold, wasArmed || wasHold);
                     }
 
                     if (wasArmed && !wasHold) {
@@ -767,12 +790,18 @@ public final class BottomPillOverlayController {
                 case MotionEvent.ACTION_CANCEL: {
                     handler.removeCallbacks(holdRunnable);
                     handler.removeCallbacks(holdFallbackWhilePressedRunnable);
+                    long cancelElapsed = SystemClock.uptimeMillis() - downTimeMs;
+                    boolean cancelHoldAttempt = !gestureMoved && (cancelElapsed >= 180L || holdArmedForRelease || holdTriggered);
+                    boolean cancelTriggered = holdArmedForRelease || holdTriggered;
                     touching = false;
                     holdTriggered = false;
                     holdArmedForRelease = false;
                     gestureMoved = false;
                     if (highlight) {
                         invalidate();
+                    }
+                    if (listener != null) {
+                        listener.onBottomPillTouchEnd(cancelHoldAttempt, cancelTriggered);
                     }
                     return true;
                 }

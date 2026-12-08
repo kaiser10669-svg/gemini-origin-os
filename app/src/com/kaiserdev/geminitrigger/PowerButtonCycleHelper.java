@@ -4,32 +4,48 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Pure-JVM state-machine policy for the power-button hold cycle:
- *   1st hold (0.5 s) -> Gemini
- *   2nd hold (0.5 s) -> System Power Menu (GlobalActions)
- *   3rd hold (0.5 s) -> Gemini (both when Power Menu was closed manually AND when still open!)
- *
- * Isolates OEM window occlusion transitions (e.g. OriginOS 7 spawning CopilotPanelWindow
- * behind VivoGlobalActionsDialogPlugin so the first GLOBAL_ACTION_BACK closes only the
- * Power Menu while leaving Jovi focused on top of Gemini) plus Copilot Settings expiry.
+ * Pure-JVM state-machine policy for:
+ *  1) Power-button hold cycle:
+ *       1st hold (0.5 s) -> Gemini
+ *       2nd hold (0.5 s) -> System Power Menu (GlobalActions)
+ *       3rd hold (0.5 s) -> Gemini (both when Power Menu was closed manually AND when still open!)
+ *  2) OriginOS 7 VivoShutdownActionDialog (com.vivo.systemuiplugin) fast path:
+ *       Dialog ignores GLOBAL_ACTION_BACK and closes ~95-120 ms after VIS showSession
+ *       broadcasts CLOSE_SYSTEM_DIALOGS -> launch immediately + 12 ms high-frequency sweep
+ *       so CopilotPanelWindow is dismissed within ~1 frame of EIXT_POWER_OFF.
+ *  3) BottomPill vs OriginOS native nav-bar long-press (system_navigation_wake_up_switch)
+ *       touch-correlation guard so holding the bottom pill NEVER misfires Gemini or Reboot Menu.
  */
 public final class PowerButtonCycleHelper {
 
     public static final long OCCLUDED_POLL_MS = 30L;
-    public static final long OCCLUDED_MAX_WAIT_MS = 850L;
-    public static final long OCCLUDED_POWER_BACK_RETRY_MS = 260L;
+    public static final long OCCLUDED_MAX_WAIT_MS = 450L;
+    public static final long OCCLUDED_POWER_BACK_RETRY_MS = 220L;
     public static final long OCCLUDED_ASSISTANT_BACK_GAP_MS = 45L;
-    public static final long OCCLUDED_POST_POWER_GRACE_MS = 120L;
+    public static final long OCCLUDED_POST_POWER_GRACE_MS = 110L;
     public static final int OCCLUDED_MAX_POWER_BACKS = 2;
     public static final int OCCLUDED_MAX_ASSISTANT_BACKS = 2;
 
-    public static final long OCCLUDED_SWEEP_WINDOW_MS = 900L;
-    public static final long OCCLUDED_SWEEP_GAP_MS = 80L;
+    public static final long OCCLUDED_SWEEP_WINDOW_MS = 950L;
+    public static final long OCCLUDED_SWEEP_POLL_INITIAL_MS = 65L;
+    public static final long OCCLUDED_SWEEP_POLL_MS = 12L;
+    public static final long OCCLUDED_SWEEP_POLL_MAX_MS = 650L;
+    public static final long OCCLUDED_SWEEP_GAP_MS = 45L;
+    public static final long OCCLUDED_SWEEP_TEARDOWN_COOLDOWN_MS = 350L;
     public static final int OCCLUDED_SWEEP_MAX_BACKS = 2;
+
+    public static final long FAST_SECOND_HOLD_DEBOUNCE_MS = 750L;
+    public static final long EARLY_AUDIO_WAKEUP_MIN_POWER_OPEN_MS = 400L;
+    public static final long EARLY_AUDIO_BASELINE_GRACE_MS = 350L;
 
     public static final long POST_POWER_DIALOG_MIN_OPEN_MS = 300L;
     public static final long POST_POWER_DIALOG_FAST_DEBOUNCE_MS = 450L;
     public static final long POWER_DIALOG_STALE_MS = 30_000L;
+
+    public static final long BOTTOM_PILL_TOUCH_HOLDING_MAX_MS = 2500L;
+    public static final long BOTTOM_PILL_HOLD_GUARD_MS = 1400L;
+    public static final long BOTTOM_PILL_POST_TRIGGER_GUARD_MS = 1500L;
+    public static final long BOTTOM_PILL_DEDUP_LAUNCH_MS = 900L;
 
     public enum OccludedPollAction {
         WAIT,
@@ -52,6 +68,19 @@ public final class PowerButtonCycleHelper {
                 || "com.vivo.globalactions".equals(pkg)
                 || "com.oplus.systemui".equals(pkg)
                 || "com.coloros.systemui".equals(pkg);
+    }
+
+    /**
+     * OriginOS 7's VivoShutdownActionDialog (com.vivo.systemuiplugin) ignores KEYCODE_BACK
+     * completely and only dismisses ~95-120 ms after VoiceInteraction showSession triggers
+     * CLOSE_SYSTEM_DIALOGS in system_server. Skip the useless BACK poll wait on these windows.
+     */
+    public static boolean isBackImmunePowerDialogPackage(String pkg) {
+        if (pkg == null || pkg.isEmpty()) {
+            return false;
+        }
+        return "com.vivo.systemuiplugin".equals(pkg)
+                || "com.vivo.globalactions".equals(pkg);
     }
 
     /**
@@ -136,12 +165,30 @@ public final class PowerButtonCycleHelper {
     }
 
     /**
-     * Relaxes the post-2nd-hold debounce after the System Power Menu has opened (>=300 ms)
-     * and the user has manually dismissed it before executing a rapid 3rd hold.
+     * Computes effective debounce:
+     *  - 450 ms after manual Power Menu dismiss when a fresh assistant window is focused.
+     *  - 750 ms for natural rapid 2nd holds (~1.0 s cadence) once Gemini FloatyActivity has
+     *    already rendered and a brand-new assistant overlay genuinely holds focus.
+     *  - Full baseDebounceMs (1150 ms) otherwise.
      */
     public static long effectiveAssistantDebounceMs(
             long baseDebounceMs,
             boolean hasRecentGemini,
+            boolean powerDialogShownSinceLastTrigger,
+            long sincePowerDialogShownMs,
+            boolean activeIsAssistant,
+            boolean powerDialogVisible
+    ) {
+        return effectiveAssistantDebounceMs(
+                baseDebounceMs, hasRecentGemini, false,
+                powerDialogShownSinceLastTrigger, sincePowerDialogShownMs,
+                activeIsAssistant, powerDialogVisible);
+    }
+
+    public static long effectiveAssistantDebounceMs(
+            long baseDebounceMs,
+            boolean hasRecentGemini,
+            boolean geminiFloatySeenSinceLastLaunch,
             boolean powerDialogShownSinceLastTrigger,
             long sincePowerDialogShownMs,
             boolean activeIsAssistant,
@@ -154,12 +201,18 @@ public final class PowerButtonCycleHelper {
                 && !powerDialogVisible) {
             return Math.min(baseDebounceMs, POST_POWER_DIALOG_FAST_DEBOUNCE_MS);
         }
+        if (hasRecentGemini
+                && geminiFloatySeenSinceLastLaunch
+                && activeIsAssistant
+                && !powerDialogVisible) {
+            return Math.min(baseDebounceMs, FAST_SECOND_HOLD_DEBOUNCE_MS);
+        }
         return baseDebounceMs;
     }
 
     /**
      * Evaluates one step of dismissing a native assistant overlay that spawned behind
-     * a higher-layer System Power Menu (e.g. VivoGlobalActionsDialogPlugin).
+     * a BACK-dismissible System Power Menu (AOSP / ColorOS / generic OEM).
      *
      * Safety invariant:
      *  - SEND_BACK_ASSISTANT is emitted ONLY when activeIsAssistant == true (max 2).
@@ -213,10 +266,9 @@ public final class PowerButtonCycleHelper {
     }
 
     /**
-     * Post-launch residual sweep strictly for the occluded-by-power-dialog path:
-     * if the same un-dismissed Copilot overlay gains focus after the poll budget elapsed
-     * (inside assistantDebounceMs), sends a targeted BACK immediately instead of letting
-     * Jovi stay visible and falsely trigger secondHoldWindow at +1150 ms.
+     * Post-launch residual sweep for the occluded-by-power-dialog path:
+     * sends targeted BACK strictly when the revealed native assistant window takes focus,
+     * eliminating Jovi flashes and preventing false secondHoldWindow Power Menu reopens.
      */
     public static boolean shouldSweepResidualAssistant(
             long nowMs,
@@ -232,5 +284,35 @@ public final class PowerButtonCycleHelper {
             return false;
         }
         return lastSweepMs == 0L || (nowMs - lastSweepMs) >= OCCLUDED_SWEEP_GAP_MS;
+    }
+
+    /**
+     * Detects when OriginOS's native bottom navigation-bar long-press gesture
+     * (system_navigation_wake_up_switch -> ACTION_SYSTEM_BAR_CALL_PANEL -> com.vivo.ai.copilot)
+     * races with KaiAssist's BottomPill overlay so it cannot randomly launch Gemini or Reboot Menu.
+     */
+    public static boolean isBottomPillAssistantConflict(
+            long nowMs,
+            boolean pillTouchingNow,
+            long lastPillDownMs,
+            long lastPillHoldAttemptMs,
+            long lastPillTriggerMs
+    ) {
+        if (pillTouchingNow && lastPillDownMs != 0L
+                && (nowMs - lastPillDownMs) >= 0L
+                && (nowMs - lastPillDownMs) <= BOTTOM_PILL_TOUCH_HOLDING_MAX_MS) {
+            return true;
+        }
+        if (lastPillHoldAttemptMs != 0L
+                && (nowMs - lastPillHoldAttemptMs) >= 0L
+                && (nowMs - lastPillHoldAttemptMs) <= BOTTOM_PILL_HOLD_GUARD_MS) {
+            return true;
+        }
+        if (lastPillTriggerMs != 0L
+                && (nowMs - lastPillTriggerMs) >= 0L
+                && (nowMs - lastPillTriggerMs) <= BOTTOM_PILL_POST_TRIGGER_GUARD_MS) {
+            return true;
+        }
+        return false;
     }
 }

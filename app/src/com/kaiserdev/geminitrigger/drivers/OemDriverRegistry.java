@@ -50,15 +50,21 @@ public final class OemDriverRegistry {
                 public String matchReason(DeviceFingerprint fp) {
                     boolean isIqooBrand = fp.getBrandLower().contains("iqoo")
                             || fp.getManufacturerLower().contains("iqoo")
-                            || fp.getModelLower().contains("iqoo");
+                            || fp.getModelLower().contains("iqoo")
+                            || fp.getMarketNameLower().contains("iqoo");
                     boolean hasOriginOs = !fp.vivoOsVersion.isEmpty()
                             || !fp.vivoDisplayId.isEmpty()
                             || !fp.vivoProductVersion.isEmpty()
                             || fp.hasPackage("com.vivo.ai.copilot")
                             || fp.hasPackage("com.vivo.pem");
                     if (isIqooBrand && (hasOriginOs || fp.hasPackage("com.iqoo.secure") || fp.hasPackage("com.iqoo.ultragamemode"))) {
-                        return !fp.vivoOsVersion.isEmpty() ? "brand=iqoo+ro.vivo.os.version"
-                                : (!fp.vivoDisplayId.isEmpty() ? "brand=iqoo+ro.vivo.os.build.display.id" : "brand=iqoo+pkg");
+                        boolean fromMarket = fp.getMarketNameLower().contains("iqoo")
+                                && !fp.getBrandLower().contains("iqoo")
+                                && !fp.getManufacturerLower().contains("iqoo")
+                                && !fp.getModelLower().contains("iqoo");
+                        String prefix = fromMarket ? "market=iqoo+" : "brand=iqoo+";
+                        return !fp.vivoOsVersion.isEmpty() ? prefix + "ro.vivo.os.version"
+                                : (!fp.vivoDisplayId.isEmpty() ? prefix + "ro.vivo.os.build.display.id" : prefix + "pkg");
                     }
                     return null;
                 }

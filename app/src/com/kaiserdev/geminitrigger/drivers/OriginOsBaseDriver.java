@@ -272,6 +272,9 @@ public abstract class OriginOsBaseDriver implements OemInterceptionDriver {
             if (isCopilotOfflineOrSettingsClass(clsLow)) {
                 return new EventClassification(EventClassification.Kind.NATIVE_ASSISTANT_SETTINGS, pkg, pkg, safeCls, "settings");
             }
+            if (clsLow.contains("circletosearch") || clsLow.contains("circle_to_search") || clsLow.contains("systembarcall")) {
+                return new EventClassification(EventClassification.Kind.SCREEN_TOUCH_OVERLAY, pkg, pkg, safeCls, "copilot_circle_to_search");
+            }
             return new EventClassification(EventClassification.Kind.NATIVE_ASSISTANT_OVERLAY, pkg, pkg, safeCls, "jovi_copilot");
         }
 
@@ -377,7 +380,18 @@ public abstract class OriginOsBaseDriver implements OemInterceptionDriver {
         OemSettingsHelper.putSecureInt(cr, "vivo_jovi_power_wakeup_switch", 1);
         OemSettingsHelper.putSecureInt(cr, "copilot_voicewakeup_feedback", 0);
         OemSettingsHelper.putSecureInt(cr, "setting_voice_mode", 2);
-        OemSettingsHelper.putGlobalInt(cr, "system_navigation_wake_up_switch", 1);
+        // Never force system_navigation_wake_up_switch=1 (conflicts with BottomPill CTS and makes
+        // OriginOS spawn com.vivo.ai.copilot on nav-bar hold -> random Gemini / Reboot Menu!).
+        // When BottomPill overlay is enabled, actively suppress OriginOS's native nav-bar wakeup.
+        boolean bottomPillEnabled = false;
+        try {
+            bottomPillEnabled = ctx.getSharedPreferences("gemini_trigger_prefs", Context.MODE_PRIVATE)
+                    .getBoolean("pref_bottom_pill_cts", false);
+        } catch (Throwable ignored) {
+        }
+        if (bottomPillEnabled) {
+            OemSettingsHelper.putGlobalInt(cr, "system_navigation_wake_up_switch", 0);
+        }
         if (includeSystemSettings) {
             OemSettingsHelper.putSystemInt(cr, "vivo_jovi_power_wakeup_switch", 1);
             OemSettingsHelper.putSystemInt(cr, "voicewakeup_switch", 1);

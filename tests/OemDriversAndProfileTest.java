@@ -379,17 +379,17 @@ public final class OemDriversAndProfileTest {
                 PowerButtonCycleHelper.evaluateOccludedDismissStep(220L, false, false, false, true, 30L, 1, 2, 95L),
                 "Occluded launches Gemini immediately once Copilot disappears");
         checkEq(PowerButtonCycleHelper.OccludedPollAction.SEND_BACK_POWER_DIALOG,
-                PowerButtonCycleHelper.evaluateOccludedDismissStep(270L, false, true, false, false, 270L, 1, 0, 0L),
-                "Occluded retries Power Menu BACK after 260ms if still open");
+                PowerButtonCycleHelper.evaluateOccludedDismissStep(230L, false, true, false, false, 230L, 1, 0, 0L),
+                "Occluded retries Power Menu BACK after 220ms if still open");
         checkEq(PowerButtonCycleHelper.OccludedPollAction.WAIT,
-                PowerButtonCycleHelper.evaluateOccludedDismissStep(540L, false, true, false, false, 270L, 2, 0, 0L),
+                PowerButtonCycleHelper.evaluateOccludedDismissStep(420L, false, true, false, false, 230L, 2, 0, 0L),
                 "Occluded caps Power Menu BACKs at 2");
         checkEq(PowerButtonCycleHelper.OccludedPollAction.LAUNCH,
                 PowerButtonCycleHelper.evaluateOccludedDismissStep(260L, false, false, false, false, 260L, 1, 0, 125L),
                 "Occluded launches without stray BACK if Copilot already closed with Power Menu");
         checkEq(PowerButtonCycleHelper.OccludedPollAction.LAUNCH,
-                PowerButtonCycleHelper.evaluateOccludedDismissStep(860L, false, true, false, false, 120L, 2, 0, 0L),
-                "Occluded never deadlocks past 850ms max budget");
+                PowerButtonCycleHelper.evaluateOccludedDismissStep(460L, false, true, false, false, 120L, 2, 0, 0L),
+                "Occluded never deadlocks past 450ms max budget");
         check(PowerButtonCycleHelper.isTransientSystemOverlayPackage("com.vivo.fingerprintui"),
                 "OriginOS 7 com.vivo.fingerprintui ignored when tracking Power Menu dismissal");
         check(!PowerButtonCycleHelper.isTransientSystemOverlayPackage("com.bbk.launcher2"),
@@ -398,18 +398,24 @@ public final class OemDriversAndProfileTest {
                 "Google app is NOT a transient biometric overlay");
         check(PowerButtonCycleHelper.isSystemPowerDialogPackage("com.vivo.systemuiplugin"),
                 "Recognizes Vivo systemuiplugin as power dialog owner");
+        check(PowerButtonCycleHelper.isBackImmunePowerDialogPackage("com.vivo.systemuiplugin"),
+                "OriginOS 7 VivoShutdownActionDialog skips ignored BACK polling");
+        check(!PowerButtonCycleHelper.isBackImmunePowerDialogPackage("com.android.systemui"),
+                "Standard AOSP SystemUI Power Dialog keeps BACK dismissal path");
 
         // Post-launch residual sweep (blocks Jovi from surviving past 1150ms into false 2nd-hold Power Menu)
         check(PowerButtonCycleHelper.shouldSweepResidualAssistant(5000L, 5800L, 0, 0L, true),
-                "Sweeps late-focused residual Copilot inside 900ms window");
-        check(!PowerButtonCycleHelper.shouldSweepResidualAssistant(5040L, 5800L, 1, 5000L, true),
-                "Respects 80ms gap between residual sweeps");
+                "Sweeps late-focused residual Copilot inside 950ms window");
+        check(!PowerButtonCycleHelper.shouldSweepResidualAssistant(5030L, 5800L, 1, 5000L, true),
+                "Respects 45ms gap between residual sweeps");
+        check(PowerButtonCycleHelper.shouldSweepResidualAssistant(5050L, 5800L, 1, 5000L, true),
+                "Allows 2nd residual sweep BACK after 45ms if Jovi still focused");
         check(!PowerButtonCycleHelper.shouldSweepResidualAssistant(5200L, 5800L, 2, 5090L, true),
                 "Caps residual sweep at 2 BACKs");
         check(!PowerButtonCycleHelper.shouldSweepResidualAssistant(5200L, 5800L, 0, 0L, false),
                 "Never sweeps when Copilot is not focused");
 
-        // Fast manual Power Menu close + rapid 3rd hold debounce relaxation
+        // Fast manual Power Menu close + fast ~1.0s 2nd hold debounce relaxation
         checkEq(450L,
                 PowerButtonCycleHelper.effectiveAssistantDebounceMs(1150L, false, true, 350L, true, false),
                 "Rapid 3rd hold after manual Power Menu dismiss uses 450ms floor");
@@ -417,8 +423,43 @@ public final class OemDriversAndProfileTest {
                 PowerButtonCycleHelper.effectiveAssistantDebounceMs(1150L, false, true, 180L, true, false),
                 "Ignores fast debounce inside 300ms of Power Menu opening");
         checkEq(1150L,
-                PowerButtonCycleHelper.effectiveAssistantDebounceMs(1150L, true, false, 0L, true, false),
-                "Normal 1st->2nd hold keeps full 1150ms debounce");
+                PowerButtonCycleHelper.effectiveAssistantDebounceMs(1150L, true, false, false, 0L, true, false),
+                "1st->2nd hold before FloatyActivity renders keeps full 1150ms debounce");
+        checkEq(750L,
+                PowerButtonCycleHelper.effectiveAssistantDebounceMs(1150L, true, true, false, 0L, true, false),
+                "1st->2nd hold AFTER FloatyActivity renders uses 750ms floor (eliminates 240ms Jovi flash)");
+
+        // BottomPill vs OriginOS system_navigation_wake_up_switch conflict guard (iQOO 15 Ultra KAI-E56E-FA76)
+        check(PowerButtonCycleHelper.isBottomPillAssistantConflict(5500L, true, 5000L, 0L, 0L),
+                "Blocks Copilot hijack while finger is actively holding BottomPill");
+        check(PowerButtonCycleHelper.isBottomPillAssistantConflict(5900L, false, 5000L, 5350L, 0L),
+                "Blocks Copilot hijack inside 1400ms after BottomPill steady hold attempt");
+        check(PowerButtonCycleHelper.isBottomPillAssistantConflict(6200L, false, 4500L, 4800L, 5200L),
+                "Blocks Copilot hijack inside 1500ms after BottomPill CTS launch");
+        check(!PowerButtonCycleHelper.isBottomPillAssistantConflict(9000L, false, 5000L, 5300L, 5350L),
+                "Normal power button press after 3.6s is NOT blocked by BottomPill guard");
+        check(!PowerButtonCycleHelper.isBottomPillAssistantConflict(5500L, false, 5200L, 0L, 0L),
+                "Quick non-hold swipe over BottomPill does NOT block real power button");
+
+        // CN iQOO 15 Ultra (V2546A: brand=vivo, marketName="iQOO 15 Ultra") -> OriginOsIqooDriver
+        DeviceFingerprint iqoo15UltraCn = new DeviceFingerprint(
+                "vivo", "vivo", "V2546A", "iQOO 15 Ultra", 37, "CN",
+                "17.0", "OriginOS 7", "", "no",
+                "", "", "", "", "17.85.10",
+                new HashSet<String>(Arrays.asList("com.vivo.ai.copilot", "com.iqoo.ultragamemode")));
+        OemDriverRegistry.ResolutionResult rIqoo15 = OemDriverRegistry.resolve(iqoo15UltraCn);
+        check(rIqoo15.driver instanceof OriginOsIqooDriver,
+                "CN iQOO 15 Ultra (V2546A with brand=vivo, marketName=iQOO 15 Ultra) -> OriginOsIqooDriver");
+        check(rIqoo15.matchReason.startsWith("market=iqoo+"),
+                "iQOO 15 Ultra matchReason reports market=iqoo+");
+        checkEq(EventClassification.Kind.SCREEN_TOUCH_OVERLAY,
+                rIqoo15.driver.classifyEvent("com.vivo.ai.copilot",
+                        "com.vivo.ai.copilot.business.circletosearch.CircleToSearchOverlay", 32, false, cfgX300).kind,
+                "Copilot CircleToSearch overlay routed to CTS instead of Gemini/Power Menu");
+        checkEq(EventClassification.Kind.NATIVE_ASSISTANT_SETTINGS,
+                rIqoo15.driver.classifyEvent("com.vivo.ai.copilot",
+                        "com.vivo.ai.copilot.business.circletosearch.setting.PressTimeSettingActivity", 32, false, cfgX300).kind,
+                "Copilot CircleToSearch settings activity remains ignored as settings");
 
         // copilotSettingsActive widget-content & expiry guards
         check(!PowerButtonCycleHelper.shouldLatchCopilotSettings(true, false, "com.vivo.ai.copilot.widget.VoiceSettingButton"),
