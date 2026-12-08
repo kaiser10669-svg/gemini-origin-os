@@ -4043,6 +4043,7 @@ public class InfoActivity extends Activity {
         bar.addView(tvLbl);
 
         final TextView tvArrow = new TextView(this);
+        tvArrow.setTag("sub_toggle_arrow");
         tvArrow.setText(startExpanded ? "Свернуть ▴" : "Настроить ▾");
         tvArrow.setTextSize(modernShellActive ? 11.2f : 11f);
         tvArrow.setTypeface(AppTypography.medium(this));

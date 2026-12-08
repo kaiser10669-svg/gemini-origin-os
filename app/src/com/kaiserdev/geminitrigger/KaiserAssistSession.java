@@ -7,9 +7,9 @@ import android.os.Looper;
 import android.service.voice.VoiceInteractionSession;
 
 /**
- * System VoiceInteractionSession invoked when "Gemini by kaiser" is chosen as
- * the device's default digital assistant app and the user long-presses the
- * bottom gesture pill or Home button.
+ * System VoiceInteractionSession invoked when KaiAssist is chosen as the device's
+ * default digital assistant app and the user long-presses the bottom gesture pill
+ * or Home button. Respects the configured PREF_BOTTOM_PILL_ACTION.
  */
 public class KaiserAssistSession extends VoiceInteractionSession {
 
@@ -23,7 +23,7 @@ public class KaiserAssistSession extends VoiceInteractionSession {
     public void onShow(Bundle args, int showFlags) {
         super.onShow(args, showFlags);
         final Context appCtx = getContext().getApplicationContext();
-        // Close our transparent session window immediately so screenshot / CTS captures the real app underneath
+        // Close our transparent session window immediately so CTS / screenshot captures the real app underneath
         hide();
         finish();
         if (!GeminiPowerService.isMasterEnabled(appCtx)) {
@@ -32,7 +32,13 @@ public class KaiserAssistSession extends VoiceInteractionSession {
         mainHandler.postDelayed(new Runnable() {
             @Override
             public void run() {
-                GeminiPowerService.triggerCircleToSearchUnified(appCtx, "voice_interaction_service");
+                int act = GeminiPowerService.getPrefInt(
+                        appCtx, GeminiPowerService.PREF_BOTTOM_PILL_ACTION, GeminiPowerService.ACTION_CTS);
+                if (act == GeminiPowerService.ACTION_CTS) {
+                    GeminiPowerService.triggerCircleToSearchUnified(appCtx, "voice_interaction_service");
+                } else {
+                    GeminiPowerService.executeConfiguredTriggerAction(appCtx, act, "voice_interaction_service");
+                }
             }
         }, 60L);
     }

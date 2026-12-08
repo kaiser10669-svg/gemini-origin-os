@@ -140,6 +140,8 @@ public final class GenericAndroidDriver implements OemInterceptionDriver {
         if (pkg == null || pkg.isEmpty()) return true;
         String p = pkg.toLowerCase(Locale.US);
         return "com.android.systemui".equals(p)
+                || p.contains("fingerprint")
+                || p.contains("biometric")
                 || p.contains("inputmethod")
                 || p.contains("gboard")
                 || p.contains("swiftkey")

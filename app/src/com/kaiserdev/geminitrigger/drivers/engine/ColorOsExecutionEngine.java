@@ -88,6 +88,7 @@ public final class ColorOsExecutionEngine implements OemExecutionEngine {
     private long lastBottomPillTriggerMs = 0L;
     private long lastBottomPillHijackDismissMs = 0L;
     private int bottomPillHijackCount = 0;
+    private boolean pillAwaitingOverlayAppearance = false;
 
     // Frame-0 Wallet / Breeno Touch dismissal watcher state
     private String pendingCtsMatcher = null;
@@ -301,6 +302,7 @@ public final class ColorOsExecutionEngine implements OemExecutionEngine {
                 || configuredAction == GeminiPowerService.ACTION_GEMINI
                 || configuredAction == GeminiPowerService.ACTION_SCREEN_TRANSLATE
                 || configuredAction == GeminiPowerService.ACTION_ASK_GEMINI_SCREEN)) {
+            pillAwaitingOverlayAppearance = true;
             pill.setTemporarilySuppressed(true);
             handler().removeCallbacks(unsuppressBottomPillRunnable);
             handler().postDelayed(unsuppressBottomPillRunnable, 1800L);
@@ -338,6 +340,7 @@ public final class ColorOsExecutionEngine implements OemExecutionEngine {
 
     @Override
     public void resetCycleState() {
+        pillAwaitingOverlayAppearance = false;
         breenoSettingsActive = false;
         breenoSettingsIgnoreUntilMs = 0L;
         powerDialogLikelyOpen = false;
@@ -506,21 +509,34 @@ public final class ColorOsExecutionEngine implements OemExecutionEngine {
 
             BottomPillOverlayController pill = h.getBottomPillController();
             if (isGoogleOverlayPackage(pkg)) {
+                pillAwaitingOverlayAppearance = false;
                 if (pill != null) {
                     pill.setTemporarilySuppressed(true);
+                    handler().removeCallbacks(unsuppressBottomPillRunnable);
+                    handler().postDelayed(unsuppressBottomPillRunnable, 1200L);
                 }
             } else if (isLauncherOrRecentsPackage(pkg)) {
                 if (pill != null) {
                     pill.setAppExcluded(false);
-                    handler().removeCallbacks(unsuppressBottomPillRunnable);
-                    pill.setTemporarilySuppressed(false);
+                    boolean waitForOverlay = pillAwaitingOverlayAppearance
+                            && (nowWin - lastBottomPillTriggerMs) < 900L;
+                    if (!waitForOverlay) {
+                        pillAwaitingOverlayAppearance = false;
+                        handler().removeCallbacks(unsuppressBottomPillRunnable);
+                        pill.setTemporarilySuppressed(false);
+                    }
                 }
             } else if (!isNonReturnableSystemPackage(pkg) && !isOwnNonActivityEvent(pkg, cls)) {
                 lastNonLauncherAppPkg = pkg;
                 if (pill != null) {
                     pill.setAppExcluded(h.isBottomPillPackageExcluded(pkg));
-                    handler().removeCallbacks(unsuppressBottomPillRunnable);
-                    pill.setTemporarilySuppressed(false);
+                    boolean waitForOverlay = pillAwaitingOverlayAppearance
+                            && (nowWin - lastBottomPillTriggerMs) < 900L;
+                    if (!waitForOverlay) {
+                        pillAwaitingOverlayAppearance = false;
+                        handler().removeCallbacks(unsuppressBottomPillRunnable);
+                        pill.setTemporarilySuppressed(false);
+                    }
                 }
             }
 
@@ -539,9 +555,21 @@ public final class ColorOsExecutionEngine implements OemExecutionEngine {
                 }
             }
             h.ensureTriggersAliveWhileUnlocked();
+        } else if (evType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            BottomPillOverlayController pill = h.getBottomPillController();
+            if (pill != null && pill.isTemporarilySuppressed() && !h.isGoogleFloatyVisible()) {
+                boolean waitForOverlay = pillAwaitingOverlayAppearance
+                        && (SystemClock.elapsedRealtime() - lastBottomPillTriggerMs) < 900L;
+                String topApp = getTopAppWindowPackageSafe();
+                if (!waitForOverlay && !topApp.isEmpty() && !isGoogleOverlayPackage(topApp) && !isNonReturnableSystemPackage(topApp)) {
+                    pillAwaitingOverlayAppearance = false;
+                    handler().removeCallbacks(unsuppressBottomPillRunnable);
+                    pill.setTemporarilySuppressed(false);
+                }
+            }
         }
 
-        if (h.isBottomPillEnabled() && (h.isBottomPillImeHideEnabled() || h.isBottomPillLandscapeHideEnabled())
+        if (h.isBottomPillEnabled() && (h.isBottomPillImeHideEnabled() || h.isBottomPillLandscapeHideEnabled() || h.hasBottomPillExcludedPackages())
                 && (evType == AccessibilityEvent.TYPE_WINDOWS_CHANGED || evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)) {
             h.scheduleBottomPillContextSync(false);
         }
@@ -1255,6 +1283,7 @@ public final class ColorOsExecutionEngine implements OemExecutionEngine {
             if (pill != null) {
                 String top = getTopAppWindowPackageSafe();
                 if (!isGoogleOverlayPackage(top) && !host.isGoogleFloatyVisible()) {
+                    pillAwaitingOverlayAppearance = false;
                     pill.setTemporarilySuppressed(false);
                 } else {
                     handler().postDelayed(this, 800L);

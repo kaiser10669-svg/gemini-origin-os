@@ -24,10 +24,10 @@ import android.view.WindowManager;
  * WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY (zero extra overlay
  * permission required while AccessibilityService is active).
  *
- * Strictly reacts to steady long-press (configurable 300-500 ms) to launch
- * Circle to Search, while transparently passing through normal Home / Recents
- * upward swipes via AccessibilityService global actions so system navigation
- * remains fluid on OriginOS and other Chinese ROMs.
+ * Strictly tracks asynchronous ViewRootImpl attachment via OnAttachStateChangeListener
+ * and ATTACH_GRACE_MS so freshly added windows are never torn down before their first
+ * VSync traversal (eliminating duplicate addView cycles and false "detached" states),
+ * and never cancels pending post-release triggers during transient context hides.
  */
 public final class BottomPillOverlayController {
 
@@ -51,6 +51,14 @@ public final class BottomPillOverlayController {
     public static final int MIN_OFFSET_X_DP = -140;
     public static final int MAX_OFFSET_X_DP = 140;
 
+    /**
+     * WindowManager.addView() triggers View.onAttachedToWindow() asynchronously on the
+     * next VSync performTraversals() (~8-24 ms). Wait up to 350 ms before treating a
+     * freshly requested overlay as detached.
+     */
+    public static final long ATTACH_GRACE_MS = 350L;
+    private static final long ATTACH_VERIFY_DELAY_MS = 400L;
+
     public interface Listener {
         void onBottomPillTouchDown();
         void onBottomPillHoldArmed();
@@ -58,11 +66,17 @@ public final class BottomPillOverlayController {
         void onBottomPillTouchEnd(boolean holdAttempted, boolean triggeredOrArmed);
     }
 
-    public void cancelPendingHoldTrigger() {
-        PillTouchView v = overlayView;
-        if (v != null) {
-            v.cancelPendingTriggerInternal();
+    public interface AttachStateObserver {
+        void onOverlayAttachStateChanged(String diagnosticState, boolean unexpectedDetach);
+    }
+
+    /** Pure-JVM helper determining whether an async addView() is still inside its attach grace window. */
+    public static boolean isWithinAttachGrace(boolean requested, boolean attachConfirmed, long attachRequestMs, long nowMs) {
+        if (!requested || attachConfirmed || attachRequestMs <= 0L) {
+            return false;
         }
+        long elapsed = nowMs - attachRequestMs;
+        return elapsed >= 0L && elapsed < ATTACH_GRACE_MS;
     }
 
     private final AccessibilityService service;
@@ -72,9 +86,15 @@ public final class BottomPillOverlayController {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final float touchSlopPx;
 
+    private AttachStateObserver attachStateObserver;
     private PillTouchView overlayView;
     private WindowManager.LayoutParams layoutParams;
     private boolean attached = false;
+    private boolean windowAttachConfirmed = false;
+    private boolean intentionalRemoveInProgress = false;
+    private long lastAttachRequestMs = 0L;
+    private int attachCount = 0;
+    private int unexpectedDetachCount = 0;
     private String lastAttachError = "";
 
     private boolean enabled = false;
@@ -92,6 +112,20 @@ public final class BottomPillOverlayController {
     private int offsetXDp = DEFAULT_OFFSET_X_DP;
     private boolean highlightPreview = false;
     private boolean temporaryPreview = false;
+    private long lastHoldTriggerMs = 0L;
+
+    private final Runnable postReleaseTriggerRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!enabled || !screenInteractive || isKeyguardLocked()) {
+                return;
+            }
+            lastHoldTriggerMs = SystemClock.uptimeMillis();
+            if (listener != null) {
+                listener.onBottomPillLongPress();
+            }
+        }
+    };
 
     private final Runnable clearTempPreviewRunnable = new Runnable() {
         @Override
@@ -105,6 +139,43 @@ public final class BottomPillOverlayController {
         }
     };
 
+    private final Runnable attachVerifyRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!enabled || !screenInteractive || isHiddenByContext()) {
+                return;
+            }
+            if (attached && !isTrulyAttached() && !isAttachPending()) {
+                unexpectedDetachCount++;
+                notifyAttachObserver(true);
+                removeOverlay(true, true);
+                attachOverlay();
+            }
+        }
+    };
+
+    private final View.OnAttachStateChangeListener viewAttachListener = new View.OnAttachStateChangeListener() {
+        @Override
+        public void onViewAttachedToWindow(View v) {
+            if (v == overlayView) {
+                windowAttachConfirmed = true;
+                handler.removeCallbacks(attachVerifyRunnable);
+                notifyAttachObserver(false);
+            }
+        }
+
+        @Override
+        public void onViewDetachedFromWindow(View v) {
+            if (v == overlayView) {
+                windowAttachConfirmed = false;
+                if (!intentionalRemoveInProgress && attached && enabled && screenInteractive && !isHiddenByContext()) {
+                    unexpectedDetachCount++;
+                    notifyAttachObserver(true);
+                }
+            }
+        }
+    };
+
     public BottomPillOverlayController(AccessibilityService service, Listener listener) {
         this.service = service;
         this.listener = listener;
@@ -112,6 +183,18 @@ public final class BottomPillOverlayController {
         this.keyguardManager = (KeyguardManager) service.getSystemService(Context.KEYGUARD_SERVICE);
         float d = getDensity();
         this.touchSlopPx = Math.max(12f * d, ViewConfiguration.get(service).getScaledTouchSlop() * 1.15f);
+    }
+
+    public void setAttachStateObserver(AttachStateObserver observer) {
+        this.attachStateObserver = observer;
+    }
+
+    public void cancelPendingHoldTrigger() {
+        handler.removeCallbacks(postReleaseTriggerRunnable);
+        PillTouchView v = overlayView;
+        if (v != null) {
+            v.cancelPendingTriggerInternal();
+        }
     }
 
     public static int getRecommendedAboveGestureInsetDp(Context context) {
@@ -153,8 +236,80 @@ public final class BottomPillOverlayController {
         return screenInteractive;
     }
 
+    public boolean isImeVisible() {
+        return imeVisible;
+    }
+
+    public boolean isImeAutoHide() {
+        return imeAutoHide;
+    }
+
+    public boolean isLandscapeAutoHide() {
+        return landscapeAutoHide;
+    }
+
+    public boolean isFullscreenAppActive() {
+        return fullscreenAppActive;
+    }
+
+    public boolean isAppExcluded() {
+        return appExcluded;
+    }
+
+    public boolean isTemporarilySuppressed() {
+        return temporarilySuppressed;
+    }
+
+    public boolean isHighlightPreview() {
+        return highlightPreview;
+    }
+
+    public boolean isTemporaryPreview() {
+        return temporaryPreview;
+    }
+
+    public int getAttachCount() {
+        return attachCount;
+    }
+
+    public int getUnexpectedDetachCount() {
+        return unexpectedDetachCount;
+    }
+
+    public int getOffsetYDp() {
+        return offsetYDp;
+    }
+
+    public int getHeightDp() {
+        return heightDp;
+    }
+
+    public boolean isAttachPending() {
+        if (!attached || overlayView == null) {
+            return false;
+        }
+        boolean confirmed = windowAttachConfirmed || overlayView.isAttachedToWindow();
+        if (confirmed) {
+            windowAttachConfirmed = true;
+            return false;
+        }
+        return isWithinAttachGrace(attached, false, lastAttachRequestMs, SystemClock.elapsedRealtime());
+    }
+
     public boolean isTrulyAttached() {
-        return attached && overlayView != null && overlayView.isAttachedToWindow();
+        if (!attached || overlayView == null) {
+            return false;
+        }
+        if (windowAttachConfirmed || overlayView.isAttachedToWindow()) {
+            windowAttachConfirmed = true;
+            return true;
+        }
+        return false;
+    }
+
+    /** True if the overlay is attached OR still inside its initial async VSync attach grace window. */
+    public boolean isAttachedOrPending() {
+        return isTrulyAttached() || isAttachPending();
     }
 
     public String getLastAttachError() {
@@ -183,7 +338,7 @@ public final class BottomPillOverlayController {
         if (temporarilySuppressed) {
             return "hide_suppr";
         }
-        if (isTrulyAttached()) {
+        if (isAttachedOrPending()) {
             return "ok";
         }
         if (lastAttachError != null && !lastAttachError.isEmpty()) {
@@ -211,13 +366,14 @@ public final class BottomPillOverlayController {
                           int offsetYDp, int offsetXDp,
                           boolean highlightPreview, boolean imeAutoHide,
                           boolean landscapeAutoHide, boolean interactive) {
+        boolean wasEnabled = this.enabled;
         this.enabled = enabled;
         this.holdDelayMs = clamp(holdDelayMs, MIN_HOLD_MS, MAX_HOLD_MS);
         this.widthDp = clamp(widthDp, MIN_WIDTH_DP, MAX_WIDTH_DP);
         this.heightDp = clamp(heightDp, MIN_HEIGHT_DP, MAX_HEIGHT_DP);
         this.offsetYDp = clamp(offsetYDp, MIN_OFFSET_Y_DP, MAX_OFFSET_Y_DP);
         this.offsetXDp = clamp(offsetXDp, MIN_OFFSET_X_DP, MAX_OFFSET_X_DP);
-        if (this.highlightPreview && !highlightPreview) {
+        if ((this.highlightPreview && !highlightPreview) || !enabled) {
             this.temporaryPreview = false;
             handler.removeCallbacks(clearTempPreviewRunnable);
         }
@@ -231,19 +387,41 @@ public final class BottomPillOverlayController {
             this.fullscreenAppActive = false;
         }
         this.screenInteractive = interactive;
+        if (!enabled || !interactive) {
+            handler.removeCallbacks(postReleaseTriggerRunnable);
+        }
         if (!interactive) {
             this.imeVisible = false;
             this.fullscreenAppActive = false;
             this.temporarilySuppressed = false;
         }
+        if (wasEnabled && !enabled) {
+            this.temporaryPreview = false;
+        }
+        syncOverlayState();
+    }
+
+    /**
+     * Atomically applies IME, portrait-fullscreen, and optional app-exclusion flags with
+     * at most ONE syncOverlayState() pass (never triggering cascading remove/addView cycles).
+     */
+    public void updateContextFlags(boolean imeVisible, boolean fullscreenAppActive, Boolean appExcludedOrNull) {
+        boolean effIme = imeAutoHide && imeVisible;
+        boolean effFs = landscapeAutoHide && fullscreenAppActive;
+        this.imeVisible = effIme;
+        this.fullscreenAppActive = effFs;
+        if (appExcludedOrNull != null) {
+            this.appExcluded = appExcludedOrNull.booleanValue();
+        }
         syncOverlayState();
     }
 
     public void setFullscreenAppActive(boolean fullscreen) {
-        if (this.fullscreenAppActive == fullscreen) {
+        boolean eff = landscapeAutoHide && fullscreen;
+        if (this.fullscreenAppActive == eff) {
             return;
         }
-        this.fullscreenAppActive = fullscreen;
+        this.fullscreenAppActive = eff;
         syncOverlayState();
     }
 
@@ -266,12 +444,12 @@ public final class BottomPillOverlayController {
     }
 
     public void pulseCalibrationPreview(long durationMs) {
-        if (!enabled || !screenInteractive || temporarilySuppressed || appExcluded) {
+        if (!enabled || !screenInteractive || isHiddenByContext()) {
             return;
         }
         temporaryPreview = true;
         handler.removeCallbacks(clearTempPreviewRunnable);
-        if (!isTrulyAttached()) {
+        if (!isAttachedOrPending()) {
             syncOverlayState();
         } else if (overlayView != null) {
             overlayView.setHighlightPreview(true);
@@ -282,10 +460,11 @@ public final class BottomPillOverlayController {
     }
 
     public void setImeVisible(boolean visible) {
-        if (this.imeVisible == visible) {
+        boolean eff = imeAutoHide && visible;
+        if (this.imeVisible == eff) {
             return;
         }
-        this.imeVisible = visible;
+        this.imeVisible = eff;
         syncOverlayState();
     }
 
@@ -294,8 +473,9 @@ public final class BottomPillOverlayController {
             this.imeVisible = false;
             this.fullscreenAppActive = false;
             this.temporarilySuppressed = false;
+            handler.removeCallbacks(postReleaseTriggerRunnable);
         }
-        boolean needsAttachHeal = interactive && enabled && !isHiddenByContext() && !isTrulyAttached();
+        boolean needsAttachHeal = interactive && enabled && !isHiddenByContext() && !isAttachedOrPending();
         if (this.screenInteractive == interactive && !needsAttachHeal) {
             return;
         }
@@ -323,19 +503,25 @@ public final class BottomPillOverlayController {
         this.temporarilySuppressed = false;
         this.appExcluded = false;
         this.fullscreenAppActive = false;
-        removeOverlay();
+        this.imeVisible = false;
+        this.attachStateObserver = null;
+        handler.removeCallbacks(postReleaseTriggerRunnable);
+        handler.removeCallbacks(clearTempPreviewRunnable);
+        handler.removeCallbacks(attachVerifyRunnable);
+        removeOverlay(false, false);
     }
 
     private void syncOverlayState() {
         boolean hiddenByIme = imeAutoHide && imeVisible;
         boolean hiddenByLandscape = landscapeAutoHide && (isLandscapeNow() || fullscreenAppActive);
         if (!enabled || !screenInteractive || hiddenByIme || hiddenByLandscape || appExcluded || temporarilySuppressed || windowManager == null) {
-            removeOverlay();
+            boolean preserveRelease = enabled && screenInteractive;
+            removeOverlay(preserveRelease, false);
             return;
         }
-        // Heal silent OS WindowManager detach (e.g. after screen lock, display change, or ROM cleanup)
-        if (attached && (overlayView == null || !overlayView.isAttachedToWindow())) {
-            removeOverlay();
+        // Heal ONLY genuine silent OS WindowManager detach AFTER the async VSync attach grace window
+        if (attached && (overlayView == null || (!isTrulyAttached() && !isAttachPending()))) {
+            removeOverlay(true, true);
         }
         if (!attached) {
             attachOverlay();
@@ -349,12 +535,13 @@ public final class BottomPillOverlayController {
             return;
         }
         try {
-            overlayView = new PillTouchView(service);
-            overlayView.setHighlightPreview(highlightPreview || temporaryPreview);
+            PillTouchView view = new PillTouchView(service);
+            view.setHighlightPreview(highlightPreview || temporaryPreview);
+            view.addOnAttachStateChangeListener(viewAttachListener);
 
             int w = dpInt(widthDp);
             int h = dpInt(heightDp);
-            layoutParams = new WindowManager.LayoutParams(
+            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                     w,
                     h,
                     WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -365,22 +552,37 @@ public final class BottomPillOverlayController {
                     PixelFormat.TRANSLUCENT
             );
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                layoutParams.setFitInsetsTypes(0);
-                layoutParams.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+                lp.setFitInsetsTypes(0);
+                lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
             }
-            layoutParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-            layoutParams.x = resolveOffsetXPx(w);
-            layoutParams.y = resolveOffsetYPx(h);
-            layoutParams.setTitle("GeminiBottomPillCTS");
+            lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            lp.x = resolveOffsetXPx(w);
+            lp.y = resolveOffsetYPx(h);
+            lp.setTitle("GeminiBottomPillCTS");
 
-            windowManager.addView(overlayView, layoutParams);
+            overlayView = view;
+            layoutParams = lp;
+            windowAttachConfirmed = false;
+            lastAttachRequestMs = SystemClock.elapsedRealtime();
+
+            windowManager.addView(view, lp);
             attached = true;
+            attachCount++;
             lastAttachError = "";
+            if (view.isAttachedToWindow()) {
+                windowAttachConfirmed = true;
+            } else {
+                handler.removeCallbacks(attachVerifyRunnable);
+                handler.postDelayed(attachVerifyRunnable, ATTACH_VERIFY_DELAY_MS);
+            }
         } catch (Throwable err) {
             overlayView = null;
             layoutParams = null;
             attached = false;
+            windowAttachConfirmed = false;
+            lastAttachRequestMs = 0L;
             lastAttachError = err != null ? err.getClass().getSimpleName() : "AddViewError";
+            notifyAttachObserver(false);
         }
     }
 
@@ -402,28 +604,55 @@ public final class BottomPillOverlayController {
                 windowManager.updateViewLayout(overlayView, layoutParams);
             }
         } catch (IllegalArgumentException detachedEx) {
-            removeOverlay();
+            removeOverlay(true, true);
             attachOverlay();
         } catch (Throwable ignored) {
         }
     }
 
-    private void removeOverlay() {
-        handler.removeCallbacksAndMessages(null);
-        temporaryPreview = false;
-        if (attached && overlayView != null && windowManager != null) {
+    private void removeOverlay(boolean preservePendingRelease, boolean preserveTempPreview) {
+        handler.removeCallbacks(attachVerifyRunnable);
+        if (!preservePendingRelease) {
+            handler.removeCallbacks(postReleaseTriggerRunnable);
+        }
+        if (!preserveTempPreview) {
+            handler.removeCallbacks(clearTempPreviewRunnable);
+            temporaryPreview = false;
+        }
+        PillTouchView viewToRemove = overlayView;
+        boolean wasTouching = false;
+        if (viewToRemove != null) {
+            wasTouching = viewToRemove.abortActiveTouchOnDetach();
+            viewToRemove.removeOnAttachStateChangeListener(viewAttachListener);
+        }
+        if (attached && viewToRemove != null && windowManager != null) {
+            intentionalRemoveInProgress = true;
             try {
-                windowManager.removeViewImmediate(overlayView);
+                windowManager.removeViewImmediate(viewToRemove);
             } catch (Throwable ignored) {
                 try {
-                    windowManager.removeView(overlayView);
+                    windowManager.removeView(viewToRemove);
                 } catch (Throwable ignored2) {
                 }
+            } finally {
+                intentionalRemoveInProgress = false;
             }
         }
         overlayView = null;
         layoutParams = null;
         attached = false;
+        windowAttachConfirmed = false;
+        lastAttachRequestMs = 0L;
+        if (wasTouching && listener != null) {
+            listener.onBottomPillTouchEnd(false, false);
+        }
+    }
+
+    private void notifyAttachObserver(boolean unexpectedDetach) {
+        AttachStateObserver obs = attachStateObserver;
+        if (obs != null) {
+            obs.onOverlayAttachStateChanged(getDiagnosticStateCode(), unexpectedDetach);
+        }
     }
 
     private boolean isKeyguardLocked() {
@@ -445,7 +674,7 @@ public final class BottomPillOverlayController {
         return rawX;
     }
 
-    private boolean isLandscapeNow() {
+    public boolean isLandscapeNow() {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && windowManager != null) {
                 android.graphics.Rect b = windowManager.getCurrentWindowMetrics().getBounds();
@@ -566,20 +795,6 @@ public final class BottomPillOverlayController {
         private float downRawX = 0f;
         private float downRawY = 0f;
         private long downTimeMs = 0L;
-        private long lastHoldTriggerMs = 0L;
-
-        private final Runnable postReleaseTriggerRunnable = new Runnable() {
-            @Override
-            public void run() {
-                if (isKeyguardLocked()) {
-                    return;
-                }
-                lastHoldTriggerMs = SystemClock.uptimeMillis();
-                if (listener != null) {
-                    listener.onBottomPillLongPress();
-                }
-            }
-        };
 
         private final Runnable holdFallbackWhilePressedRunnable = new Runnable() {
             @Override
@@ -587,7 +802,6 @@ public final class BottomPillOverlayController {
                 if (!touching || !holdArmedForRelease || holdTriggered || isKeyguardLocked()) {
                     return;
                 }
-                // User kept finger pressed >750ms past haptic arm without lifting: launch directly
                 holdArmedForRelease = false;
                 holdTriggered = true;
                 lastHoldTriggerMs = SystemClock.uptimeMillis();
@@ -604,10 +818,6 @@ public final class BottomPillOverlayController {
                 if (!touching || gestureMoved || holdTriggered || holdArmedForRelease || isKeyguardLocked()) {
                     return;
                 }
-                // If touch is inside the bottom system gesture strip (e.g. 0..20dp on OriginOS),
-                // QuickStep holds Launcher in startExistingRecents until ACTION_UP (~7ms cancel).
-                // Arming with a crisp haptic tick and firing 55ms after ACTION_UP guarantees
-                // QuickStep cleanly restores the app BEFORE CTS opens -> ZERO Home screen flash!
                 if (isInsideBottomGestureStrip(downRawY)) {
                     holdArmedForRelease = true;
                     lastHoldTriggerMs = SystemClock.uptimeMillis();
@@ -649,6 +859,17 @@ public final class BottomPillOverlayController {
             }
         }
 
+        boolean abortActiveTouchOnDetach() {
+            handler.removeCallbacks(holdRunnable);
+            handler.removeCallbacks(holdFallbackWhilePressedRunnable);
+            boolean wasTouching = touching;
+            touching = false;
+            holdTriggered = false;
+            holdArmedForRelease = false;
+            gestureMoved = false;
+            return wasTouching;
+        }
+
         void cancelPendingTriggerInternal() {
             handler.removeCallbacks(holdRunnable);
             handler.removeCallbacks(holdFallbackWhilePressedRunnable);
@@ -680,7 +901,6 @@ public final class BottomPillOverlayController {
             canvas.drawRoundRect(bounds, r, r, fillPaint);
             canvas.drawRoundRect(bounds, r, r, strokePaint);
 
-            // Subtle pill guide bar inside highlight zone
             float barW = Math.min(w * 0.44f, 56f * d);
             float barH = 2.6f * d;
             float cx = w * 0.5f;
@@ -721,7 +941,6 @@ public final class BottomPillOverlayController {
                         return true;
                     }
                     if (holdArmedForRelease) {
-                        // Tolerate natural thumb lift wobble; only cancel if user purposefully swipes way up
                         float dyUp = downRawY - event.getRawY();
                         if (dyUp > 52f * getDensity()) {
                             holdArmedForRelease = false;
@@ -762,16 +981,12 @@ public final class BottomPillOverlayController {
                     }
 
                     if (wasArmed && !wasHold) {
-                        // Wait 55ms for QuickStep's ~7ms finishTransition(toHome=false) to completely
-                        // clear Launcher from the task stack before launching Circle to Search!
                         lastHoldTriggerMs = SystemClock.uptimeMillis();
                         handler.removeCallbacks(postReleaseTriggerRunnable);
                         handler.postDelayed(postReleaseTriggerRunnable, 55L);
                         return true;
                     }
 
-                    // Preserve fluid Home / Recents upward gestures started inside the pill zone,
-                    // but NEVER fire Home right after a CTS hold release!
                     long sinceHold = SystemClock.uptimeMillis() - lastHoldTriggerMs;
                     if (!wasHold && sinceHold > 1000L) {
                         float d = getDensity();

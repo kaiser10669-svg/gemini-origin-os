@@ -235,6 +235,7 @@ public final class InfoModalsHelper {
                 public void onClick(View v) {
                     GeminiPowerService.setPrefInt(activity, prefKey, idx);
                     GeminiPowerService.performHaptic(activity);
+                    GeminiPowerService.reloadTriggerConfigs();
                     if (targetLabel != null) {
                         targetLabel.setText(GeminiPowerService.getTriggerActionLabel(idx) + "  ›");
                     }

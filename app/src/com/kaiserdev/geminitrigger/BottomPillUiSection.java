@@ -20,6 +20,8 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import com.kaiserdev.geminitrigger.drivers.OemDriverRegistry;
+import com.kaiserdev.geminitrigger.drivers.OemInterceptionDriver;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -89,6 +91,7 @@ public final class BottomPillUiSection {
         col.addView(tvS);
         row.addView(col);
 
+        final View[] subToggleRef = new View[1];
         final EliteUiComponents.PrecisionSwitchView sw = new EliteUiComponents.PrecisionSwitchView(activity, initialEnabled);
         final Runnable onStateChanged = new Runnable() {
             @Override
@@ -99,6 +102,12 @@ public final class BottomPillUiSection {
                 configPanel.animate().alpha(checked ? 1.0f : 0.48f).setDuration(180L).start();
                 if (checked) {
                     configPanel.setVisibility(View.VISIBLE);
+                    if (subToggleRef[0] != null) {
+                        View arrow = subToggleRef[0].findViewWithTag("sub_toggle_arrow");
+                        if (arrow instanceof TextView) {
+                            ((TextView) arrow).setText("Свернуть ▴");
+                        }
+                    }
                 }
                 GeminiPowerService.reloadTriggerConfigs();
                 if (checked && GeminiPowerService.instance == null) {
@@ -253,7 +262,14 @@ public final class BottomPillUiSection {
         sysTxt.addView(tvSysT);
 
         TextView tvSysS = new TextView(activity);
-        tvSysS.setText("Для AOSP-прошивок · на OriginOS лучше оставить Google + оверлей выше");
+        OemDriverRegistry.ResolutionResult drvRes = OemDriverRegistry.ensureInitialized(activity);
+        String drvId = drvRes.driver.getDriverId();
+        String romLabel = drvRes.driver.getDisplayRomName(drvRes.fingerprint);
+        if (OemInterceptionDriver.DRIVER_GENERIC.equals(drvId)) {
+            tvSysS.setText("Для AOSP / Pixel можно назначить системным ассистентом или оставить Google + оверлей выше");
+        } else {
+            tvSysS.setText("Для AOSP-прошивок · на " + romLabel + " лучше оставить Google + оверлей выше");
+        }
         AppTypography.applyBody(tvSysS);
         tvSysS.setTextSize(11.5f);
         tvSysS.setPadding(0, dpInt(dp, 2), 0, 0);
@@ -270,11 +286,13 @@ public final class BottomPillUiSection {
 
         if (host != null) {
             boolean modernMode = EliteUiComponents.isModernShellActive();
-            block.addView(host.createCollapsibleSubToggle(
+            View toggleBar = host.createCollapsibleSubToggle(
                     modernMode ? "Параметры планки" : "Положение, размеры, исключения и действие",
                     configPanel,
                     !modernMode && initialEnabled
-            ));
+            );
+            subToggleRef[0] = toggleBar;
+            block.addView(toggleBar);
         }
         block.addView(configPanel);
         return block;
@@ -666,7 +684,8 @@ public final class BottomPillUiSection {
         }
 
         final Set<String> selected = new HashSet<String>(GeminiPowerService.getBottomPillExcludedPackages(activity));
-        final List<AppEntry> allApps = loadLaunchableApps(activity);
+        final List<AppEntry> allApps = new ArrayList<AppEntry>();
+        final boolean[] loadedRef = new boolean[]{false};
 
         LinearLayout outer = new LinearLayout(activity);
         outer.setOrientation(LinearLayout.VERTICAL);
@@ -726,17 +745,34 @@ public final class BottomPillUiSection {
 
         final Runnable[] renderRef = new Runnable[1];
         final String[] queryRef = new String[]{""};
+        final TextView[] saveBtnRef = new TextView[1];
         renderRef[0] = new Runnable() {
             @Override
             public void run() {
                 listBox.removeAllViews();
+                if (saveBtnRef[0] != null) {
+                    int selCnt = selected.size();
+                    saveBtnRef[0].setText(selCnt > 0 ? ("Сохранить (" + selCnt + ")") : "Сохранить");
+                }
+                if (!loadedRef[0]) {
+                    TextView tvLoad = new TextView(activity);
+                    tvLoad.setText("Загрузка списка приложений…");
+                    tvLoad.setGravity(Gravity.CENTER);
+                    tvLoad.setTextSize(12.5f);
+                    tvLoad.setTextColor(EliteUiComponents.COL_SECONDARY);
+                    tvLoad.setPadding(dpInt(dp, 12), dpInt(dp, 28), dpInt(dp, 12), dpInt(dp, 28));
+                    listBox.addView(tvLoad);
+                    return;
+                }
                 String q = queryRef[0].toLowerCase(Locale.ROOT);
+                int shown = 0;
                 for (final AppEntry app : allApps) {
                     if (!q.isEmpty()
                             && !app.label.toLowerCase(Locale.ROOT).contains(q)
                             && !app.pkg.toLowerCase(Locale.ROOT).contains(q)) {
                         continue;
                     }
+                    shown++;
                     final boolean isSel = selected.contains(app.pkg);
                     LinearLayout item = new LinearLayout(activity);
                     item.setOrientation(LinearLayout.HORIZONTAL);
@@ -793,6 +829,15 @@ public final class BottomPillUiSection {
                     });
                     listBox.addView(item);
                 }
+                if (shown == 0) {
+                    TextView tvEmpty = new TextView(activity);
+                    tvEmpty.setText("Ничего не найдено");
+                    tvEmpty.setGravity(Gravity.CENTER);
+                    tvEmpty.setTextSize(12.5f);
+                    tvEmpty.setTextColor(EliteUiComponents.COL_TERTIARY);
+                    tvEmpty.setPadding(dpInt(dp, 12), dpInt(dp, 24), dpInt(dp, 12), dpInt(dp, 24));
+                    listBox.addView(tvEmpty);
+                }
             }
         };
         etSearch.addTextChangedListener(new TextWatcher() {
@@ -845,7 +890,9 @@ public final class BottomPillUiSection {
         btnRow.addView(btnClear);
 
         TextView btnSave = new TextView(activity);
-        btnSave.setText("Сохранить");
+        saveBtnRef[0] = btnSave;
+        int initSel = selected.size();
+        btnSave.setText(initSel > 0 ? ("Сохранить (" + initSel + ")") : "Сохранить");
         btnSave.setGravity(Gravity.CENTER);
         btnSave.setTextSize(13f);
         btnSave.setTypeface(AppTypography.semiBold());
@@ -875,6 +922,26 @@ public final class BottomPillUiSection {
             dialog.getWindow().setLayout(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         }
         dialog.show();
+
+        // Load installed launcher packages off the UI thread to keep 120 Hz opening completely jank-free
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final List<AppEntry> loaded = loadLaunchableApps(activity);
+                activity.runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (activity.isFinishing() || activity.isDestroyed() || !dialog.isShowing()) {
+                            return;
+                        }
+                        allApps.clear();
+                        allApps.addAll(loaded);
+                        loadedRef[0] = true;
+                        renderRef[0].run();
+                    }
+                });
+            }
+        }, "BottomPillAppLoader").start();
     }
 
     private static List<AppEntry> loadLaunchableApps(Activity activity) {

@@ -10,6 +10,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Rect;
@@ -40,8 +41,10 @@ import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -291,7 +294,9 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
     private boolean bottomPillImeHideCache = true;
     private boolean bottomPillLandscapeHideCache = true;
     private final BottomPillContextHelper bottomPillContextHelper = new BottomPillContextHelper();
+    private final Map<String, Boolean> gamePackageCache = new HashMap<String, Boolean>();
     private boolean lastImeShownState = false;
+    private String lastObservedPillAppPkg = "";
     private boolean walletCtsEnabledCache = true;
     private boolean vtouchCtsEnabledCache = true;
 
@@ -968,6 +973,15 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                     engine().onBottomPillTouchEnd(holdAttempted, triggeredOrArmed);
                 }
             });
+            bottomPillController.setAttachStateObserver(new BottomPillOverlayController.AttachStateObserver() {
+                @Override
+                public void onOverlayAttachStateChanged(String diagnosticState, boolean unexpectedDetach) {
+                    OnlineLogManager.recordPillStateIfChanged(GeminiPowerService.this, diagnosticState);
+                    if (unexpectedDetach && masterEnabledCache && bottomPillEnabledCache && !foregroundAppBlacklisted) {
+                        ensureTriggersAliveWhileUnlocked();
+                    }
+                }
+            });
         }
         registerScreenStateReceiver();
         applyTriggerConfigsInternal();
@@ -1022,6 +1036,8 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
             backTapDetector.configure(backTapOn, sensitivity, interactive);
         }
         boolean prevBottomPillEnabled = bottomPillEnabledCache;
+        boolean prevImeHide = bottomPillImeHideCache;
+        boolean prevLandHide = bottomPillLandscapeHideCache;
         bottomPillEnabledCache = isPrefEnabled(this, PREF_BOTTOM_PILL_CTS, false);
         if (bottomPillEnabledCache && !prevBottomPillEnabled && masterEnabledCache) {
             TriggerActivity.ensureSystemSettingsIfPermitted(this);
@@ -1036,15 +1052,32 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
             int offsetYDp = getPrefInt(this, PREF_BOTTOM_PILL_OFFSET_Y_DP, BottomPillOverlayController.DEFAULT_OFFSET_Y_DP);
             int offsetXDp = getPrefInt(this, PREF_BOTTOM_PILL_OFFSET_X_DP, BottomPillOverlayController.DEFAULT_OFFSET_X_DP);
             boolean highlight = isPrefEnabled(this, PREF_BOTTOM_PILL_HIGHLIGHT, false);
-            OemExecutionEngine eng = engine();
-            String lastNonLauncher = eng.getLastNonLauncherAppPkg();
-            String curApp = (lastNonLauncher != null && !lastNonLauncher.isEmpty())
-                    ? lastNonLauncher : eng.getLastForegroundAppPkg();
-            bottomPillController.setAppExcluded(isBottomPillPackageExcluded(this, curApp));
+            if (!bottomPillLandscapeHideCache) {
+                bottomPillContextHelper.clearPendingFullscreen();
+                handler.removeCallbacks(fullscreenConfirmRunnable);
+            }
+            if (!bottomPillImeHideCache) {
+                handler.removeCallbacks(imeDismissWatchdogRunnable);
+            }
+            boolean hasExcl = hasBottomPillExcludedPackages();
+            if (!hasExcl) {
+                bottomPillController.setAppExcluded(false);
+            }
             bottomPillController.configure(
                     pillOn, holdMs, widthDp, heightDp, offsetYDp, offsetXDp,
                     highlight, bottomPillImeHideCache, bottomPillLandscapeHideCache, interactive
             );
+            if (pillOn && interactive && (bottomPillImeHideCache || bottomPillLandscapeHideCache || hasExcl)) {
+                boolean toggleChanged = (bottomPillEnabledCache != prevBottomPillEnabled)
+                        || (bottomPillImeHideCache != prevImeHide)
+                        || (bottomPillLandscapeHideCache != prevLandHide)
+                        || hasExcl;
+                if (toggleChanged) {
+                    syncBottomPillImeState();
+                } else {
+                    scheduleBottomPillContextSync(false);
+                }
+            }
         }
     }
 
@@ -1103,15 +1136,73 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         }
     };
 
+    private final Runnable deferredPillResyncLateRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (bottomPillEnabledCache && masterEnabledCache) {
+                syncBottomPillImeState();
+                ensureTriggersAliveWhileUnlocked();
+            }
+        }
+    };
+
+    private final Runnable fullscreenConfirmRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (bottomPillEnabledCache && bottomPillLandscapeHideCache && masterEnabledCache) {
+                syncBottomPillImeState();
+            }
+        }
+    };
+
+    private final Runnable imeDismissWatchdogRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (bottomPillEnabledCache && bottomPillImeHideCache && masterEnabledCache
+                    && bottomPillController != null && bottomPillController.isImeVisible()) {
+                syncBottomPillImeState();
+            }
+        }
+    };
+
+    private boolean isGamePackageCached(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return false;
+        Boolean cached = gamePackageCache.get(pkg);
+        if (cached != null) {
+            return cached.booleanValue();
+        }
+        boolean isGame = false;
+        try {
+            ApplicationInfo ai = getPackageManager().getApplicationInfo(pkg, 0);
+            if (ai != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && ai.category == ApplicationInfo.CATEGORY_GAME) {
+                    isGame = true;
+                } else if ((ai.flags & ApplicationInfo.FLAG_IS_GAME) != 0) {
+                    isGame = true;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        if (gamePackageCache.size() >= 64) {
+            gamePackageCache.clear();
+        }
+        gamePackageCache.put(pkg, Boolean.valueOf(isGame));
+        return isGame;
+    }
+
     private void syncBottomPillImeState() {
-        lastPillContextSyncMs = SystemClock.elapsedRealtime();
+        long now = SystemClock.elapsedRealtime();
+        lastPillContextSyncMs = now;
         if (bottomPillController == null || !bottomPillEnabledCache) {
             return;
         }
-        if (!bottomPillImeHideCache && !bottomPillLandscapeHideCache) {
-            bottomPillController.setImeVisible(false);
-            bottomPillController.setFullscreenAppActive(false);
-            bottomPillController.syncDisplayState();
+        boolean hasExcl = hasBottomPillExcludedPackages();
+        if (!bottomPillImeHideCache && !bottomPillLandscapeHideCache && !hasExcl) {
+            handler.removeCallbacks(fullscreenConfirmRunnable);
+            handler.removeCallbacks(imeDismissWatchdogRunnable);
+            bottomPillContextHelper.clearPendingFullscreen();
+            bottomPillController.updateContextFlags(false, false, Boolean.FALSE);
+            OnlineLogManager.recordPillStateIfChanged(this, bottomPillController.getDiagnosticStateCode());
             return;
         }
         int displayW = 0;
@@ -1141,8 +1232,14 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
 
         boolean imeShown = false;
         boolean statusBarVisible = false;
+        boolean onLauncher = false;
         String activeNonLauncherPkg = "";
         boolean activeAppCoversFullScreen = false;
+        String fallbackAppPkg = "";
+        boolean fallbackAppCovers = false;
+        int fallbackBestLayer = Integer.MIN_VALUE;
+        int pillOffsetYDp = bottomPillController.getOffsetYDp();
+        int pillHeightDp = bottomPillController.getHeightDp();
         OemInterceptionDriver drv = driver();
         EffectiveDriverConfig cfg = profile();
         try {
@@ -1154,8 +1251,9 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                     if (type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
                         Rect r = new Rect();
                         w.getBoundsInScreen(r);
-                        if (BottomPillContextHelper.isVisibleImeWindowRect(
-                                r.left, r.top, r.right, r.bottom, displayW, displayH, density)) {
+                        if (BottomPillContextHelper.isImeOverlappingBottomZone(
+                                r.left, r.top, r.right, r.bottom,
+                                displayW, displayH, density, pillOffsetYDp, pillHeightDp)) {
                             imeShown = true;
                         }
                     } else if (type == AccessibilityWindowInfo.TYPE_SYSTEM) {
@@ -1165,7 +1263,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                                 r.left, r.top, r.width(), r.height(), displayW)) {
                             statusBarVisible = true;
                         }
-                    } else if (type == AccessibilityWindowInfo.TYPE_APPLICATION && (w.isActive() || w.isFocused())) {
+                    } else if (type == AccessibilityWindowInfo.TYPE_APPLICATION) {
                         Rect appRect = new Rect();
                         w.getBoundsInScreen(appRect);
                         AccessibilityNodeInfo root = w.getRoot();
@@ -1173,14 +1271,24 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                             CharSequence p = root.getPackageName();
                             String pkg = p != null ? p.toString() : "";
                             root.recycle();
-                            if (!pkg.isEmpty()
-                                    && !drv.isLauncherPackage(pkg)
-                                    && !drv.isRecentsPackage(pkg)
-                                    && !drv.isNonReturnableSystemPackage(pkg, cfg)) {
-                                activeNonLauncherPkg = pkg;
-                                activeAppCoversFullScreen = appRect.left <= 8
+                            if (!pkg.isEmpty() && !drv.isNonReturnableSystemPackage(pkg, cfg)) {
+                                boolean covers = appRect.left <= 8
                                         && appRect.top <= 8
                                         && (displayH <= 0 || appRect.bottom >= displayH - 8);
+                                if (w.isActive() || w.isFocused()) {
+                                    if (drv.isLauncherPackage(pkg) || drv.isRecentsPackage(pkg)) {
+                                        onLauncher = true;
+                                        lastObservedPillAppPkg = pkg;
+                                    } else {
+                                        activeNonLauncherPkg = pkg;
+                                        activeAppCoversFullScreen = covers;
+                                        lastObservedPillAppPkg = pkg;
+                                    }
+                                } else if (w.getLayer() > fallbackBestLayer) {
+                                    fallbackBestLayer = w.getLayer();
+                                    fallbackAppPkg = pkg;
+                                    fallbackAppCovers = covers;
+                                }
                             }
                         }
                     }
@@ -1189,23 +1297,65 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         } catch (Throwable ignored) {
         }
 
-        boolean wasImeShown = lastImeShownState;
-        lastImeShownState = imeShown;
-        if (wasImeShown && !imeShown) {
-            handler.removeCallbacks(deferredPillResyncRunnable);
-            handler.postDelayed(deferredPillResyncRunnable, 200L);
+        if (!onLauncher && activeNonLauncherPkg.isEmpty() && !fallbackAppPkg.isEmpty()) {
+            if (drv.isLauncherPackage(fallbackAppPkg) || drv.isRecentsPackage(fallbackAppPkg)) {
+                onLauncher = true;
+                lastObservedPillAppPkg = fallbackAppPkg;
+            } else {
+                activeNonLauncherPkg = fallbackAppPkg;
+                activeAppCoversFullScreen = fallbackAppCovers;
+                lastObservedPillAppPkg = fallbackAppPkg;
+            }
         }
 
-        bottomPillController.setImeVisible(bottomPillImeHideCache && imeShown);
-        boolean immersiveFullscreen = bottomPillContextHelper.evaluatePortraitImmersiveFullscreen(
+        boolean wasImeShown = lastImeShownState;
+        lastImeShownState = imeShown;
+        if (imeShown && bottomPillImeHideCache) {
+            handler.removeCallbacks(imeDismissWatchdogRunnable);
+            handler.postDelayed(imeDismissWatchdogRunnable, 650L);
+        } else {
+            handler.removeCallbacks(imeDismissWatchdogRunnable);
+            if (wasImeShown) {
+                handler.removeCallbacks(deferredPillResyncRunnable);
+                handler.removeCallbacks(deferredPillResyncLateRunnable);
+                handler.postDelayed(deferredPillResyncRunnable, 180L);
+                handler.postDelayed(deferredPillResyncLateRunnable, 420L);
+            }
+        }
+
+        boolean isGameApp = bottomPillLandscapeHideCache
+                && !activeNonLauncherPkg.isEmpty()
+                && isGamePackageCached(activeNonLauncherPkg);
+        boolean immersiveFullscreen = bottomPillContextHelper.evaluatePortraitImmersiveFullscreenDebounced(
                 bottomPillLandscapeHideCache,
                 activeNonLauncherPkg,
                 activeAppCoversFullScreen,
                 statusBarVisible,
-                imeShown
+                imeShown,
+                isGameApp,
+                now
         );
-        bottomPillController.setFullscreenAppActive(immersiveFullscreen);
-        bottomPillController.syncDisplayState();
+        handler.removeCallbacks(fullscreenConfirmRunnable);
+        if (bottomPillLandscapeHideCache && bottomPillContextHelper.hasPendingFullscreenConfirmation()) {
+            handler.postDelayed(fullscreenConfirmRunnable, bottomPillContextHelper.getRemainingFullscreenConfirmMs(now));
+        }
+
+        Boolean excludedUpdate = null;
+        if (!hasExcl) {
+            excludedUpdate = Boolean.FALSE;
+        } else if (onLauncher) {
+            excludedUpdate = Boolean.FALSE;
+        } else if (!activeNonLauncherPkg.isEmpty()
+                && !GoogleVoiceSessionHelper.GSA_PKG.equals(activeNonLauncherPkg)
+                && !"com.google.android.apps.bard".equals(activeNonLauncherPkg)) {
+            excludedUpdate = Boolean.valueOf(isBottomPillPackageExcluded(this, activeNonLauncherPkg));
+        }
+
+        bottomPillController.updateContextFlags(
+                bottomPillImeHideCache && imeShown,
+                immersiveFullscreen,
+                excludedUpdate
+        );
         OnlineLogManager.recordPillStateIfChanged(this, bottomPillController.getDiagnosticStateCode());
     }
 
@@ -1214,7 +1364,8 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         super.onConfigurationChanged(newConfig);
         if (bottomPillController != null && bottomPillEnabledCache) {
             syncBottomPillImeState();
-            bottomPillController.syncDisplayState();
+            handler.removeCallbacks(deferredPillResyncRunnable);
+            handler.postDelayed(deferredPillResyncRunnable, 180L);
         }
     }
 
@@ -1337,13 +1488,12 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
             backTapDetector.setScreenInteractive(interactive);
         }
         if (bottomPillController != null) {
-            if (interactive) {
+            if (interactive && !isGoogleFloatyVisible()) {
                 bottomPillController.setTemporarilySuppressed(false);
             }
             bottomPillController.setScreenInteractive(interactive);
             if (interactive && bottomPillEnabledCache) {
                 syncBottomPillImeState();
-                bottomPillController.ensureAttachedIfActive();
             }
         }
         if (interactive) {
@@ -1560,6 +1710,11 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
     @Override public boolean isForegroundAppBlacklisted() { return foregroundAppBlacklisted; }
     @Override public boolean isPackageExcluded(String pkg) { return isPackageExcluded(this, pkg); }
     @Override public boolean isBottomPillPackageExcluded(String pkg) { return isBottomPillPackageExcluded(this, pkg); }
+    @Override public boolean hasBottomPillExcludedPackages() {
+        Set<String> c = bottomPillExcludedPackagesCache;
+        if (c == null) { getBottomPillExcludedPackages(this); c = bottomPillExcludedPackagesCache; }
+        return c != null && !c.isEmpty();
+    }
     @Override public boolean isWalletCtsEnabled() { return walletCtsEnabledCache; }
     @Override public boolean isVtouchCtsEnabled() { return vtouchCtsEnabledCache; }
     @Override public boolean isBottomPillEnabled() { return bottomPillEnabledCache; }
@@ -1635,7 +1790,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         }
         boolean pillNeedsHeal = bottomPillEnabledCache && bottomPillController != null
                 && !bottomPillController.isHiddenByContext()
-                && (!bottomPillController.isScreenInteractive() || !bottomPillController.isTrulyAttached());
+                && (!bottomPillController.isScreenInteractive() || !bottomPillController.isAttachedOrPending());
         boolean backTapNeedsHeal = backTapDetector != null && backTapDetector.isEnabled()
                 && (!backTapDetector.isScreenInteractive() || !backTapDetector.isActiveListening());
         if (!pillNeedsHeal && !backTapNeedsHeal) {
@@ -1788,7 +1943,13 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         writer.println("backTapSensitivity=" + getPrefInt(this, PREF_BACK_TAP_SENSITIVITY, BackTapDetector.SENSITIVITY_MEDIUM));
         writer.println("backTapTriggerCount=" + backTapTriggerCount);
         writer.println("bottomPillEnabled=" + isPrefEnabled(this, PREF_BOTTOM_PILL_CTS, false));
+        writer.println("bottomPillAction=" + getPrefInt(this, PREF_BOTTOM_PILL_ACTION, ACTION_CTS)
+                + " (" + getTriggerActionLabel(getPrefInt(this, PREF_BOTTOM_PILL_ACTION, ACTION_CTS)) + ")");
         writer.println("bottomPillAttached=" + (bottomPillController != null && bottomPillController.isAttached()));
+        writer.println("bottomPillAttachPending=" + (bottomPillController != null && bottomPillController.isAttachPending()));
+        writer.println("bottomPillAttachStats=att:" + (bottomPillController != null ? bottomPillController.getAttachCount() : 0)
+                + ",unexpDetach:" + (bottomPillController != null ? bottomPillController.getUnexpectedDetachCount() : 0)
+                + ",err:" + (bottomPillController != null ? bottomPillController.getLastAttachError() : ""));
         writer.println("bottomPillState=" + (bottomPillController != null ? bottomPillController.getDiagnosticStateCode() : "null"));
         writer.println("bottomPillObservedSbApps=" + bottomPillContextHelper.getObservedStatusBarAppCount());
         writer.println("bottomPillHoldMs=" + getPrefInt(this, PREF_BOTTOM_PILL_HOLD_MS, BottomPillOverlayController.DEFAULT_HOLD_MS));
@@ -1796,8 +1957,18 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                 + "x" + getPrefInt(this, PREF_BOTTOM_PILL_HEIGHT_DP, BottomPillOverlayController.DEFAULT_HEIGHT_DP));
         writer.println("bottomPillOffsetYDp=" + getPrefInt(this, PREF_BOTTOM_PILL_OFFSET_Y_DP, BottomPillOverlayController.DEFAULT_OFFSET_Y_DP));
         writer.println("bottomPillOffsetXDp=" + getPrefInt(this, PREF_BOTTOM_PILL_OFFSET_X_DP, BottomPillOverlayController.DEFAULT_OFFSET_X_DP));
-        writer.println("bottomPillLandscapeHide=" + isPrefEnabled(this, PREF_BOTTOM_PILL_LANDSCAPE_HIDE, true));
-        writer.println("bottomPillExcludedCount=" + getBottomPillExcludedPackages(this).size());
+        writer.println("bottomPillImeHide=" + isPrefEnabled(this, PREF_BOTTOM_PILL_IME_HIDE, true)
+                + " (visible=" + (bottomPillController != null && bottomPillController.isImeVisible()) + ")");
+        writer.println("bottomPillLandscapeHide=" + isPrefEnabled(this, PREF_BOTTOM_PILL_LANDSCAPE_HIDE, true)
+                + " (land=" + (bottomPillController != null && bottomPillController.isLandscapeNow())
+                + ",fs=" + (bottomPillController != null && bottomPillController.isFullscreenAppActive())
+                + ",fsPending=" + bottomPillContextHelper.hasPendingFullscreenConfirmation() + ")");
+        writer.println("bottomPillHighlight=" + isPrefEnabled(this, PREF_BOTTOM_PILL_HIGHLIGHT, false)
+                + " (temp=" + (bottomPillController != null && bottomPillController.isTemporaryPreview()) + ")");
+        writer.println("bottomPillExcludedCount=" + getBottomPillExcludedPackages(this).size()
+                + " (excludedNow=" + (bottomPillController != null && bottomPillController.isAppExcluded())
+                + ",suppr=" + (bottomPillController != null && bottomPillController.isTemporarilySuppressed())
+                + ",app=" + lastObservedPillAppPkg + ")");
         writer.println("bottomPillTriggerCount=" + bottomPillTriggerCount);
         writer.println("voiceSessionActive=" + voiceSession.isSessionActive());
         writer.println("micConfirmedActive=" + voiceSession.isMicConfirmedActive());

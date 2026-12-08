@@ -1,4 +1,5 @@
 import com.kaiserdev.geminitrigger.BottomPillContextHelper;
+import com.kaiserdev.geminitrigger.BottomPillOverlayController;
 import com.kaiserdev.geminitrigger.OnlineLogManager;
 import com.kaiserdev.geminitrigger.PowerButtonCycleHelper;
 import com.kaiserdev.geminitrigger.drivers.ColorOsOplusDriver;
@@ -306,6 +307,73 @@ public final class OemDriversAndProfileTest {
                 "Exiting YouTube fullscreen restores pill");
         check(!bpCtx.evaluatePortraitImmersiveFullscreen(false, "com.google.android.youtube", true, false, false),
                 "Landscape-hide disabled never triggers fullscreen hide");
+
+        // 5b. BottomPill v6.2.2 regressions: attach grace, offscreen/floating IME, 320ms fullscreen debounce, portrait games
+        check(BottomPillOverlayController.isWithinAttachGrace(true, false, 10_000L, 10_000L),
+                "Fresh addView() at dt=0ms is inside async attach grace (no false detached)");
+        check(BottomPillOverlayController.isWithinAttachGrace(true, false, 10_000L, 10_016L),
+                "Fresh addView() at dt=16ms is inside async attach grace");
+        check(!BottomPillOverlayController.isWithinAttachGrace(true, false, 10_000L, 10_350L),
+                "Unconfirmed addView() past 350ms grace triggers real detach recovery");
+        check(!BottomPillOverlayController.isWithinAttachGrace(true, true, 10_000L, 10_010L),
+                "Already confirmed attach does not report pending");
+
+        check(!BottomPillContextHelper.isVisibleImeWindowRect(-1260, 1850, 0, 2772, 1260, 2772, 3f),
+                "Offscreen-left IME window ignored");
+        check(!BottomPillContextHelper.isVisibleImeWindowRect(1260, 1850, 2520, 2772, 1260, 2772, 3f),
+                "Offscreen-right IME window ignored");
+        check(BottomPillContextHelper.isImeOverlappingBottomZone(0, 1850, 1260, 2772, 1260, 2772, 3f, 0, 14),
+                "Docked Gboard overlaps bottom pill");
+        check(!BottomPillContextHelper.isImeOverlappingBottomZone(200, 600, 1060, 1350, 1260, 2772, 3f, 0, 14),
+                "Floating keyboard in upper screen keeps bottom pill active");
+        check(BottomPillContextHelper.isImeOverlappingBottomZone(200, 2100, 1060, 2730, 1260, 2772, 3f, 0, 14),
+                "Floating keyboard dragged near bottom hides bottom pill");
+        check(BottomPillContextHelper.isImeOverlappingBottomZone(200, 1800, 1060, 2450, 1260, 2772, 3f, 100, 28),
+                "Floating keyboard overlapping raised pill (offsetY=100dp) hides pill");
+
+        BottomPillContextHelper bpDeb = new BottomPillContextHelper();
+        // Establish ROM StatusBar observation in YouTube
+        check(!bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "com.google.android.youtube", true, true, false, false, 1000L),
+                "YouTube with StatusBar keeps pill");
+        // Single transient missing-StatusBar frame during animation MUST NOT flicker hide_fs
+        check(!bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "com.google.android.youtube", true, false, false, false, 1050L),
+                "Single transient frame without StatusBar does NOT immediately hide_fs");
+        check(bpDeb.hasPendingFullscreenConfirmation(),
+                "Transient missing StatusBar arms 320ms fullscreen confirmation");
+        // StatusBar returns at +140ms -> animation flicker completely ignored
+        check(!bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "com.google.android.youtube", true, true, false, false, 1190L),
+                "StatusBar returning before 320ms cancels pending hide_fs");
+        check(!bpDeb.hasPendingFullscreenConfirmation(),
+                "Pending fullscreen cleared on StatusBar return");
+        // Genuine portrait fullscreen lasting >= 320ms confirms hide_fs, then restores in 0ms
+        check(!bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "com.google.android.youtube", true, false, false, false, 2000L),
+                "Genuine fullscreen t=0ms waits for confirmation");
+        check(bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "com.google.android.youtube", true, false, false, false, 2330L),
+                "Genuine fullscreen >= 320ms confirms hide_fs");
+        check(!bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "com.google.android.youtube", true, true, false, false, 2340L),
+                "Exiting fullscreen restores pill in 0ms");
+        // Portrait game (CATEGORY_GAME) hides after 320ms even without ever showing StatusBar
+        check(!bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "com.supercell.clashroyale", true, false, false, true, 3000L),
+                "Portrait game starts 320ms confirmation");
+        check(bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "com.supercell.clashroyale", true, false, false, true, 3340L),
+                "Portrait game confirms hide_fs after 320ms");
+        // Non-game edge-to-edge app that never showed StatusBar NEVER false-hides
+        check(!bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "org.telegram.messenger", true, false, false, false, 4000L),
+                "Edge-to-edge non-game app never arms hide_fs");
+        check(!bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "org.telegram.messenger", true, false, false, false, 5000L),
+                "Edge-to-edge non-game app stays visible past 1000ms");
+
+        // Non-returnable system overlays (power menu / biometric HUD must never clobber app exclusion)
+        check(rX300Cn.driver.isNonReturnableSystemPackage("com.vivo.systemuiplugin", cfgX300),
+                "OriginOS driver treats com.vivo.systemuiplugin as non-returnable system overlay");
+        check(rX300Cn.driver.isNonReturnableSystemPackage("com.vivo.fingerprintui", cfgX300),
+                "OriginOS driver treats com.vivo.fingerprintui as non-returnable system overlay");
+        check(r4a.driver.isNonReturnableSystemPackage("com.coloros.systemui", cfgOppoX10),
+                "ColorOS driver treats com.coloros.systemui as non-returnable system overlay");
+        check(!r4a.driver.isNonReturnableSystemPackage("com.vivo.systemuiplugin", cfgOppoX10),
+                "ColorOS driver stays isolated from Vivo packages");
+        check(r7a.driver.isNonReturnableSystemPackage("com.android.biometrics", null),
+                "Generic driver treats biometric overlay as non-returnable system overlay");
 
         // =========================================================================
         // 6. OnlineLogManager 152-FZ PII Scrubbing & Own-App Crash Formatter

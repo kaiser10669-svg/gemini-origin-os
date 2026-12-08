@@ -315,6 +315,9 @@ public final class ColorOsOplusDriver implements OemInterceptionDriver {
         String p = pkg.toLowerCase(Locale.US);
         return "com.android.systemui".equals(p)
                 || "com.oplus.systemui".equals(p)
+                || "com.coloros.systemui".equals(p)
+                || "com.oplus.biometrics".equals(p)
+                || "com.coloros.fingerprint".equals(p)
                 || "com.oplus.gesture".equals(p)
                 || "com.oplus.smartsidebar".equals(p)
                 || "com.coloros.smartsidebar".equals(p)

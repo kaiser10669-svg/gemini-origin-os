@@ -68,6 +68,8 @@ public interface EngineHostBridge {
 
     boolean isBottomPillPackageExcluded(String pkg);
 
+    boolean hasBottomPillExcludedPackages();
+
     boolean isWalletCtsEnabled();
 
     boolean isVtouchCtsEnabled();

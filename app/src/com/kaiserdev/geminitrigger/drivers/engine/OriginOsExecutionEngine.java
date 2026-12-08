@@ -143,6 +143,7 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
     private long bottomPillLastRestoreDispatchMs = 0L;
     private int bottomPillPostRestoreRetries = 0;
     private int bottomPillReturnRestoreCount = 0;
+    private boolean pillAwaitingOverlayAppearance = false;
 
     // ---- Pure-JVM testable OriginOS package & transition helpers ----
 
@@ -330,6 +331,7 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
 
     @Override
     public void resetCycleState() {
+        pillAwaitingOverlayAppearance = false;
         copilotSettingsActive = false;
         copilotSettingsIgnoreUntilMs = 0L;
         powerDialogLikelyOpen = false;
@@ -682,11 +684,12 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
             }
             h.ensureTriggersAliveWhileUnlocked();
         } else if (evType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
-                && (!bottomPillOriginAppPkg.isEmpty() || !bottomPillPostRestorePkg.isEmpty())) {
+                && (!bottomPillOriginAppPkg.isEmpty() || !bottomPillPostRestorePkg.isEmpty()
+                || (h.getBottomPillController() != null && h.getBottomPillController().isTemporarilySuppressed()))) {
             handleBottomPillCtsWindowChange(pkg, evType);
         }
 
-        if (h.isBottomPillEnabled() && (h.isBottomPillImeHideEnabled() || h.isBottomPillLandscapeHideEnabled())
+        if (h.isBottomPillEnabled() && (h.isBottomPillImeHideEnabled() || h.isBottomPillLandscapeHideEnabled() || h.hasBottomPillExcludedPackages())
                 && (evType == AccessibilityEvent.TYPE_WINDOWS_CHANGED || evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)) {
             h.scheduleBottomPillContextSync(false);
         }
@@ -1905,6 +1908,7 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
         }
         BottomPillOverlayController pill = host.getBottomPillController();
         if (pill != null) {
+            pillAwaitingOverlayAppearance = true;
             pill.setTemporarilySuppressed(true);
             handler().removeCallbacks(unsuppressBottomPillRunnable);
             handler().postDelayed(unsuppressBottomPillRunnable, 1800L);
@@ -1960,6 +1964,7 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
             if (pill != null) {
                 String top = getTopAppWindowPackageSafe();
                 if (!isReturnGuardOverlayPackage(top) && !host.isGoogleFloatyVisible()) {
+                    pillAwaitingOverlayAppearance = false;
                     pill.setTemporarilySuppressed(false);
                 } else {
                     handler().postDelayed(this, 800L);
@@ -2005,8 +2010,11 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
         BottomPillOverlayController pill = host.getBottomPillController();
 
         if (isOverlayNow) {
+            pillAwaitingOverlayAppearance = false;
             if (pill != null) {
                 pill.setTemporarilySuppressed(true);
+                handler().removeCallbacks(unsuppressBottomPillRunnable);
+                handler().postDelayed(unsuppressBottomPillRunnable, 1200L);
             }
             if (!bottomPillOriginAppPkg.isEmpty()) {
                 bottomPillSawGoogleCts = true;
@@ -2014,7 +2022,10 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
             return;
         }
 
-        if (pill != null && !topApp.isEmpty() && !isNonReturnableSystemPackage(topApp)) {
+        boolean waitForOverlay = pillAwaitingOverlayAppearance
+                && (SystemClock.elapsedRealtime() - lastBottomPillTriggerMs) < 900L;
+        if (pill != null && !waitForOverlay && !topApp.isEmpty() && !isNonReturnableSystemPackage(topApp)) {
+            pillAwaitingOverlayAppearance = false;
             handler().removeCallbacks(unsuppressBottomPillRunnable);
             pill.setTemporarilySuppressed(false);
         }

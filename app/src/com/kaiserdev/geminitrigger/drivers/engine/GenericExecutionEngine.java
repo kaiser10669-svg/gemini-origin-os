@@ -43,6 +43,8 @@ public final class GenericExecutionEngine implements OemExecutionEngine {
 
     private String lastForegroundAppPkg = "";
     private String lastNonLauncherAppPkg = "";
+    private long lastBottomPillTriggerMs = 0L;
+    private boolean pillAwaitingOverlayAppearance = false;
 
     private final Runnable pendingGeminiLaunchRunnable = new Runnable() {
         @Override
@@ -66,6 +68,7 @@ public final class GenericExecutionEngine implements OemExecutionEngine {
             BottomPillOverlayController pill = host.getBottomPillController();
             if (pill != null) {
                 if (!host.isGoogleFloatyVisible()) {
+                    pillAwaitingOverlayAppearance = false;
                     pill.setTemporarilySuppressed(false);
                 } else {
                     host.getMainHandler().postDelayed(this, 800L);
@@ -164,21 +167,34 @@ public final class GenericExecutionEngine implements OemExecutionEngine {
 
             BottomPillOverlayController pill = h.getBottomPillController();
             if (isGoogleOverlay(pkg)) {
+                pillAwaitingOverlayAppearance = false;
                 if (pill != null) {
                     pill.setTemporarilySuppressed(true);
+                    h.getMainHandler().removeCallbacks(unsuppressBottomPillRunnable);
+                    h.getMainHandler().postDelayed(unsuppressBottomPillRunnable, 1200L);
                 }
             } else if (drv.isLauncherPackage(pkg) || drv.isRecentsPackage(pkg)) {
                 if (pill != null) {
                     pill.setAppExcluded(false);
-                    h.getMainHandler().removeCallbacks(unsuppressBottomPillRunnable);
-                    pill.setTemporarilySuppressed(false);
+                    boolean waitForOverlay = pillAwaitingOverlayAppearance
+                            && (now - lastBottomPillTriggerMs) < 900L;
+                    if (!waitForOverlay) {
+                        pillAwaitingOverlayAppearance = false;
+                        h.getMainHandler().removeCallbacks(unsuppressBottomPillRunnable);
+                        pill.setTemporarilySuppressed(false);
+                    }
                 }
             } else if (!drv.isNonReturnableSystemPackage(pkg, cfg) && !isOwnNonActivity(pkg, event.getClassName())) {
                 lastNonLauncherAppPkg = pkg;
                 if (pill != null) {
                     pill.setAppExcluded(h.isBottomPillPackageExcluded(pkg));
-                    h.getMainHandler().removeCallbacks(unsuppressBottomPillRunnable);
-                    pill.setTemporarilySuppressed(false);
+                    boolean waitForOverlay = pillAwaitingOverlayAppearance
+                            && (now - lastBottomPillTriggerMs) < 900L;
+                    if (!waitForOverlay) {
+                        pillAwaitingOverlayAppearance = false;
+                        h.getMainHandler().removeCallbacks(unsuppressBottomPillRunnable);
+                        pill.setTemporarilySuppressed(false);
+                    }
                 }
             }
 
@@ -190,9 +206,20 @@ public final class GenericExecutionEngine implements OemExecutionEngine {
                 }
             }
             h.ensureTriggersAliveWhileUnlocked();
+        } else if (evType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            BottomPillOverlayController pill = h.getBottomPillController();
+            if (pill != null && pill.isTemporarilySuppressed() && !h.isGoogleFloatyVisible()) {
+                boolean waitForOverlay = pillAwaitingOverlayAppearance
+                        && (SystemClock.elapsedRealtime() - lastBottomPillTriggerMs) < 900L;
+                if (!waitForOverlay) {
+                    pillAwaitingOverlayAppearance = false;
+                    h.getMainHandler().removeCallbacks(unsuppressBottomPillRunnable);
+                    pill.setTemporarilySuppressed(false);
+                }
+            }
         }
 
-        if (h.isBottomPillEnabled() && (h.isBottomPillImeHideEnabled() || h.isBottomPillLandscapeHideEnabled())
+        if (h.isBottomPillEnabled() && (h.isBottomPillImeHideEnabled() || h.isBottomPillLandscapeHideEnabled() || h.hasBottomPillExcludedPackages())
                 && (evType == AccessibilityEvent.TYPE_WINDOWS_CHANGED || evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)) {
             h.scheduleBottomPillContextSync(false);
         }
@@ -266,12 +293,14 @@ public final class GenericExecutionEngine implements OemExecutionEngine {
     @Override
     public void onBottomPillLongPress(int configuredAction) {
         if (host == null) return;
+        lastBottomPillTriggerMs = SystemClock.elapsedRealtime();
         host.incrementBottomPillTriggerCount();
         BottomPillOverlayController pill = host.getBottomPillController();
         if (pill != null && (configuredAction == GeminiPowerService.ACTION_CTS
                 || configuredAction == GeminiPowerService.ACTION_GEMINI
                 || configuredAction == GeminiPowerService.ACTION_SCREEN_TRANSLATE
                 || configuredAction == GeminiPowerService.ACTION_ASK_GEMINI_SCREEN)) {
+            pillAwaitingOverlayAppearance = true;
             pill.setTemporarilySuppressed(true);
             host.getMainHandler().removeCallbacks(unsuppressBottomPillRunnable);
             host.getMainHandler().postDelayed(unsuppressBottomPillRunnable, 1800L);
@@ -301,6 +330,7 @@ public final class GenericExecutionEngine implements OemExecutionEngine {
 
     @Override
     public void resetCycleState() {
+        pillAwaitingOverlayAppearance = false;
         if (host != null && host.getMainHandler() != null) {
             host.getMainHandler().removeCallbacks(pendingGeminiLaunchRunnable);
         }
