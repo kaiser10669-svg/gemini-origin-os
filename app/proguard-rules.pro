@@ -71,6 +71,8 @@
 -keep class com.kaiserdev.geminitrigger.BottomPillOverlayController { *; }
 -keep class com.kaiserdev.geminitrigger.BottomPillOverlayController$* { *; }
 -keep class com.kaiserdev.geminitrigger.BottomPillContextHelper { *; }
+-keep class com.kaiserdev.geminitrigger.PowerButtonCycleHelper { *; }
+-keep class com.kaiserdev.geminitrigger.PowerButtonCycleHelper$* { *; }
 -keep class com.kaiserdev.geminitrigger.OnlineLogManager { *; }
 -keep class com.kaiserdev.geminitrigger.VoiceAssistInvoker { *; }
 -keep class com.kaiserdev.geminitrigger.GeminiPowerService {

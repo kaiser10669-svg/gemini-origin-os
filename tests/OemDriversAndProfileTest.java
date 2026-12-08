@@ -1,5 +1,6 @@
 import com.kaiserdev.geminitrigger.BottomPillContextHelper;
 import com.kaiserdev.geminitrigger.OnlineLogManager;
+import com.kaiserdev.geminitrigger.PowerButtonCycleHelper;
 import com.kaiserdev.geminitrigger.drivers.ColorOsOplusDriver;
 import com.kaiserdev.geminitrigger.drivers.DeviceFingerprint;
 import com.kaiserdev.geminitrigger.drivers.EventClassification;
@@ -343,6 +344,95 @@ public final class OemDriversAndProfileTest {
                 "svc_off -> ok recovery respects 15s min gap");
         check(OnlineLogManager.shouldFlushNow(baseNow, baseNow - 16_000L, false, false, false, 0L, 0L, "svc_off", "ok"),
                 "svc_off -> ok recovery bypasses 15m cooldown after 15s");
+
+        // =========================================================================
+        // 8. PowerButtonCycleHelper (3rd hold Jovi-behind-PowerMenu fix & guards)
+        // =========================================================================
+        check(PowerButtonCycleHelper.isPowerDialogTitleOrClass("VivoGlobalActionsDialogPlugin", Arrays.asList("globalactions", "powermenu")),
+                "Recognizes OriginOS 7 VivoGlobalActionsDialogPlugin window title");
+        check(PowerButtonCycleHelper.isPowerDialogTitleOrClass("com.oplus.systemui.ShutdownDialog", Collections.<String>emptyList()),
+                "Recognizes ColorOS ShutdownDialog");
+        check(!PowerButtonCycleHelper.isPowerDialogTitleOrClass("CopilotPanelWindow", Arrays.asList("globalactions", "powermenu")),
+                "Does NOT misclassify CopilotPanelWindow as Power Menu");
+        check(PowerButtonCycleHelper.isSystemPowerDialogPackage("com.android.systemui"),
+                "Recognizes SystemUI as system power dialog owner");
+        check(!PowerButtonCycleHelper.isSystemPowerDialogPackage("com.vivo.ai.copilot"),
+                "Copilot is not a system power dialog owner");
+
+        // Exact OriginOS 7 3rd-hold timeline (19:44:31):
+        checkEq(PowerButtonCycleHelper.OccludedPollAction.WAIT,
+                PowerButtonCycleHelper.evaluateOccludedDismissStep(30L, false, true, false, false, 30L, 1, 0, 0L),
+                "Occluded t=30ms waits while VivoGlobalActionsDialogPlugin closes");
+        checkEq(PowerButtonCycleHelper.OccludedPollAction.WAIT,
+                PowerButtonCycleHelper.evaluateOccludedDismissStep(125L, false, false, false, false, 125L, 1, 0, 0L),
+                "Occluded waits during post-PowerMenu focus handover grace");
+        checkEq(PowerButtonCycleHelper.OccludedPollAction.SEND_BACK_ASSISTANT,
+                PowerButtonCycleHelper.evaluateOccludedDismissStep(140L, true, false, true, true, 140L, 1, 0, 15L),
+                "Occluded sends targeted BACK the instant Copilot gains focus");
+        checkEq(PowerButtonCycleHelper.OccludedPollAction.WAIT,
+                PowerButtonCycleHelper.evaluateOccludedDismissStep(160L, true, false, true, true, 20L, 1, 1, 35L),
+                "Occluded respects 45ms gap between assistant BACKs");
+        checkEq(PowerButtonCycleHelper.OccludedPollAction.SEND_BACK_ASSISTANT,
+                PowerButtonCycleHelper.evaluateOccludedDismissStep(190L, true, false, true, true, 50L, 1, 1, 65L),
+                "Occluded allows 2nd assistant BACK if Copilot stays focused");
+        checkEq(PowerButtonCycleHelper.OccludedPollAction.LAUNCH,
+                PowerButtonCycleHelper.evaluateOccludedDismissStep(220L, false, false, false, true, 30L, 1, 2, 95L),
+                "Occluded launches Gemini immediately once Copilot disappears");
+        checkEq(PowerButtonCycleHelper.OccludedPollAction.SEND_BACK_POWER_DIALOG,
+                PowerButtonCycleHelper.evaluateOccludedDismissStep(270L, false, true, false, false, 270L, 1, 0, 0L),
+                "Occluded retries Power Menu BACK after 260ms if still open");
+        checkEq(PowerButtonCycleHelper.OccludedPollAction.WAIT,
+                PowerButtonCycleHelper.evaluateOccludedDismissStep(540L, false, true, false, false, 270L, 2, 0, 0L),
+                "Occluded caps Power Menu BACKs at 2");
+        checkEq(PowerButtonCycleHelper.OccludedPollAction.LAUNCH,
+                PowerButtonCycleHelper.evaluateOccludedDismissStep(260L, false, false, false, false, 260L, 1, 0, 125L),
+                "Occluded launches without stray BACK if Copilot already closed with Power Menu");
+        checkEq(PowerButtonCycleHelper.OccludedPollAction.LAUNCH,
+                PowerButtonCycleHelper.evaluateOccludedDismissStep(860L, false, true, false, false, 120L, 2, 0, 0L),
+                "Occluded never deadlocks past 850ms max budget");
+        check(PowerButtonCycleHelper.isTransientSystemOverlayPackage("com.vivo.fingerprintui"),
+                "OriginOS 7 com.vivo.fingerprintui ignored when tracking Power Menu dismissal");
+        check(!PowerButtonCycleHelper.isTransientSystemOverlayPackage("com.bbk.launcher2"),
+                "Launcher is NOT a transient biometric overlay");
+        check(!PowerButtonCycleHelper.isTransientSystemOverlayPackage("com.google.android.googlequicksearchbox"),
+                "Google app is NOT a transient biometric overlay");
+        check(PowerButtonCycleHelper.isSystemPowerDialogPackage("com.vivo.systemuiplugin"),
+                "Recognizes Vivo systemuiplugin as power dialog owner");
+
+        // Post-launch residual sweep (blocks Jovi from surviving past 1150ms into false 2nd-hold Power Menu)
+        check(PowerButtonCycleHelper.shouldSweepResidualAssistant(5000L, 5800L, 0, 0L, true),
+                "Sweeps late-focused residual Copilot inside 900ms window");
+        check(!PowerButtonCycleHelper.shouldSweepResidualAssistant(5040L, 5800L, 1, 5000L, true),
+                "Respects 80ms gap between residual sweeps");
+        check(!PowerButtonCycleHelper.shouldSweepResidualAssistant(5200L, 5800L, 2, 5090L, true),
+                "Caps residual sweep at 2 BACKs");
+        check(!PowerButtonCycleHelper.shouldSweepResidualAssistant(5200L, 5800L, 0, 0L, false),
+                "Never sweeps when Copilot is not focused");
+
+        // Fast manual Power Menu close + rapid 3rd hold debounce relaxation
+        checkEq(450L,
+                PowerButtonCycleHelper.effectiveAssistantDebounceMs(1150L, false, true, 350L, true, false),
+                "Rapid 3rd hold after manual Power Menu dismiss uses 450ms floor");
+        checkEq(1150L,
+                PowerButtonCycleHelper.effectiveAssistantDebounceMs(1150L, false, true, 180L, true, false),
+                "Ignores fast debounce inside 300ms of Power Menu opening");
+        checkEq(1150L,
+                PowerButtonCycleHelper.effectiveAssistantDebounceMs(1150L, true, false, 0L, true, false),
+                "Normal 1st->2nd hold keeps full 1150ms debounce");
+
+        // copilotSettingsActive widget-content & expiry guards
+        check(!PowerButtonCycleHelper.shouldLatchCopilotSettings(true, false, "com.vivo.ai.copilot.widget.VoiceSettingButton"),
+                "View widget class on CONTENT event does NOT latch copilotSettingsActive");
+        check(PowerButtonCycleHelper.shouldLatchCopilotSettings(false, false, "com.vivo.ai.copilot.setting.SettingsActivity"),
+                "Real SettingsActivity STATE event latches copilotSettingsActive");
+        check(PowerButtonCycleHelper.shouldLatchCopilotSettings(true, true, "androidx.recyclerview.widget.RecyclerView"),
+                "Active settings session extends ignore window on CONTENT events");
+        check(!PowerButtonCycleHelper.shouldAutoExpireCopilotSettings(true, 20000L, 15000L, false, true),
+                "Keeps settings active while user stays inside Copilot sending CONTENT events");
+        check(PowerButtonCycleHelper.shouldAutoExpireCopilotSettings(true, 20000L, 15000L, true, true),
+                "Auto-expires stale copilotSettingsActive after timeout on fresh STATE overlay");
+        check(PowerButtonCycleHelper.shouldAutoExpireCopilotSettings(true, 20000L, 15000L, false, false),
+                "Auto-expires stale copilotSettingsActive once active window is no longer assistant");
 
         System.out.println("ALL " + passed + " ASSERTIONS PASSED!");
     }

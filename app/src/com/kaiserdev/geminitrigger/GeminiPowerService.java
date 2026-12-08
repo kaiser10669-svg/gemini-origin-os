@@ -32,6 +32,7 @@ import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.provider.Settings;
+import android.util.Log;
 import android.view.Display;
 import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityEvent;
@@ -58,6 +59,8 @@ import java.util.Set;
 import java.util.concurrent.Executor;
 
 public class GeminiPowerService extends AccessibilityService {
+
+    private static final String TAG = "GeminiPowerService";
 
     public static volatile GeminiPowerService instance;
     public static volatile Runnable statusListener;
@@ -122,6 +125,24 @@ public class GeminiPowerService extends AccessibilityService {
     private long lastFloatyAppearMs = 0L;
     private boolean copilotSettingsActive = false;
     private long copilotSettingsIgnoreUntilMs = 0L;
+    private long lastPowerDialogShownMs = 0L;
+    private long lastPowerDialogSeenMs = 0L;
+    private long lastPowerDialogDismissedMs = 0L;
+    private boolean powerDialogLikelyOpen = false;
+    private boolean powerDialogShownSinceLastTrigger = false;
+    private boolean pendingAssistantLaunchActive = false;
+    private boolean pendingAssistantOccluded = false;
+    private boolean pendingAssistantSawAssistantFocused = false;
+    private long pendingAssistantStartMs = 0L;
+    private long pendingAssistantLastBackMs = 0L;
+    private long pendingAssistantPowerDialogGoneMs = 0L;
+    private int pendingAssistantPowerBacks = 0;
+    private int pendingAssistantOverlayBacks = 0;
+    private long occludedAssistantSweepUntilMs = 0L;
+    private long occludedAssistantLastSweepMs = 0L;
+    private int occludedAssistantSweepCount = 0;
+    private boolean pendingPowerDialogRetry = false;
+    private String lastPowerCyclePath = "idle";
 
     public static final class TriggerLogEntry {
         public final long timeMs;
@@ -1032,11 +1053,44 @@ public class GeminiPowerService extends AccessibilityService {
         }
     }
 
+    private void recordPowerDialogShown(long now) {
+        lastPowerDialogShownMs = now;
+        powerDialogLikelyOpen = true;
+        powerDialogShownSinceLastTrigger = true;
+        copilotSettingsActive = false;
+        copilotSettingsIgnoreUntilMs = 0L;
+    }
+
+    private void resetPowerCycleState() {
+        copilotSettingsActive = false;
+        copilotSettingsIgnoreUntilMs = 0L;
+        powerDialogLikelyOpen = false;
+        powerDialogShownSinceLastTrigger = false;
+        pendingAssistantLaunchActive = false;
+        pendingAssistantOccluded = false;
+        pendingAssistantSawAssistantFocused = false;
+        pendingAssistantStartMs = 0L;
+        pendingAssistantLastBackMs = 0L;
+        pendingAssistantPowerDialogGoneMs = 0L;
+        pendingAssistantPowerBacks = 0;
+        pendingAssistantOverlayBacks = 0;
+        pendingGeminiLaunchRetry = false;
+        pendingPowerDialogRetry = false;
+        occludedAssistantSweepUntilMs = 0L;
+        occludedAssistantLastSweepMs = 0L;
+        occludedAssistantSweepCount = 0;
+    }
+
     public static boolean showSystemPowerDialog() {
         GeminiPowerService svc = instance;
         if (svc != null) {
             performHaptic(svc);
-            return svc.performGlobalAction(GLOBAL_ACTION_POWER_DIALOG);
+            boolean ok = svc.performGlobalAction(GLOBAL_ACTION_POWER_DIALOG);
+            if (ok) {
+                svc.recordPowerDialogShown(SystemClock.elapsedRealtime());
+            }
+            Log.i(TAG, "power_dialog -> show ok=" + ok);
+            return ok;
         }
         return false;
     }
@@ -1920,8 +1974,7 @@ public class GeminiPowerService extends AccessibilityService {
             voiceSessionStartTime = 0L;
             floatyVisibleSinceTime = 0L;
             foregroundAppBlacklisted = false;
-            copilotSettingsActive = false;
-            copilotSettingsIgnoreUntilMs = 0L;
+            resetPowerCycleState();
             unregisterAudioRecordingMonitor();
             unregisterScreenStateReceiver();
             if (backTapDetector != null) {
@@ -2279,8 +2332,7 @@ public class GeminiPowerService extends AccessibilityService {
         pillContextSyncScheduled = false;
         appliedA11yProfileMode = -1;
         deferredEmptyWindowScanScheduled = false;
-        copilotSettingsActive = false;
-        copilotSettingsIgnoreUntilMs = 0L;
+        resetPowerCycleState();
         pendingCtsMatcher = null;
         voiceSessionStartTime = 0L;
         floatyVisibleSinceTime = 0L;
@@ -2428,6 +2480,23 @@ public class GeminiPowerService extends AccessibilityService {
         // Track foreground application context for Camera-safe touch, Settings exit, Return-to-App guard & Blacklist
         if (evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !pkg.isEmpty()) {
             long nowWin = SystemClock.elapsedRealtime();
+            if (PowerButtonCycleHelper.isSystemPowerDialogPackage(pkg)
+                    && PowerButtonCycleHelper.isPowerDialogTitleOrClass(cls, cfg.hardwareKeyGuardHints)) {
+                powerDialogLikelyOpen = true;
+                lastPowerDialogSeenMs = nowWin;
+                Log.i(TAG, "power_dialog -> seen " + pkg + "/" + cls);
+            } else if (powerDialogLikelyOpen
+                    && !PowerButtonCycleHelper.isSystemPowerDialogPackage(pkg)
+                    && !PowerButtonCycleHelper.isTransientSystemOverlayPackage(pkg)
+                    && !drv.isSystemOrOverlayPackage(pkg, cfg)
+                    && !isNonReturnableSystemPackage(pkg)
+                    && !isOwnNonActivityEvent(pkg, cls)
+                    && (nowWin - lastPowerDialogShownMs) >= 220L
+                    && !isPowerDialogWindowVisibleNow(nowWin, cfg, false)) {
+                powerDialogLikelyOpen = false;
+                lastPowerDialogDismissedMs = nowWin;
+                Log.i(TAG, "power_dialog -> dismissed by " + pkg);
+            }
             if (isLauncherOrRecentsPackage(pkg)) {
                 if (!isCurrentlyOnLauncher) {
                     isCurrentlyOnLauncher = true;
@@ -2538,16 +2607,32 @@ public class GeminiPowerService extends AccessibilityService {
             case HARDWARE_KEY_GUARD:
                 lastAssistantIgnoredEvent = c.pkg + "/" + c.cls + " [hw_key_guard:" + c.reason + "]";
                 return true;
-            case NATIVE_ASSISTANT_SETTINGS:
-                copilotSettingsActive = true;
-                copilotSettingsIgnoreUntilMs = now + (evType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ? 6000L : 8000L);
-                lastAssistantIgnoredEvent = c.pkg + "/" + c.cls + " [settings]";
+            case NATIVE_ASSISTANT_SETTINGS: {
+                boolean isContent = (evType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+                if (PowerButtonCycleHelper.shouldLatchCopilotSettings(isContent, copilotSettingsActive, c.cls)) {
+                    copilotSettingsActive = true;
+                    copilotSettingsIgnoreUntilMs = now + (isContent ? 6000L : 8000L);
+                    lastAssistantIgnoredEvent = c.pkg + "/" + c.cls + " [settings]";
+                    Log.i(TAG, "asst_ignore settings ev=" + eventTypeTag(evType) + " cls=" + c.cls);
+                } else {
+                    lastAssistantIgnoredEvent = c.pkg + "/" + c.cls + " [settings_widget_content]";
+                }
                 return true;
-            case NATIVE_ASSISTANT_OVERLAY:
+            }
+            case NATIVE_ASSISTANT_OVERLAY: {
+                boolean isState = (evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED);
+                if (PowerButtonCycleHelper.shouldAutoExpireCopilotSettings(
+                        copilotSettingsActive, now, copilotSettingsIgnoreUntilMs,
+                        isState, isActiveWindowNativeAssistant())) {
+                    Log.i(TAG, "copilot_settings -> auto_expired ev=" + eventTypeTag(evType));
+                    copilotSettingsActive = false;
+                    copilotSettingsIgnoreUntilMs = 0L;
+                }
                 if (!copilotSettingsActive && now >= copilotSettingsIgnoreUntilMs) {
                     triggerGeminiFromNativeAssistant(c.pkg, c.cls, evType);
                 }
                 return true;
+            }
             case WALLET_SETTINGS:
                 walletSettingsIgnoreUntilMs = now + 5000L;
                 if (pendingCtsMatcher != null && drv.isNativeWalletPackage(pendingCtsMatcher, cfg)) {
@@ -2597,10 +2682,17 @@ public class GeminiPowerService extends AccessibilityService {
                 active.recycle();
                 if (!rootPkg.isEmpty()) {
                     EventClassification c = drv.classifyEvent(rootPkg, cls, evType, false, cfg);
-                    if (c.kind == EventClassification.Kind.NATIVE_ASSISTANT_OVERLAY
-                            && !copilotSettingsActive && nowScan >= copilotSettingsIgnoreUntilMs) {
-                        triggerGeminiFromNativeAssistant(rootPkg, cls.isEmpty() ? "active_root" : cls, evType);
-                        return;
+                    if (c.kind == EventClassification.Kind.NATIVE_ASSISTANT_OVERLAY) {
+                        boolean isState = (evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED);
+                        if (PowerButtonCycleHelper.shouldAutoExpireCopilotSettings(
+                                copilotSettingsActive, nowScan, copilotSettingsIgnoreUntilMs, isState, true)) {
+                            copilotSettingsActive = false;
+                            copilotSettingsIgnoreUntilMs = 0L;
+                        }
+                        if (!copilotSettingsActive && nowScan >= copilotSettingsIgnoreUntilMs) {
+                            triggerGeminiFromNativeAssistant(rootPkg, cls.isEmpty() ? "active_root" : cls, evType);
+                            return;
+                        }
                     }
                     if (c.kind == EventClassification.Kind.WALLET_OVERLAY
                             && walletCtsEnabledCache && nowScan >= walletSettingsIgnoreUntilMs) {
@@ -2630,9 +2722,65 @@ public class GeminiPowerService extends AccessibilityService {
         }
         long now = SystemClock.elapsedRealtime();
 
-        // 1. Debounce duplicate window events emitted during the same physical hold
-        if (now - lastTriggerTime < cfg.assistantDebounceMs) {
+        // 0a. Event-driven fast handover while dismissing an assistant that spawned behind Power Menu
+        if (pendingAssistantLaunchActive) {
+            if (pendingAssistantOccluded && isActiveWindowNativeAssistant()) {
+                pendingAssistantSawAssistantFocused = true;
+                powerDialogLikelyOpen = false;
+                long sinceLastBack = pendingAssistantLastBackMs == 0L
+                        ? Long.MAX_VALUE
+                        : (now - pendingAssistantLastBackMs);
+                if (pendingAssistantOverlayBacks < PowerButtonCycleHelper.OCCLUDED_MAX_ASSISTANT_BACKS
+                        && sinceLastBack >= PowerButtonCycleHelper.OCCLUDED_ASSISTANT_BACK_GAP_MS) {
+                    pendingAssistantOverlayBacks++;
+                    pendingAssistantLastBackMs = now;
+                    performGlobalAction(GLOBAL_ACTION_BACK);
+                    Log.i(TAG, "asst_occluded_event -> BACK #" + pendingAssistantOverlayBacks
+                            + " ev=" + eventTypeTag(evType) + " pkg=" + pkg);
+                    handler.removeCallbacks(pendingGeminiLaunchRunnable);
+                    handler.postDelayed(pendingGeminiLaunchRunnable, PowerButtonCycleHelper.OCCLUDED_POLL_MS);
+                }
+            }
             return;
+        }
+
+        // 0b. Late residual Jovi sweep (only armed if occluded poll budget expired before Copilot took focus)
+        if (occludedAssistantSweepUntilMs != 0L && now < occludedAssistantSweepUntilMs) {
+            if (PowerButtonCycleHelper.shouldSweepResidualAssistant(
+                    now, occludedAssistantSweepUntilMs, occludedAssistantSweepCount,
+                    occludedAssistantLastSweepMs, isActiveWindowNativeAssistant())) {
+                occludedAssistantSweepCount++;
+                occludedAssistantLastSweepMs = now;
+                lastTriggerTime = now;
+                lastPowerCyclePath = "occluded_sweep_" + occludedAssistantSweepCount;
+                performGlobalAction(GLOBAL_ACTION_BACK);
+                Log.i(TAG, "asst_occluded_sweep -> BACK #" + occludedAssistantSweepCount
+                        + " ev=" + eventTypeTag(evType) + " pkg=" + pkg);
+                return;
+            }
+        }
+
+        // 1. Debounce duplicate window events emitted during the same physical hold
+        //    (Zero-IPC fast path unless Power Menu already opened & user may have dismissed it rapidly)
+        long sinceLastTrigger = now - lastTriggerTime;
+        if (sinceLastTrigger < cfg.assistantDebounceMs) {
+            boolean allowPostPowerCheck = lastGeminiOpenTime == 0L
+                    && powerDialogShownSinceLastTrigger
+                    && lastPowerDialogShownMs != 0L
+                    && (now - lastPowerDialogShownMs) >= PowerButtonCycleHelper.POST_POWER_DIALOG_MIN_OPEN_MS
+                    && sinceLastTrigger >= PowerButtonCycleHelper.POST_POWER_DIALOG_FAST_DEBOUNCE_MS;
+            if (!allowPostPowerCheck) {
+                return;
+            }
+            boolean activeIsAsstFast = isActiveWindowNativeAssistant();
+            boolean powerDlgFast = !activeIsAsstFast && isPowerDialogWindowVisibleNow(now, cfg, true);
+            long effDebounce = PowerButtonCycleHelper.effectiveAssistantDebounceMs(
+                    cfg.assistantDebounceMs, false, true,
+                    now - lastPowerDialogShownMs, activeIsAsstFast, powerDlgFast);
+            if (sinceLastTrigger < effDebounce) {
+                return;
+            }
+            Log.i(TAG, "power_hold -> fast_post_power_debounce dt=" + sinceLastTrigger + "ms");
         }
 
         // 2. Second deliberate hold -> System Power Dialog (Shutdown / Reboot)
@@ -2660,31 +2808,99 @@ public class GeminiPowerService extends AccessibilityService {
             lastGeminiOpenTime = 0L;
             voiceSessionStartTime = 0L;
             floatyVisibleSinceTime = 0L;
+            pendingAssistantLaunchActive = false;
+            pendingAssistantOccluded = false;
+            occludedAssistantSweepUntilMs = 0L;
+            occludedAssistantSweepCount = 0;
+            occludedAssistantLastSweepMs = 0L;
+            pendingPowerDialogRetry = false;
+            lastPowerCyclePath = "2nd_power_dialog";
             handler.removeCallbacks(pendingGeminiLaunchRunnable);
+            handler.removeCallbacks(pendingPowerDialogRunnable);
             handler.removeCallbacks(micActivationRunnable);
             handler.removeCallbacks(sessionWatcherRunnable);
 
+            Log.i(TAG, "power_hold -> 2nd_power_dialog sinceGemini=" + sinceLastGemini
+                    + "ms ev=" + eventTypeTag(evType) + " pkg=" + pkg);
             performGlobalAction(GLOBAL_ACTION_BACK);
-            handler.postDelayed(new Runnable() {
-                @Override
-                public void run() {
-                    showSystemPowerDialog();
-                }
-            }, 60L);
+            handler.postDelayed(pendingPowerDialogRunnable, 60L);
             return;
         }
 
-        // 3. First press: Pre-thaw Google at frame 0, dismiss native assistant, wait driver-tuned settleMs!
-        lastGeminiOpenTime = now;
-        pendingGeminiLaunchRetry = false;
+        // 3. First / Third hold: dismiss native assistant (and occluding Power Dialog if still open!),
+        //    then invoke Gemini cleanly on top without leaving Jovi behind to steal focus or reopen Power Menu.
+        handler.removeCallbacks(pendingPowerDialogRunnable);
         handler.removeCallbacks(pendingGeminiLaunchRunnable);
+        occludedAssistantSweepUntilMs = 0L;
+        occludedAssistantSweepCount = 0;
+        occludedAssistantLastSweepMs = 0L;
+        powerDialogShownSinceLastTrigger = false;
+
+        boolean activeIsAsst = isActiveWindowNativeAssistant();
+        boolean powerDlgVisible = !activeIsAsst && isPowerDialogWindowVisibleNow(now, cfg, true);
+        long lastPowerRef = Math.max(lastPowerDialogShownMs, lastPowerDialogSeenMs);
+        boolean recentUnclosedPowerDlg = !activeIsAsst
+                && powerDialogLikelyOpen
+                && lastPowerRef != 0L
+                && (now - lastPowerRef) < 15_000L;
+        boolean occluded = !activeIsAsst && (powerDlgVisible || recentUnclosedPowerDlg);
+
+        lastGeminiOpenTime = now;
         VoiceAssistInvoker.thawGoogleAssistant(this);
+
+        if (occluded) {
+            pendingAssistantLaunchActive = true;
+            pendingAssistantOccluded = true;
+            pendingAssistantSawAssistantFocused = false;
+            pendingAssistantStartMs = now;
+            pendingAssistantPowerDialogGoneMs = powerDlgVisible ? 0L : now;
+            pendingAssistantOverlayBacks = 0;
+            if (powerDlgVisible) {
+                pendingAssistantPowerBacks = 1;
+                pendingAssistantLastBackMs = now;
+                performGlobalAction(GLOBAL_ACTION_BACK);
+            } else {
+                pendingAssistantPowerBacks = 0;
+                pendingAssistantLastBackMs = 0L;
+            }
+            lastPowerCyclePath = powerDlgVisible ? "gemini_through_power_dialog" : "gemini_post_power_wait";
+            Log.i(TAG, "power_hold -> " + lastPowerCyclePath + " ev=" + eventTypeTag(evType)
+                    + " pkg=" + pkg + " pBacks=" + pendingAssistantPowerBacks
+                    + " active=" + describeActiveWindowForLog());
+            handler.postDelayed(pendingGeminiLaunchRunnable, PowerButtonCycleHelper.OCCLUDED_POLL_MS);
+            return;
+        }
+
+        powerDialogLikelyOpen = false;
+        pendingAssistantLaunchActive = true;
+        pendingAssistantOccluded = false;
+        pendingGeminiLaunchRetry = false;
+        lastPowerCyclePath = "gemini_direct";
+        Log.i(TAG, "power_hold -> gemini_direct ev=" + eventTypeTag(evType) + " pkg=" + pkg + " cls=" + cls);
         performGlobalAction(GLOBAL_ACTION_BACK);
         long settleMs = driver().getNativeAssistantSettleMs(cfg);
         handler.postDelayed(pendingGeminiLaunchRunnable, settleMs);
     }
 
     private boolean pendingGeminiLaunchRetry = false;
+
+    private final Runnable pendingPowerDialogRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!masterEnabledCache) {
+                return;
+            }
+            if (!pendingPowerDialogRetry && isActiveWindowNativeAssistant()) {
+                pendingPowerDialogRetry = true;
+                Log.i(TAG, "power_dialog -> retry_back_assistant");
+                performGlobalAction(GLOBAL_ACTION_BACK);
+                handler.postDelayed(this, 45L);
+                return;
+            }
+            pendingPowerDialogRetry = false;
+            showSystemPowerDialog();
+        }
+    };
 
     private boolean isActiveWindowNativeAssistant() {
         try {
@@ -2700,19 +2916,240 @@ public class GeminiPowerService extends AccessibilityService {
         return false;
     }
 
+    private boolean isAnyNativeAssistantWindowVisible(boolean includeOccluded) {
+        OemInterceptionDriver drv = driver();
+        EffectiveDriverConfig cfg = profile();
+        try {
+            List<AccessibilityWindowInfo> windows = getWindows();
+            if (windows == null) {
+                return false;
+            }
+            for (AccessibilityWindowInfo w : windows) {
+                if (w == null || w.getType() == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) {
+                    continue;
+                }
+                Rect b = new Rect();
+                w.getBoundsInScreen(b);
+                if (b.width() < 120 || b.height() < 80) {
+                    continue;
+                }
+                AccessibilityNodeInfo root = w.getRoot();
+                if (root != null) {
+                    CharSequence p = root.getPackageName();
+                    boolean visible = includeOccluded || root.isVisibleToUser();
+                    root.recycle();
+                    if (visible && p != null && drv.isNativeAssistantPackage(p.toString(), cfg)) {
+                        return true;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private boolean isPowerDialogWindowVisibleNow(long now, EffectiveDriverConfig cfg, boolean allowSystemUiFallback) {
+        long lastPowerRef = Math.max(lastPowerDialogShownMs, lastPowerDialogSeenMs);
+        boolean fallbackAllowed = allowSystemUiFallback
+                && powerDialogLikelyOpen
+                && lastPowerRef != 0L
+                && (now - lastPowerRef) < PowerButtonCycleHelper.POWER_DIALOG_STALE_MS
+                && !isKeyguardLockedNow();
+        try {
+            List<AccessibilityWindowInfo> windows = getWindows();
+            if (windows != null && !windows.isEmpty()) {
+                for (AccessibilityWindowInfo w : windows) {
+                    if (w == null) continue;
+                    CharSequence titleCs = w.getTitle();
+                    if (titleCs != null && PowerButtonCycleHelper.isPowerDialogTitleOrClass(
+                            titleCs.toString(), cfg.hardwareKeyGuardHints)) {
+                        lastPowerDialogSeenMs = now;
+                        return true;
+                    }
+                    if (fallbackAllowed && w.isActive()) {
+                        Rect b = new Rect();
+                        w.getBoundsInScreen(b);
+                        if (b.width() >= 400 && b.height() >= 400) {
+                            AccessibilityNodeInfo root = w.getRoot();
+                            if (root != null) {
+                                CharSequence p = root.getPackageName();
+                                root.recycle();
+                                if (p != null && PowerButtonCycleHelper.isSystemPowerDialogPackage(p.toString())) {
+                                    return true;
+                                }
+                            } else if (w.getType() == AccessibilityWindowInfo.TYPE_SYSTEM) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+                return false;
+            }
+        } catch (Throwable ignored) {
+        }
+        if (fallbackAllowed) {
+            try {
+                AccessibilityNodeInfo active = getRootInActiveWindow();
+                if (active != null) {
+                    CharSequence p = active.getPackageName();
+                    active.recycle();
+                    return p != null && PowerButtonCycleHelper.isSystemPowerDialogPackage(p.toString());
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return false;
+    }
+
+    private String describeActiveWindowForLog() {
+        try {
+            List<AccessibilityWindowInfo> windows = getWindows();
+            if (windows != null) {
+                for (AccessibilityWindowInfo w : windows) {
+                    if (w != null && w.isActive()) {
+                        String pkg = "";
+                        AccessibilityNodeInfo root = w.getRoot();
+                        if (root != null) {
+                            CharSequence p = root.getPackageName();
+                            pkg = p != null ? p.toString() : "";
+                            root.recycle();
+                        }
+                        String title = "";
+                        if (pkg.isEmpty() || PowerButtonCycleHelper.isSystemPowerDialogPackage(pkg)) {
+                            CharSequence t = w.getTitle();
+                            title = t != null ? t.toString() : "";
+                            if (title.length() > 36) title = title.substring(0, 36);
+                        }
+                        return (pkg.isEmpty() ? "empty" : pkg) + "[t=" + w.getType()
+                                + ",title=" + title + ",locked=" + isKeyguardLockedNow() + "]";
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return "none[locked=" + isKeyguardLockedNow() + "]";
+    }
+
+    private boolean isPowerDialogOpenForOccludedScan(
+            long nowScan, List<AccessibilityWindowInfo> windows, EffectiveDriverConfig cfg) {
+        if (lastPowerDialogShownMs != 0L
+                && (nowScan - lastPowerDialogShownMs) < PowerButtonCycleHelper.POST_POWER_DIALOG_MIN_OPEN_MS) {
+            return false;
+        }
+        long lastPowerRef = Math.max(lastPowerDialogShownMs, lastPowerDialogSeenMs);
+        boolean fallbackAllowed = powerDialogLikelyOpen
+                && lastPowerRef != 0L
+                && (nowScan - lastPowerRef) < PowerButtonCycleHelper.POWER_DIALOG_STALE_MS
+                && !isKeyguardLockedNow();
+        for (AccessibilityWindowInfo w : windows) {
+            if (w == null) continue;
+            CharSequence titleCs = w.getTitle();
+            if (titleCs != null && PowerButtonCycleHelper.isPowerDialogTitleOrClass(
+                    titleCs.toString(), cfg.hardwareKeyGuardHints)) {
+                lastPowerDialogSeenMs = nowScan;
+                return true;
+            }
+            if (fallbackAllowed && w.isActive()) {
+                Rect b = new Rect();
+                w.getBoundsInScreen(b);
+                if (b.width() >= 400 && b.height() >= 400) {
+                    AccessibilityNodeInfo root = w.getRoot();
+                    if (root != null) {
+                        CharSequence p = root.getPackageName();
+                        root.recycle();
+                        if (p != null && PowerButtonCycleHelper.isSystemPowerDialogPackage(p.toString())) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     private final Runnable pendingGeminiLaunchRunnable = new Runnable() {
         @Override
         public void run() {
             if (!masterEnabledCache) {
+                pendingAssistantLaunchActive = false;
+                pendingAssistantOccluded = false;
                 return;
             }
-            if (!pendingGeminiLaunchRetry && isActiveWindowNativeAssistant()) {
-                pendingGeminiLaunchRetry = true;
-                performGlobalAction(GLOBAL_ACTION_BACK);
-                handler.postDelayed(this, 35L);
-                return;
+            if (pendingAssistantOccluded) {
+                long now = SystemClock.elapsedRealtime();
+                long elapsed = now - pendingAssistantStartMs;
+                EffectiveDriverConfig cfg = profile();
+                boolean activeIsAsst = isActiveWindowNativeAssistant();
+                if (activeIsAsst) {
+                    pendingAssistantSawAssistantFocused = true;
+                    powerDialogLikelyOpen = false;
+                }
+                boolean powerDlgVisible = !activeIsAsst && isPowerDialogWindowVisibleNow(now, cfg, true);
+                if (powerDlgVisible) {
+                    pendingAssistantPowerDialogGoneMs = 0L;
+                } else if (pendingAssistantPowerDialogGoneMs == 0L) {
+                    pendingAssistantPowerDialogGoneMs = now;
+                }
+                boolean anyAsstVisible = activeIsAsst || isAnyNativeAssistantWindowVisible(true);
+                long sinceLastBack = pendingAssistantLastBackMs == 0L
+                        ? Long.MAX_VALUE
+                        : (now - pendingAssistantLastBackMs);
+                long sincePowerGone = pendingAssistantPowerDialogGoneMs == 0L
+                        ? 0L
+                        : (now - pendingAssistantPowerDialogGoneMs);
+
+                PowerButtonCycleHelper.OccludedPollAction act = PowerButtonCycleHelper.evaluateOccludedDismissStep(
+                        elapsed, activeIsAsst, powerDlgVisible, anyAsstVisible,
+                        pendingAssistantSawAssistantFocused, sinceLastBack,
+                        pendingAssistantPowerBacks, pendingAssistantOverlayBacks, sincePowerGone);
+                if (act == PowerButtonCycleHelper.OccludedPollAction.SEND_BACK_ASSISTANT) {
+                    pendingAssistantOverlayBacks++;
+                    pendingAssistantLastBackMs = now;
+                    performGlobalAction(GLOBAL_ACTION_BACK);
+                    Log.i(TAG, "asst_occluded_poll -> BACK_ASST #" + pendingAssistantOverlayBacks
+                            + " elapsed=" + elapsed + "ms");
+                    handler.postDelayed(this, PowerButtonCycleHelper.OCCLUDED_POLL_MS);
+                    return;
+                }
+                if (act == PowerButtonCycleHelper.OccludedPollAction.SEND_BACK_POWER_DIALOG) {
+                    pendingAssistantPowerBacks++;
+                    pendingAssistantLastBackMs = now;
+                    performGlobalAction(GLOBAL_ACTION_BACK);
+                    Log.i(TAG, "asst_occluded_poll -> BACK_POWER #" + pendingAssistantPowerBacks
+                            + " elapsed=" + elapsed + "ms");
+                    handler.postDelayed(this, PowerButtonCycleHelper.OCCLUDED_POLL_MS);
+                    return;
+                }
+                if (act == PowerButtonCycleHelper.OccludedPollAction.WAIT) {
+                    handler.postDelayed(this, PowerButtonCycleHelper.OCCLUDED_POLL_MS);
+                    return;
+                }
+
+                pendingAssistantLaunchActive = false;
+                pendingAssistantOccluded = false;
+                powerDialogLikelyOpen = false;
+                lastTriggerTime = now;
+                lastGeminiOpenTime = now;
+                if (!pendingAssistantSawAssistantFocused || anyAsstVisible) {
+                    occludedAssistantSweepUntilMs = now + PowerButtonCycleHelper.OCCLUDED_SWEEP_WINDOW_MS;
+                    occludedAssistantSweepCount = 0;
+                    occludedAssistantLastSweepMs = 0L;
+                }
+                lastPowerCyclePath = "gemini_after_power_dialog(p=" + pendingAssistantPowerBacks
+                        + ",a=" + pendingAssistantOverlayBacks + "," + elapsed + "ms)";
+                Log.i(TAG, "power_hold -> " + lastPowerCyclePath
+                        + " sawAsst=" + pendingAssistantSawAssistantFocused
+                        + " anyAsst=" + anyAsstVisible);
+            } else {
+                if (!pendingGeminiLaunchRetry && isActiveWindowNativeAssistant()) {
+                    pendingGeminiLaunchRetry = true;
+                    performGlobalAction(GLOBAL_ACTION_BACK);
+                    handler.postDelayed(this, 35L);
+                    return;
+                }
+                pendingGeminiLaunchRetry = false;
+                pendingAssistantLaunchActive = false;
             }
-            pendingGeminiLaunchRetry = false;
             long t0 = SystemClock.elapsedRealtime();
             int powerAct = getPrefInt(GeminiPowerService.this, PREF_POWER_HOLD_ACTION, ACTION_GEMINI);
             if (powerAct == ACTION_GEMINI) {
@@ -2721,6 +3158,8 @@ public class GeminiPowerService extends AccessibilityService {
                 executeConfiguredTriggerAction(GeminiPowerService.this, powerAct, "power_hold");
             }
             lastGeminiInvokeMs = Math.max(1L, SystemClock.elapsedRealtime() - t0);
+            Log.i(TAG, "power_hold -> gemini_launched invokeMs=" + lastGeminiInvokeMs
+                    + " path=" + lastPowerCyclePath);
         }
     };
 
@@ -2842,6 +3281,13 @@ public class GeminiPowerService extends AccessibilityService {
             if (windows == null) {
                 return;
             }
+            if (PowerButtonCycleHelper.shouldAutoExpireCopilotSettings(
+                    copilotSettingsActive, nowScan, copilotSettingsIgnoreUntilMs,
+                    evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+                    isActiveWindowNativeAssistant())) {
+                copilotSettingsActive = false;
+                copilotSettingsIgnoreUntilMs = 0L;
+            }
             boolean canCatchAsst = !copilotSettingsActive && nowScan >= copilotSettingsIgnoreUntilMs
                     && !cfg.killSwitchAssistantIntercept;
             boolean canCatchWallet = walletCtsEnabledCache && nowScan >= walletSettingsIgnoreUntilMs
@@ -2849,6 +3295,7 @@ public class GeminiPowerService extends AccessibilityService {
             if (!canCatchAsst && !canCatchWallet) {
                 return;
             }
+            boolean allowOccludedAsst = canCatchAsst && isPowerDialogOpenForOccludedScan(nowScan, windows, cfg);
             for (AccessibilityWindowInfo w : windows) {
                 if (w == null) continue;
                 Rect b = new Rect();
@@ -2863,8 +3310,14 @@ public class GeminiPowerService extends AccessibilityService {
                     boolean visible = root.isVisibleToUser();
                     root.recycle();
                     if (wPkg.isEmpty()) continue;
-                    if (canCatchAsst && bw >= 120 && bh >= 80 && visible && drv.isNativeAssistantPackage(wPkg, cfg)) {
-                        triggerGeminiFromNativeAssistant(wPkg, "win_overlay_" + bw + "x" + bh, evType);
+                    boolean occludedHit = allowOccludedAsst
+                            && w.getType() != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY;
+                    if (canCatchAsst && bw >= 120 && bh >= 80 && (visible || occludedHit)
+                            && drv.isNativeAssistantPackage(wPkg, cfg)) {
+                        triggerGeminiFromNativeAssistant(
+                                wPkg,
+                                (visible ? "win_overlay_" : "win_occluded_") + bw + "x" + bh,
+                                evType);
                         return;
                     }
                     if (canCatchWallet && foundWallet == null && drv.isNativeWalletPackage(wPkg, cfg)) {
@@ -3448,9 +3901,17 @@ public class GeminiPowerService extends AccessibilityService {
         writer.println("lastForegroundAppPkg=" + lastForegroundAppPkg);
         writer.println("foregroundAppBlacklisted=" + foregroundAppBlacklisted);
         writer.println("excludedPackagesCount=" + getExcludedPackages(this).size());
+        long dumpNow = SystemClock.elapsedRealtime();
         writer.println("assistantTriggerCount=" + assistantTriggerCount);
         writer.println("lastAssistantEvent=" + lastAssistantEvent);
         writer.println("lastAssistantIgnoredEvent=" + lastAssistantIgnoredEvent);
+        writer.println("lastPowerCyclePath=" + lastPowerCyclePath);
+        writer.println("powerDialogLikelyOpen=" + powerDialogLikelyOpen
+                + " (shownAgeMs=" + (lastPowerDialogShownMs > 0L ? (dumpNow - lastPowerDialogShownMs) : -1L)
+                + ", dismissedAgeMs=" + (lastPowerDialogDismissedMs > 0L ? (dumpNow - lastPowerDialogDismissedMs) : -1L) + ")");
+        writer.println("copilotSettingsActive=" + copilotSettingsActive
+                + " (ignoreLeftMs=" + Math.max(0L, copilotSettingsIgnoreUntilMs - dumpNow) + ")");
+        writer.println("lastGeminiOpenAgeMs=" + (lastGeminiOpenTime > 0L ? (dumpNow - lastGeminiOpenTime) : -1L));
         writer.println("lastGeminiInvokeMs=" + lastGeminiInvokeMs);
         writer.println("lastFloatyAppearMs=" + lastFloatyAppearMs);
         writer.println("appliedA11yProfileMode=" + appliedA11yProfileMode);

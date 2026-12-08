@@ -3,8 +3,8 @@
     "versionName":  "6.2.1-by-kaiser",
     "shortVersion":  "6.2.1",
     "apkUrl":  "https://kaistudio.ru/dl/Gemini_by_kaiser_v6.2.1.apk",
-    "apkSizeBytes":  9632779,
-    "sha256":  "b54ea5a3cca8191c062f87f575aa6f92606ac6fe63fb671c5b80cffe0d2adb03",
+    "apkSizeBytes":  9636875,
+    "sha256":  "7d8a177b09e43e0617d27fd0915dd94d56223173267ae3c5f8729b21d1544220",
     "releasedAt":  "2026-12-08",
     "changelog":  [
                       "Надёжная диагностика и краш-репорты (v6.2.1): добавлен глобальный Application-перехват сбоев с 0-й мс, мгновенная отправка неотправленных крашей и авто-обновление статуса после запуска Accessibility (строго по добровольному согласию 152-ФЗ)",
