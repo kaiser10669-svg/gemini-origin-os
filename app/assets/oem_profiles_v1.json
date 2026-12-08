@@ -1,0 +1,371 @@
+{
+  "schemaVersion": 1,
+  "profileVersion": "1.0",
+  "updatedAt": "2026-12-08",
+  "global": {
+    "gemini": {
+      "micViewIds": [
+        "com.google.android.googlequicksearchbox:id/assistant_robin_mic_button",
+        "com.google.android.googlequicksearchbox:id/assistant_robin_input_mic_button",
+        "com.google.android.googlequicksearchbox:id/assistant_mic_button",
+        "com.google.android.googlequicksearchbox:id/robin_mic_button"
+      ],
+      "listeningKeywords": [
+        "stop",
+        "listening",
+        "cancel",
+        "останов",
+        "слуша",
+        "отмен"
+      ],
+      "micWaitMs": 950,
+      "lockscreenTimeoutMs": 950,
+      "maxMicClickAttempts": 1,
+      "allowedVoiceAudioSources": [6, 7, 9, 1999],
+      "ignoredAudioSources": [1, 4, 5]
+    }
+  },
+  "drivers": {
+    "originos_vivo": {
+      "watchedPackages": {
+        "add": [],
+        "exclude": []
+      },
+      "nativeAssistantPackages": [
+        "com.vivo.ai.copilot",
+        "com.vivo.agent",
+        "com.vivo.ai.base.copilot",
+        "com.vivo.ai.gptagent",
+        "com.vivo.ai.copilot.shortcut.component"
+      ],
+      "nativeAssistantClassHints": [
+        "copilot",
+        "voicewakeup",
+        "bluelm",
+        "xiaov"
+      ],
+      "walletPackages": [
+        "com.vivo.wallet",
+        "com.vivo.quickpay",
+        "com.vivo.pay"
+      ],
+      "walletClassHints": [
+        "swingsplash",
+        "swipeactivity",
+        "quickpay"
+      ],
+      "screenTouchPackages": [
+        "com.vivo.vtouch"
+      ],
+      "hardwareKeyGuardHints": [
+        "globalactions",
+        "powermenu",
+        "shutdown"
+      ],
+      "timings": {
+        "assistantSettleMs": 30,
+        "assistantDebounceMs": 1150,
+        "ctsDebounceMs": 900,
+        "ctsExitCooldownMs": 1500,
+        "walletPollMs": 18,
+        "walletFirstBackDelayMs": 40,
+        "walletBackRetryGapMs": 220,
+        "walletMaxBacks": 3,
+        "walletColdStartWaitMs": 520,
+        "walletSettleReliableMs": 180,
+        "walletSettleFastMs": 110,
+        "walletSettleMaxMs": 360
+      },
+      "featureFlags": {
+        "killSwitchDoublePower": false,
+        "killSwitchAssistantIntercept": false,
+        "killSwitchSideKeyGuard": false,
+        "frame0WalletBack": false,
+        "skipBlindCtsVerifyRetry": false
+      }
+    },
+    "originos_iqoo": {
+      "watchedPackages": {
+        "add": [],
+        "exclude": []
+      },
+      "nativeAssistantPackages": [
+        "com.vivo.ai.copilot",
+        "com.vivo.agent",
+        "com.vivo.ai.base.copilot",
+        "com.vivo.ai.gptagent",
+        "com.vivo.ai.copilot.shortcut.component"
+      ],
+      "nativeAssistantClassHints": [
+        "copilot",
+        "voicewakeup",
+        "bluelm",
+        "xiaov"
+      ],
+      "walletPackages": [
+        "com.vivo.wallet",
+        "com.vivo.quickpay",
+        "com.vivo.pay"
+      ],
+      "walletClassHints": [
+        "swingsplash",
+        "swipeactivity",
+        "quickpay"
+      ],
+      "screenTouchPackages": [
+        "com.vivo.vtouch"
+      ],
+      "hardwareKeyGuardHints": [
+        "globalactions",
+        "powermenu",
+        "shutdown",
+        "ultragamemode",
+        "monster"
+      ],
+      "timings": {
+        "assistantSettleMs": 30,
+        "assistantDebounceMs": 1150,
+        "ctsDebounceMs": 900,
+        "ctsExitCooldownMs": 1500,
+        "walletPollMs": 18,
+        "walletFirstBackDelayMs": 40,
+        "walletBackRetryGapMs": 220,
+        "walletMaxBacks": 3,
+        "walletColdStartWaitMs": 520,
+        "walletSettleReliableMs": 180,
+        "walletSettleFastMs": 110,
+        "walletSettleMaxMs": 360
+      },
+      "featureFlags": {
+        "killSwitchDoublePower": false,
+        "killSwitchAssistantIntercept": false,
+        "killSwitchSideKeyGuard": false,
+        "frame0WalletBack": false,
+        "skipBlindCtsVerifyRetry": false
+      }
+    },
+    "coloros_oplus": {
+      "watchedPackages": {
+        "add": [],
+        "exclude": []
+      },
+      "nativeAssistantPackages": [
+        "com.heytap.speechassist",
+        "com.coloros.speechassist",
+        "com.oplus.speechassist",
+        "com.coloros.voiceassist",
+        "com.heytap.speechassist.shortcut",
+        "com.oplus.aiassistant",
+        "com.oplus.ai.assistant",
+        "com.oplus.breeno",
+        "com.heytap.breeno",
+        "com.coloros.breeno",
+        "com.oplus.xiaobu",
+        "com.oplus.superagent",
+        "com.oplus.mindspace"
+      ],
+      "nativeAssistantClassHints": [
+        "breeno",
+        "speechassist",
+        "xiaobu",
+        "superagent",
+        "mindspace",
+        "mindpilot"
+      ],
+      "walletPackages": [
+        "com.heytap.tas",
+        "com.oplus.tas",
+        "com.coloros.tas",
+        "com.oplus.accesscard",
+        "cn.oneplus.wallet",
+        "com.nearme.wallet",
+        "com.finshell.wallet",
+        "com.coloros.wallet",
+        "com.oplus.wallet",
+        "com.heytap.wallet",
+        "com.oppo.wallet",
+        "com.heytap.pay",
+        "com.oplus.pay",
+        "com.coloros.pay",
+        "com.oppo.pay"
+      ],
+      "walletClassHints": [
+        "nfcconsume",
+        "swipecard",
+        "nfcswipe",
+        "quickpay",
+        "flashpay",
+        "buscard",
+        "paycard",
+        "taptopay",
+        "consumeactivity"
+      ],
+      "screenTouchPackages": [
+        "com.coloros.directui",
+        "com.oplus.directui",
+        "com.heytap.directui",
+        "com.coloros.screenrecognition",
+        "com.oplus.screenrecognition",
+        "com.coloros.colordirectservice",
+        "com.oplus.colordirectservice",
+        "com.oplus.directservice"
+      ],
+      "hardwareKeyGuardHints": [
+        "snapkey",
+        "pluskey",
+        "alertslider",
+        "mindspace",
+        "mindpilot",
+        "globalactions",
+        "powermenu"
+      ],
+      "timings": {
+        "assistantSettleMs": 70,
+        "assistantDebounceMs": 1150,
+        "ctsDebounceMs": 900,
+        "ctsExitCooldownMs": 1500,
+        "walletPollMs": 12,
+        "walletFirstBackDelayMs": 0,
+        "walletBackRetryGapMs": 65,
+        "walletMaxBacks": 4,
+        "walletColdStartWaitMs": 260,
+        "walletSettleReliableMs": 95,
+        "walletSettleFastMs": 55,
+        "walletSettleMaxMs": 210
+      },
+      "featureFlags": {
+        "killSwitchDoublePower": false,
+        "killSwitchAssistantIntercept": false,
+        "killSwitchSideKeyGuard": false,
+        "frame0WalletBack": true,
+        "skipBlindCtsVerifyRetry": true
+      }
+    },
+    "generic": {
+      "watchedPackages": {
+        "add": [],
+        "exclude": []
+      },
+      "nativeAssistantPackages": [],
+      "nativeAssistantClassHints": [],
+      "walletPackages": [],
+      "walletClassHints": [],
+      "screenTouchPackages": [],
+      "hardwareKeyGuardHints": [
+        "globalactions",
+        "powermenu"
+      ],
+      "timings": {
+        "assistantSettleMs": 40,
+        "assistantDebounceMs": 1150,
+        "ctsDebounceMs": 900,
+        "ctsExitCooldownMs": 1400,
+        "walletPollMs": 18,
+        "walletFirstBackDelayMs": 30,
+        "walletBackRetryGapMs": 180,
+        "walletMaxBacks": 2,
+        "walletColdStartWaitMs": 300,
+        "walletSettleReliableMs": 140,
+        "walletSettleFastMs": 90,
+        "walletSettleMaxMs": 260
+      },
+      "featureFlags": {
+        "killSwitchDoublePower": false,
+        "killSwitchAssistantIntercept": false,
+        "killSwitchSideKeyGuard": false,
+        "frame0WalletBack": false,
+        "skipBlindCtsVerifyRetry": false
+      }
+    }
+  },
+  "overrides": [
+    {
+      "id": "oppo_find_x9_x10_snap_key",
+      "match": {
+        "driverId": "coloros_oplus",
+        "brand": "oppo",
+        "modelRegex": "(Find\\s*X(9|10)|PKB110|PLB110|PHZ110)",
+        "apiMin": 35
+      },
+      "patch": {
+        "hardwareKeyGuardHints": [
+          "snapkey",
+          "mindspace",
+          "mindpilot3",
+          "quickbutton"
+        ],
+        "timings": {
+          "assistantSettleMs": 75,
+          "walletSettleReliableMs": 90
+        }
+      }
+    },
+    {
+      "id": "oneplus_15_16_plus_key",
+      "match": {
+        "driverId": "coloros_oplus",
+        "brand": "oneplus",
+        "modelRegex": "(OnePlus\\s*(15|16)|PJZ110|PLK110|CPH27)",
+        "apiMin": 35
+      },
+      "patch": {
+        "walletPackages": [
+          "cn.oneplus.wallet"
+        ],
+        "hardwareKeyGuardHints": [
+          "pluskey",
+          "mindspace",
+          "mindpilot3",
+          "alertslider"
+        ],
+        "timings": {
+          "assistantSettleMs": 75,
+          "walletBackRetryGapMs": 60
+        }
+      }
+    },
+    {
+      "id": "realme_gt8_pro_coloros17",
+      "match": {
+        "driverId": "coloros_oplus",
+        "brand": "realme",
+        "modelRegex": "(GT\\s*8|RMX50|RMX51)",
+        "apiMin": 36
+      },
+      "patch": {
+        "timings": {
+          "assistantSettleMs": 80,
+          "walletSettleReliableMs": 100
+        }
+      }
+    },
+    {
+      "id": "vivo_x500_global_originos7",
+      "match": {
+        "driverId": "originos_vivo",
+        "brand": "vivo",
+        "region": "GLOBAL",
+        "modelRegex": "(X500|V26)",
+        "apiMin": 36
+      },
+      "patch": {
+        "timings": {
+          "assistantSettleMs": 35
+        }
+      }
+    },
+    {
+      "id": "google_app_18_mic_guard",
+      "match": {
+        "googleAppMinVersion": "18.0"
+      },
+      "gemini": {
+        "micViewIdsAdd": [
+          "com.google.android.googlequicksearchbox:id/gemini_live_mic_button",
+          "com.google.android.googlequicksearchbox:id/assistant_voice_input_mic"
+        ],
+        "micWaitMs": 1050
+      }
+    }
+  ]
+}
