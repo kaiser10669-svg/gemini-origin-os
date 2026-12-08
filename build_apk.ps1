@@ -105,6 +105,10 @@ Copy-Item $apkRelease $apkLatest -Force
 Copy-Item $apkRelease "$repoRoot\server_kaistudio\dl\Gemini_by_kaiser_v$shortVer.apk" -Force
 Copy-Item $apkRelease "$repoRoot\installer\Gemini_by_kaiser_latest.apk" -Force
 Copy-Item $apkRelease "C:\vivo\KaiAssist_v${shortVer}_4PDA.apk" -Force
+if (Test-Path "$outDir\mapping.txt") {
+    Copy-Item "$outDir\mapping.txt" "$repoRoot\releases\mapping_v$shortVer.txt" -Force
+    Write-Host "Saved local R8 mapping: releases\mapping_v$shortVer.txt"
+}
 
 # Auto-generate OTA manifest releases/gemini-latest.json with real SHA-256 and exact APK byte size
 $apkBytes = (Get-Item $apkRelease).Length
@@ -119,9 +123,10 @@ $otaObj = [ordered]@{
     sha256       = $apkSha256
     releasedAt   = (Get-Date -Format "yyyy-MM-dd")
     changelog    = @(
-        "Исправлена нижняя планка (Bottom Pill) внутри приложений: устранено ложное скрытие в портретных edge-to-edge приложениях и на прошивках с плавающими капсулами / Atomic Island — планка теперь стабильно работает и с клавиатурой, и без клавиатуры (скрываясь только в реальном альбомном/полноэкранном видео и играх)",
-        "Онлайн тех. логи и краш-диагностика (152-ФЗ / 156-ФЗ, строго по добровольному согласию): автоматический кольцевой буфер до 25 обезличенных событий, статус Google App / драйвера / нижней планки / CTS и перехват крашей самого KaiAssist для быстрой диагностики по Support ID",
-        "Включает архитектуру изолированных OEM-драйверов и облачные профили совместимости (OriginOS / ColorOS / Generic Android)",
+        "Надёжная диагностика и краш-репорты (v6.2.1): добавлен глобальный Application-перехват сбоев с 0-й мс, мгновенная отправка неотправленных крашей и авто-обновление статуса после запуска Accessibility (строго по добровольному согласию 152-ФЗ)",
+        "Плавность интерфейса на 120 Гц: вынесено чтение системных датчиков/ОЗУ и проверка Wallet из главного потока, а синхронизация нижней планки переведена на trailing-edge throttle 40 мс без потери финального состояния при закрытии клавиатуры и повороте экрана",
+        "OPPO / OnePlus / Realme (ColorOS): добавлена умная подсказка-чеклист при выгрузке службы жестов системой с кнопкой восстановления в 1 тап (при выданном WRITE_SECURE_SETTINGS)",
+        "Google Pixel / AOSP: добавлен корректный fallback через ACTION_ASSIST при отклонении VoiceInteractionManagerService",
         "Наш официальный Telegram-канал с обновлениями, советами и поддержкой: https://t.me/kaiStudi — вступайте!"
     )
 }

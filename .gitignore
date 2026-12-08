@@ -18,12 +18,14 @@ Thumbs.db
 installer/backups/
 build_temp/
 
-# Built APK release binaries (distributed via kaistudio.ru/dl & GitHub Releases)
+# Built APK release binaries & local R8 mapping files (NEVER push private mappings to public repo!)
 releases/*.apk
 releases/*.idsig
+releases/mapping_*.txt
 installer/*.apk
 server_kaistudio/dl/*.apk
 server_kaistudio/dl/*.idsig
+server_kaistudio/dl/mapping_*.txt
 
 # Pro License Private Keys, DBs & Large Models (NEVER commit secrets!)
 server_kaistudio/PRIVATE_KEEP_SECRET/

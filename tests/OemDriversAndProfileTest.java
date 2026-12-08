@@ -325,6 +325,25 @@ public final class OemDriversAndProfileTest {
         check(crashSum.contains("k.x.a:42"), "R8 repackaged frame preserved cleanly");
         check(crashSum.contains("GeminiPowerService.syncBottomPillImeState:1710"), "Own app frame preserved cleanly");
 
+        // =========================================================================
+        // 7. OnlineLogManager Persistent Crash & svc_off -> ok Recovery Bypass
+        // =========================================================================
+        long baseNow = 1_800_000_000_000L;
+        check(!OnlineLogManager.shouldFlushNow(baseNow, baseNow - 60_000L, false, false, false, 0L, 0L, "ok", "ok"),
+                "Normal flush stays throttled inside 15m cooldown");
+        check(OnlineLogManager.shouldFlushNow(baseNow, baseNow - 16L * 60_000L, false, false, false, 0L, 0L, "ok", "ok"),
+                "Normal flush triggers after 15m cooldown");
+        check(OnlineLogManager.shouldFlushNow(baseNow, baseNow - 5_000L, false, false, false, 100L, 99L, "ok", "ok"),
+                "Unsent crash bypasses 15m cooldown after 3s retry floor");
+        check(!OnlineLogManager.shouldFlushNow(baseNow, baseNow - 1_000L, false, false, false, 100L, 99L, "ok", "ok"),
+                "Unsent crash respects 3s retry floor");
+        check(!OnlineLogManager.shouldFlushNow(baseNow, baseNow - 60_000L, false, false, false, 100L, 100L, "ok", "ok"),
+                "Already-synced crash does NOT bypass 15m cooldown");
+        check(!OnlineLogManager.shouldFlushNow(baseNow, baseNow - 10_000L, false, false, false, 0L, 0L, "svc_off", "ok"),
+                "svc_off -> ok recovery respects 15s min gap");
+        check(OnlineLogManager.shouldFlushNow(baseNow, baseNow - 16_000L, false, false, false, 0L, 0L, "svc_off", "ok"),
+                "svc_off -> ok recovery bypasses 15m cooldown after 15s");
+
         System.out.println("ALL " + passed + " ASSERTIONS PASSED!");
     }
 }

@@ -171,6 +171,14 @@ public class InfoActivity extends Activity {
     private View heroReadinessDot;
     private View cockpitUpdateBanner;
     private TextView tvCockpitUpdateText;
+    private View colorOsA11yBanner;
+    private TextView tvColorOsA11yHint;
+    private TextView btnColorOsRestoreA11y;
+    private static final java.util.concurrent.ExecutorService UI_BG_EXEC =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+    private volatile boolean cachedWalletDisabled = false;
+    private volatile boolean walletCheckInFlight = false;
+    private volatile boolean labSnapshotInFlight = false;
     private TextView tvUpdateTitle;
     private TextView tvUpdateSub;
     private TextView tvNotifStateSub;
@@ -960,6 +968,7 @@ public class InfoActivity extends Activity {
         });
         cockpitUpdateBanner = updBanner;
         page.addView(updBanner);
+        page.addView(buildColorOsA11yAlertBanner());
 
         // 1-Click Master Switch Card (Optical Obsidian, synced with QS Tile)
         LinearLayout masterCard = new LinearLayout(this);
@@ -1409,6 +1418,7 @@ public class InfoActivity extends Activity {
         });
         cockpitUpdateBanner = updBanner;
         page.addView(updBanner);
+        page.addView(buildColorOsA11yAlertBanner());
 
         // 1. HERO ATOMIC WIDGET: AI-Студия Pro + 4 Vivid Chromatic Tiles
         ModernShellRenderer.StudioHeroRefs sRefs = ModernShellRenderer.buildModernAiStudioHeroCard(
@@ -1884,10 +1894,11 @@ public class InfoActivity extends Activity {
         diagWell.addView(tvDiagLbl);
 
         tvPowerCtsDiagStatus = new TextView(this);
-        boolean walletDisabled = OriginOsTweaksEngine.isAnyPowerWalletPackageDisabled(this);
+        boolean walletDisabled = cachedWalletDisabled;
         tvPowerCtsDiagStatus.setText(walletDisabled
                 ? "Внимание: Wallet/QuickPay отключён — нажмите «Починить Wallet»"
                 : GeminiPowerService.getLastCtsDiagnosticSummary());
+        refreshWalletDisabledAsync();
         tvPowerCtsDiagStatus.setTextSize(11.5f);
         tvPowerCtsDiagStatus.setTypeface(AppTypography.monoMedium(this));
         tvPowerCtsDiagStatus.setTextColor(walletDisabled ? EliteUiComponents.COL_LED_AMBER : EliteUiComponents.COL_PLATINUM);
@@ -2757,29 +2768,194 @@ public class InfoActivity extends Activity {
         return sv;
     }
 
-    private void refreshLabMiniDashboard() {
-        if (tvLabBatVal == null || tvLabRamVal == null || tvLabHzVal == null) {
+    private View buildColorOsA11yAlertBanner() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dpInt(14), dpInt(12), dpInt(14), dpInt(12));
+        card.setBackground(new EliteUiComponents.MachinedGlassDrawable(
+                dp, 16f, 0xCC1E1610, 0xCC140F0B,
+                0x66FBBF24, 0x26FFFFFF, 0x16FFFFFF
+        ));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        lp.setMargins(0, 0, 0, dpInt(12));
+        card.setLayoutParams(lp);
+        card.setVisibility(View.GONE);
+
+        TextView tvTitle = new TextView(this);
+        tvTitle.setText("Служба жестов остановлена ColorOS");
+        tvTitle.setTextSize(13.2f);
+        tvTitle.setTypeface(AppTypography.semiBold(this));
+        tvTitle.setTextColor(EliteUiComponents.COL_LED_AMBER);
+        card.addView(tvTitle);
+
+        tvColorOsA11yHint = new TextView(this);
+        tvColorOsA11yHint.setText("Чек-лист: 1) Блокировка в недавних (замок) · 2) Батарея → Без ограничений (разрешить фон).");
+        tvColorOsA11yHint.setTextSize(11.6f);
+        tvColorOsA11yHint.setTextColor(EliteUiComponents.COL_PLATINUM);
+        tvColorOsA11yHint.setPadding(0, dpInt(4), 0, dpInt(9));
+        card.addView(tvColorOsA11yHint);
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        btnColorOsRestoreA11y = new TextView(this);
+        btnColorOsRestoreA11y.setText("Восстановить службу");
+        btnColorOsRestoreA11y.setTextSize(12f);
+        btnColorOsRestoreA11y.setTypeface(AppTypography.semiBold(this));
+        btnColorOsRestoreA11y.setTextColor(0xFF0A0D14);
+        btnColorOsRestoreA11y.setPadding(dpInt(13), dpInt(7), dpInt(13), dpInt(7));
+        GradientDrawable primBg = new GradientDrawable();
+        primBg.setColor(EliteUiComponents.COL_LED_AMBER);
+        primBg.setCornerRadius(dpInt(10));
+        btnColorOsRestoreA11y.setBackground(primBg);
+        btnColorOsRestoreA11y.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                HapticEngine.playClick(InfoActivity.this, v);
+                boolean hasWsec = checkCallingOrSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
+                        == PackageManager.PERMISSION_GRANTED;
+                if (hasWsec) {
+                    TriggerActivity.healAccessibilityIfDeadAsync(InfoActivity.this, true);
+                    showObsidianBanner("Восстанавливаю службу жестов...", true);
+                    binderRetryHandler.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (!isFinishing() && !isDestroyed()) {
+                                updateStatusIndicators();
+                            }
+                        }
+                    }, 750L);
+                } else {
+                    openAccessibilitySettings();
+                }
+            }
+        });
+        btnRow.addView(btnColorOsRestoreA11y);
+
+        TextView btnBat = new TextView(this);
+        btnBat.setText("Батарея ↗");
+        btnBat.setTextSize(11.6f);
+        btnBat.setTypeface(AppTypography.medium());
+        btnBat.setTextColor(EliteUiComponents.COL_INK);
+        btnBat.setPadding(dpInt(12), dpInt(7), dpInt(12), dpInt(7));
+        GradientDrawable secBg = new GradientDrawable();
+        secBg.setColor(0x22FFFFFF);
+        secBg.setCornerRadius(dpInt(10));
+        btnBat.setBackground(secBg);
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        bLp.setMargins(dpInt(8), 0, 0, 0);
+        btnBat.setLayoutParams(bLp);
+        btnBat.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                HapticEngine.playClick(InfoActivity.this, v);
+                try {
+                    Intent details = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:" + getPackageName()));
+                    startActivity(details);
+                } catch (Throwable ignored) {
+                    openAccessibilitySettings();
+                }
+            }
+        });
+        btnRow.addView(btnBat);
+
+        card.addView(btnRow);
+        colorOsA11yBanner = card;
+        return card;
+    }
+
+    private void refreshWalletDisabledAsync() {
+        if (walletCheckInFlight) {
             return;
         }
-        try {
-            OriginOsTweaksEngine.HardwareSnapshot s = OriginOsTweaksEngine.readHardwareSnapshot(this);
-            tvLabBatVal.setText(String.format(Locale.US, "%d%% · %.1f°", s.batteryLevel, s.batteryTempC));
-            tvLabRamVal.setText(String.format(Locale.US, "%.1f ГБ", s.ramFreeGb));
-            int dnsPreset = OriginOsTweaksEngine.getCurrentPrivateDnsPreset(this);
-            String dnsTag = (dnsPreset == OriginOsTweaksEngine.DNS_OFF) ? "Выкл"
-                    : (dnsPreset == OriginOsTweaksEngine.DNS_YANDEX ? "Яндекс"
-                    : (dnsPreset == OriginOsTweaksEngine.DNS_YANDEX_SAFE ? "Яндекс+"
-                    : (dnsPreset == OriginOsTweaksEngine.DNS_CUSTOM ? "Свой" : "Авто")));
-            tvLabHzVal.setText(s.refreshRateHz + " Гц · " + dnsTag);
-            if (tvPrivateDnsCur != null) {
-                tvPrivateDnsCur.setText("Текущий: " + OriginOsTweaksEngine.getCurrentPrivateDnsLabel(this));
+        walletCheckInFlight = true;
+        final Context appCtx = getApplicationContext();
+        UI_BG_EXEC.execute(new Runnable() {
+            @Override
+            public void run() {
+                final boolean disabled;
+                try {
+                    disabled = OriginOsTweaksEngine.isAnyPowerWalletPackageDisabled(appCtx);
+                } catch (Throwable ignored) {
+                    walletCheckInFlight = false;
+                    return;
+                }
+                cachedWalletDisabled = disabled;
+                walletCheckInFlight = false;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing() || isDestroyed() || tvPowerCtsDiagStatus == null) {
+                            return;
+                        }
+                        tvPowerCtsDiagStatus.setText(disabled
+                                ? "Внимание: Wallet/QuickPay отключён — нажмите «Починить Wallet»"
+                                : GeminiPowerService.getLastCtsDiagnosticSummary());
+                        tvPowerCtsDiagStatus.setTextColor(disabled
+                                ? EliteUiComponents.COL_LED_AMBER
+                                : EliteUiComponents.COL_PLATINUM);
+                    }
+                });
             }
-            int barTarget = (dnsPreset == OriginOsTweaksEngine.DNS_CUSTOM) ? -1 : dnsPreset;
-            if (dnsPresetBar != null && dnsPresetBar.getSelectedIndex() != barTarget) {
-                dnsPresetBar.setSelectedIndex(barTarget, true);
-            }
-        } catch (Throwable ignored) {
+        });
+    }
+
+    private void refreshLabMiniDashboard() {
+        if (tvLabBatVal == null || tvLabRamVal == null || tvLabHzVal == null || labSnapshotInFlight) {
+            return;
         }
+        labSnapshotInFlight = true;
+        final Context appCtx = getApplicationContext();
+        UI_BG_EXEC.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    final OriginOsTweaksEngine.HardwareSnapshot s = OriginOsTweaksEngine.readHardwareSnapshot(appCtx);
+                    final int dnsPreset = OriginOsTweaksEngine.getCurrentPrivateDnsPreset(appCtx);
+                    final String dnsLabel = OriginOsTweaksEngine.getCurrentPrivateDnsLabel(appCtx);
+                    final String dnsTag = (dnsPreset == OriginOsTweaksEngine.DNS_OFF) ? "Выкл"
+                            : (dnsPreset == OriginOsTweaksEngine.DNS_YANDEX ? "Яндекс"
+                            : (dnsPreset == OriginOsTweaksEngine.DNS_YANDEX_SAFE ? "Яндекс+"
+                            : (dnsPreset == OriginOsTweaksEngine.DNS_CUSTOM ? "Свой" : "Авто")));
+                    final int barTarget = (dnsPreset == OriginOsTweaksEngine.DNS_CUSTOM) ? -1 : dnsPreset;
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (isFinishing() || isDestroyed()) {
+                                return;
+                            }
+                            try {
+                                if (tvLabBatVal != null) {
+                                    tvLabBatVal.setText(String.format(Locale.US, "%d%% · %.1f°", s.batteryLevel, s.batteryTempC));
+                                }
+                                if (tvLabRamVal != null) {
+                                    tvLabRamVal.setText(String.format(Locale.US, "%.1f ГБ", s.ramFreeGb));
+                                }
+                                if (tvLabHzVal != null) {
+                                    tvLabHzVal.setText(s.refreshRateHz + " Гц · " + dnsTag);
+                                }
+                                if (tvPrivateDnsCur != null) {
+                                    tvPrivateDnsCur.setText("Текущий: " + dnsLabel);
+                                }
+                                if (dnsPresetBar != null && dnsPresetBar.getSelectedIndex() != barTarget) {
+                                    dnsPresetBar.setSelectedIndex(barTarget, true);
+                                }
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                    });
+                } catch (Throwable ignored) {
+                } finally {
+                    labSnapshotInFlight = false;
+                }
+            }
+        });
     }
 
     /**
@@ -4538,14 +4714,25 @@ public class InfoActivity extends Activity {
                     : "Заблокированы системой · нажмите, чтобы включить");
             tvNotifStateSub.setTextColor(notifOk ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_LED_AMBER);
         }
+        if (colorOsA11yBanner != null) {
+            boolean isColorOs = com.kaiserdev.geminitrigger.drivers.OemInterceptionDriver.DRIVER_COLOROS_OPLUS
+                    .equals(OemDriverRegistry.getActiveDriver(this).getDriverId());
+            boolean showAlert = isColorOs && masterOn && !a11yActive
+                    && (hasWriteSecure || shizukuRunning || shizukuPerm);
+            colorOsA11yBanner.setVisibility(showAlert ? View.VISIBLE : View.GONE);
+            if (showAlert && btnColorOsRestoreA11y != null) {
+                btnColorOsRestoreA11y.setText(hasWriteSecure ? "Восстановить в 1 тап" : "Открыть службу жестов");
+            }
+        }
         if (tvPowerCtsDiagStatus != null) {
-            boolean walletDisabled = OriginOsTweaksEngine.isAnyPowerWalletPackageDisabled(this);
+            boolean walletDisabled = cachedWalletDisabled;
             tvPowerCtsDiagStatus.setText(walletDisabled
                     ? "Внимание: Wallet/QuickPay отключён — нажмите «Починить Wallet»"
                     : GeminiPowerService.getLastCtsDiagnosticSummary());
             tvPowerCtsDiagStatus.setTextColor(walletDisabled
                     ? EliteUiComponents.COL_LED_AMBER
                     : EliteUiComponents.COL_PLATINUM);
+            refreshWalletDisabledAsync();
         }
 
         // Top Bar Status Pill (LED signals state; label stays clean platinum)

@@ -39,7 +39,7 @@ if (!is_array($payload)) {
     exit;
 }
 
-$ip = (string)($_SERVER['HTTP_X_FORWARDED_FOR'] ?? $_SERVER['REMOTE_ADDR'] ?? '');
+$ip = (string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
 $ua = (string)($_SERVER['HTTP_USER_AGENT'] ?? '');
 
 try {
@@ -47,6 +47,9 @@ try {
     if (empty($res['ok'])) {
         $code = isset($res['http_code']) ? (int)$res['http_code'] : 400;
         http_response_code($code);
+        if ($code === 429) {
+            header('Retry-After: 3600');
+        }
     }
     echo json_encode($res, JSON_UNESCAPED_UNICODE);
 } catch (Throwable $e) {

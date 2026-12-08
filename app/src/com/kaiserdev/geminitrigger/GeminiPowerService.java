@@ -1690,6 +1690,47 @@ public class GeminiPowerService extends AccessibilityService {
         }
     }
 
+    private static final long PILL_SYNC_THROTTLE_MS = 40L;
+    private long lastPillContextSyncMs = 0L;
+    private boolean pillContextSyncScheduled = false;
+
+    private final Runnable trailingPillSyncRunnable = new Runnable() {
+        @Override
+        public void run() {
+            pillContextSyncScheduled = false;
+            if (bottomPillEnabledCache && masterEnabledCache) {
+                syncBottomPillImeState();
+                ensureTriggersAliveWhileUnlocked();
+            }
+        }
+    };
+
+    private void scheduleBottomPillContextSync(boolean immediate) {
+        if (bottomPillController == null || !bottomPillEnabledCache) {
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        long elapsed = now - lastPillContextSyncMs;
+        if (immediate || lastPillContextSyncMs == 0L || elapsed >= PILL_SYNC_THROTTLE_MS) {
+            if (pillContextSyncScheduled) {
+                handler.removeCallbacks(trailingPillSyncRunnable);
+                pillContextSyncScheduled = false;
+            }
+            syncBottomPillImeState();
+            ensureTriggersAliveWhileUnlocked();
+        } else if (!pillContextSyncScheduled) {
+            pillContextSyncScheduled = true;
+            handler.postDelayed(trailingPillSyncRunnable, Math.max(1L, PILL_SYNC_THROTTLE_MS - elapsed));
+        }
+    }
+
+    private final Runnable svcUpRecoveryFlushRunnable = new Runnable() {
+        @Override
+        public void run() {
+            OnlineLogManager.flushIfDueAsync(GeminiPowerService.this, false);
+        }
+    };
+
     private final Runnable deferredPillResyncRunnable = new Runnable() {
         @Override
         public void run() {
@@ -1701,6 +1742,7 @@ public class GeminiPowerService extends AccessibilityService {
     };
 
     private void syncBottomPillImeState() {
+        lastPillContextSyncMs = SystemClock.elapsedRealtime();
         if (bottomPillController == null || !bottomPillEnabledCache) {
             return;
         }
@@ -2216,6 +2258,8 @@ public class GeminiPowerService extends AccessibilityService {
         seedInitialForegroundApp();
         RemoteProfileManager.syncIfDueAsync(this, false, null);
         OnlineLogManager.flushIfDueAsync(this, false);
+        handler.removeCallbacks(svcUpRecoveryFlushRunnable);
+        handler.postDelayed(svcUpRecoveryFlushRunnable, 16_000L);
     }
 
     @Override
@@ -2229,8 +2273,10 @@ public class GeminiPowerService extends AccessibilityService {
 
     @Override
     public void onDestroy() {
+        OnlineLogManager.recordInfo(this, "svc", "down");
         OemDriverRegistry.removeConfigUpdateListener(profileUpdateListener);
         handler.removeCallbacksAndMessages(null);
+        pillContextSyncScheduled = false;
         appliedA11yProfileMode = -1;
         deferredEmptyWindowScanScheduled = false;
         copilotSettingsActive = false;
@@ -2425,8 +2471,7 @@ public class GeminiPowerService extends AccessibilityService {
 
         if (bottomPillEnabledCache && (bottomPillImeHideCache || bottomPillLandscapeHideCache)
                 && (evType == AccessibilityEvent.TYPE_WINDOWS_CHANGED || evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)) {
-            syncBottomPillImeState();
-            ensureTriggersAliveWhileUnlocked();
+            scheduleBottomPillContextSync(false);
         }
 
         if (foregroundAppBlacklisted) {

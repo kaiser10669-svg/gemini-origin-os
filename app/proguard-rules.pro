@@ -4,6 +4,8 @@
 -keepattributes Signature,InnerClasses,EnclosingMethod,Exceptions,SourceFile,LineNumberTable
 
 # Keep all Android application components & entry points
+-keep public class * extends android.app.Application
+-keep class com.kaiserdev.geminitrigger.KaiAssistApp { *; }
 -keep public class * extends android.app.Activity
 -keep public class * extends android.app.Service
 -keep public class * extends android.content.BroadcastReceiver

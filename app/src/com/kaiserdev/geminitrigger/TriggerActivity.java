@@ -302,6 +302,36 @@ public class TriggerActivity extends Activity {
     }
 
     private static void launchGeminiFallbacks(Context context, boolean isLocked) {
+        String visErr = VoiceAssistInvoker.getLastError();
+        if (visErr != null && !visErr.isEmpty() && !"ok".equals(visErr) && !"none".equals(visErr)) {
+            OnlineLogManager.recordWarn(context, "vis", visErr);
+        }
+
+        // 1b. Google Pixel / stock AOSP with WRITE_SECURE_SETTINGS where VIMS rejects 3rd-party showSessionFromSession
+        boolean isPixel = "google".equalsIgnoreCase(android.os.Build.BRAND)
+                || "google".equalsIgnoreCase(android.os.Build.MANUFACTURER);
+        boolean hasWriteSecure = false;
+        try {
+            hasWriteSecure = context.checkCallingOrSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        } catch (Throwable ignored) {
+        }
+        if (isPixel && hasWriteSecure && "returned_false".equals(visErr)) {
+            try {
+                Intent assist = new Intent(Intent.ACTION_ASSIST);
+                assist.setPackage("com.google.android.googlequicksearchbox");
+                assist.putExtra(Intent.EXTRA_ASSIST_PACKAGE, context.getPackageName());
+                Bundle assistCtx = new Bundle();
+                assistCtx.putBoolean("secure", isLocked);
+                assist.putExtra(Intent.EXTRA_ASSIST_CONTEXT, assistCtx);
+                assist.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                context.startActivity(assist);
+                lastLaunchState = "pixel_assist_intent";
+                return;
+            } catch (Throwable ignored) {
+            }
+        }
+
         // 2. FALLBACK 1: Shizuku KEYCODE_ASSIST (219) if Shizuku permission is granted and Google is active VIS
         try {
             if (ShizukuHelper.hasPermission() && VoiceAssistInvoker.isGoogleVoiceInteractionActive(context)) {
@@ -355,6 +385,7 @@ public class TriggerActivity extends Activity {
             lastLaunchState = "bard_fallback_started";
         } catch (Throwable ignored) {
             lastLaunchState = "all_failed";
+            OnlineLogManager.recordError(context, "vis", "all_failed:" + VoiceAssistInvoker.getLastError());
         }
     }
 

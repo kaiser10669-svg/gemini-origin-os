@@ -40,10 +40,14 @@ public final class OnlineLogManager {
     private static final String KEY_CRASH_COUNT = "crash_count";
     private static final String KEY_LAST_CRASH_SUMMARY = "last_crash_summary";
     private static final String KEY_LAST_CRASH_TS = "last_crash_ts";
+    private static final String KEY_LAST_CRASH_SYNCED_TS = "last_crash_synced_ts";
+    private static final String KEY_LAST_SYNCED_PILL_STATE = "last_synced_pill_state";
 
     public static final int MAX_EVENTS = 25;
     private static final long NORMAL_FLUSH_INTERVAL_MS = 15L * 60L * 1000L;
     private static final long ERROR_FLUSH_INTERVAL_MS = 60L * 1000L;
+    private static final long SVC_RECOVERY_MIN_GAP_MS = 15L * 1000L;
+    private static final long CRASH_RETRY_MIN_GAP_MS = 3L * 1000L;
     private static final long FORCE_MIN_GAP_MS = 10L * 1000L;
     private static final int CONNECT_TIMEOUT_MS = 4000;
     private static final int READ_TIMEOUT_MS = 5000;
@@ -362,6 +366,71 @@ public final class OnlineLogManager {
         return out;
     }
 
+    public static void flushIfUnsentCrashAsync(final Context context) {
+        if (context == null) {
+            return;
+        }
+        final Context appCtx = context.getApplicationContext();
+        EXEC.execute(new Runnable() {
+            @Override
+            public void run() {
+                if (!isRecordingAllowed(appCtx)) {
+                    return;
+                }
+                try {
+                    SharedPreferences sp = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+                    long lastCrashTs = sp.getLong(KEY_LAST_CRASH_TS, 0L);
+                    long lastCrashSyncedTs = sp.getLong(KEY_LAST_CRASH_SYNCED_TS, 0L);
+                    if (lastCrashTs > 0L && lastCrashTs > lastCrashSyncedTs) {
+                        flushIfDueSync(appCtx, false, false);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        });
+    }
+
+    /**
+     * Pure flush scheduling predicate (unit-testable on JVM):
+     * - Persistent unsent crash (lastCrashTs > lastCrashSyncedTs) bypasses 15m cooldown (3s retry floor).
+     * - Accessibility transition from svc_off -> live state (e.g. ok) bypasses 15m cooldown (15s floor).
+     */
+    public static boolean shouldFlushNow(
+            long nowMs,
+            long lastFlushMs,
+            boolean force,
+            boolean bypassMinGap,
+            boolean pendingUrgent,
+            long lastCrashTs,
+            long lastCrashSyncedTs,
+            String lastSyncedPillState,
+            String currentPillState) {
+        if (bypassMinGap) {
+            return true;
+        }
+        long elapsed = lastFlushMs > 0L ? (nowMs - lastFlushMs) : Long.MAX_VALUE;
+        if (elapsed < 0L) {
+            elapsed = Long.MAX_VALUE;
+        }
+        boolean hasUnsentCrash = lastCrashTs > 0L && lastCrashTs > lastCrashSyncedTs;
+        if (hasUnsentCrash) {
+            return elapsed >= CRASH_RETRY_MIN_GAP_MS;
+        }
+        boolean recoveredFromSvcOff = "svc_off".equals(lastSyncedPillState)
+                && currentPillState != null
+                && !currentPillState.isEmpty()
+                && !"svc_off".equals(currentPillState)
+                && !"null".equals(currentPillState);
+        if (recoveredFromSvcOff) {
+            return elapsed >= SVC_RECOVERY_MIN_GAP_MS;
+        }
+        if (force) {
+            return elapsed >= FORCE_MIN_GAP_MS;
+        }
+        long required = pendingUrgent ? ERROR_FLUSH_INTERVAL_MS : NORMAL_FLUSH_INTERVAL_MS;
+        return elapsed >= required;
+    }
+
     private static void flushIfDueSync(Context appCtx, boolean force, boolean bypassMinGap) {
         if (!isRecordingAllowed(appCtx)) {
             return;
@@ -369,19 +438,14 @@ public final class OnlineLogManager {
         long now = System.currentTimeMillis();
         SharedPreferences sp = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         long lastFlush = sp.getLong(KEY_LAST_FLUSH_MS, 0L);
-        long elapsed = now - lastFlush;
+        long lastCrashTs = sp.getLong(KEY_LAST_CRASH_TS, 0L);
+        long lastCrashSyncedTs = sp.getLong(KEY_LAST_CRASH_SYNCED_TS, 0L);
+        String lastSyncedPill = sp.getString(KEY_LAST_SYNCED_PILL_STATE, "");
+        String curPill = clampString(GeminiPowerService.getBottomPillDiagnosticState(), 48);
 
-        if (!bypassMinGap) {
-            if (force) {
-                if (elapsed < FORCE_MIN_GAP_MS) {
-                    return;
-                }
-            } else {
-                long required = pendingUrgentFlush ? ERROR_FLUSH_INTERVAL_MS : NORMAL_FLUSH_INTERVAL_MS;
-                if (elapsed < required) {
-                    return;
-                }
-            }
+        if (!shouldFlushNow(now, lastFlush, force, bypassMinGap, pendingUrgentFlush,
+                lastCrashTs, lastCrashSyncedTs, lastSyncedPill, curPill)) {
+            return;
         }
 
         String payloadJson;
@@ -415,7 +479,13 @@ public final class OnlineLogManager {
 
             int code = conn.getResponseCode();
             if (code >= 200 && code < 300) {
-                sp.edit().putLong(KEY_LAST_FLUSH_MS, now).apply();
+                SharedPreferences.Editor ed = sp.edit()
+                        .putLong(KEY_LAST_FLUSH_MS, now)
+                        .putString(KEY_LAST_SYNCED_PILL_STATE, curPill);
+                if (lastCrashTs > lastCrashSyncedTs) {
+                    ed.putLong(KEY_LAST_CRASH_SYNCED_TS, lastCrashTs);
+                }
+                ed.apply();
                 pendingUrgentFlush = false;
                 Log.i(TAG, "Online telemetry log synced HTTP " + code);
             } else {
