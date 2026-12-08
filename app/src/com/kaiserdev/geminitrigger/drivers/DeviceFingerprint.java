@@ -123,7 +123,11 @@ public final class DeviceFingerprint {
         return model.toLowerCase(Locale.US);
     }
 
-    public static DeviceFingerprint fromAndroid(Context context) {
+    /**
+     * Ultra-fast zero-IPC snapshot safe for Main Thread (Build.* + SystemProperties ONLY,
+     * zero PackageManager binder calls).
+     */
+    public static DeviceFingerprint fromAndroidFast(Context context) {
         String mfg = safe(Build.MANUFACTURER);
         String br = safe(Build.BRAND);
         String mod = safe(Build.MODEL);
@@ -144,6 +148,16 @@ public final class DeviceFingerprint {
         if (regionProp.isEmpty()) regionProp = getSysProp("ro.vivo.product.region");
         if (regionProp.isEmpty()) regionProp = getSysProp("ro.product.locale.region");
 
+        return new DeviceFingerprint(
+                mfg, br, mod, sdk, regionProp,
+                vivoOs, vivoDisp, vivoProd, vivoOver,
+                oplusRom, oppoRom, oplusTheme, miuiVer, "", Collections.<String>emptySet()
+        );
+    }
+
+    /** Full snapshot including PackageManager OEM probe and Google App version (call off Main Thread). */
+    public static DeviceFingerprint fromAndroidFull(Context context) {
+        DeviceFingerprint base = fromAndroidFast(context);
         Set<String> installed = new HashSet<String>();
         String gsaVer = "";
         if (context != null) {
@@ -168,12 +182,16 @@ public final class DeviceFingerprint {
             } catch (Throwable ignored) {
             }
         }
-
         return new DeviceFingerprint(
-                mfg, br, mod, sdk, regionProp,
-                vivoOs, vivoDisp, vivoProd, vivoOver,
-                oplusRom, oppoRom, oplusTheme, miuiVer, gsaVer, installed
+                base.manufacturer, base.brand, base.model, base.sdkInt, base.region,
+                base.vivoOsVersion, base.vivoDisplayId, base.vivoProductVersion, base.vivoOverseas,
+                base.oplusRomVersion, base.oppoRomVersion, base.oplusThemeVersion, base.miuiVersion,
+                gsaVer, installed
         );
+    }
+
+    public static DeviceFingerprint fromAndroid(Context context) {
+        return fromAndroidFull(context);
     }
 
     public static String getSysProp(String key) {

@@ -72,8 +72,9 @@ public class GeminiPowerService extends AccessibilityService {
                 @Override
                 public void onProfileConfigUpdated(final EffectiveDriverConfig newConfig) {
                     if (newConfig == null) return;
+                    activeDriver = OemDriverRegistry.getActiveDriver(GeminiPowerService.this);
                     activeProfile = newConfig;
-                    profileHotReloadCount++;
+                    profileHotReloadCount = OemDriverRegistry.getHotReloadSeq();
                     OemInterceptionDriver drv = activeDriver;
                     if (drv != null) {
                         activeWatchedPackages = drv.getWatchedPackages(newConfig);

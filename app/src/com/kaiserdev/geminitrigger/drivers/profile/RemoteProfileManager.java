@@ -113,6 +113,30 @@ public final class RemoteProfileManager {
     }
 
     /**
+     * Offloads cold-start PackageManager probe, disk cache / bundled asset read, and org.json
+     * parsing completely off the Main Thread (zero UI jank on cold start!).
+     */
+    public static void hydrateLocalConfigAsync(final Context context) {
+        if (context == null) return;
+        final Context appCtx = context.getApplicationContext();
+        EXEC.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    DeviceFingerprint fullFp = DeviceFingerprint.fromAndroidFull(appCtx);
+                    OemDriverRegistry.ResolutionResult res = OemDriverRegistry.resolve(fullFp);
+                    EffectiveDriverConfig cfg = loadBestLocalConfig(appCtx, res.driver, fullFp);
+                    OemDriverRegistry.applyInitialHydratedState(res, cfg);
+                    Log.i(TAG, "Hydrated local OEM profile off-main: v" + cfg.profileVersion
+                            + " (" + cfg.source + "), driver=" + cfg.driverId
+                            + ", micWait=" + cfg.micWaitMs + "ms, overrides=" + cfg.formatOverridesSummary());
+                } catch (Throwable ignored) {
+                }
+            }
+        });
+    }
+
+    /**
      * Hot-reloads immediately from local cache (or bundled fallback) into OemDriverRegistry.
      * Useful after test cache replacement or external sync without restarting AccessibilityService.
      */
@@ -124,7 +148,8 @@ public final class RemoteProfileManager {
         OemDriverRegistry.applyProfileConfig(cfg);
         Log.i(TAG, "Hot-reloaded OEM profile: v" + cfg.profileVersion
                 + " (" + cfg.source + "), driver=" + cfg.driverId
-                + ", overrides=" + cfg.formatOverridesSummary());
+                + ", micWait=" + cfg.micWaitMs + "ms, settle=" + cfg.assistantSettleMs
+                + "ms, overrides=" + cfg.formatOverridesSummary());
         return cfg;
     }
 
@@ -149,7 +174,7 @@ public final class RemoteProfileManager {
         return true;
     }
 
-    /** Clears cloud cache + ETag and immediately hot-reloads bundled APK defaults. */
+    /** Clears cloud cache + ETag and immediately hot-reloads bundled APK defaults (sync). */
     public static EffectiveDriverConfig resetToBundledDefaults(Context context) {
         if (context == null) return null;
         Context appCtx = context.getApplicationContext();
@@ -166,6 +191,20 @@ public final class RemoteProfileManager {
         } catch (Throwable ignored) {
         }
         return hotReloadFromStorage(appCtx);
+    }
+
+    /** Background-safe UI entry point for Reset Cache (zero Main Thread disk/JSON I/O). */
+    public static void resetToBundledDefaultsAsync(final Context context, final SyncCallback callback) {
+        if (context == null) return;
+        final Context appCtx = context.getApplicationContext();
+        EXEC.execute(new Runnable() {
+            @Override
+            public void run() {
+                EffectiveDriverConfig reset = resetToBundledDefaults(appCtx);
+                postCallback(callback, true, reset,
+                        "Сброшено к эталону v" + (reset != null ? reset.profileVersion : "1.0"));
+            }
+        });
     }
 
     /**
@@ -204,11 +243,13 @@ public final class RemoteProfileManager {
                     sp.edit().putLong(KEY_LAST_SYNC_TS, now).apply();
 
                     if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
+                        Log.i(TAG, "HTTP 304 Not Modified (ETag=" + etag + ") — cache untouched");
                         postCallback(callback, false, OemDriverRegistry.getActiveConfig(appCtx), "Профиль актуален (304)");
                         return;
                     }
                     if (code != HttpURLConnection.HTTP_OK) {
                         // Silent offline/404 fallback — never logs Error
+                        Log.i(TAG, "HTTP " + code + " — keeping local profile");
                         postCallback(callback, false, OemDriverRegistry.getActiveConfig(appCtx),
                                 "Локальный эталон (HTTP " + code + ")");
                         return;
@@ -234,6 +275,8 @@ public final class RemoteProfileManager {
                     }
 
                     EffectiveDriverConfig hot = hotReloadFromStorage(appCtx);
+                    Log.i(TAG, "HTTP 200 OK (ETag=" + (newEtag != null ? newEtag.trim() : "none")
+                            + ") -> atomic cache saved & hot-reloaded v" + hot.profileVersion);
                     postCallback(callback, true, hot, "Профиль обновлён до v" + hot.profileVersion);
                 } catch (Throwable silentOffline) {
                     // Silent offline fallback (0 Log.e!)

@@ -3,13 +3,13 @@
     "versionName":  "6.1.0-by-kaiser",
     "shortVersion":  "6.1.0",
     "apkUrl":  "https://kaistudio.ru/dl/Gemini_by_kaiser_v6.1.0.apk",
-    "apkSizeBytes":  9620494,
-    "sha256":  "38e17858b13eea3c457eb1c3044371d4c6de83451a5db7ec1ba45d0133df9bf0",
+    "apkSizeBytes":  9624590,
+    "sha256":  "c53e50241ca4b5c095f772543a1a96d15b8c4859f69cd5769dbc453dcc24bd35",
     "releasedAt":  "2026-12-08",
     "changelog":  [
-                      "Изолированные OEM-драйверы перехвата (v6.1.0): код Vivo (OriginOS), iQOO, OPPO / OnePlus / Realme (ColorOS) и Generic Android полностью разделён — на каждом аппарате работает строго один свой драйвер",
-                      "Облачные декларативные OEM-профили (kaistudio.ru/dl/oem-profiles-v1.json): мгновенные фиксы таймингов и перехватов под OriginOS 7 / ColorOS 17 / Google App 18.x с живым Hot-Reload и 100% офлайн-эталоном внутри APK",
-                      "Фиксы OPPO / ColorOS (v6.0.1): исправлено повторное открытие Circle to Search после выхода жестом «Назад», 5× ускоренное скрытие кошелька на 2× питании и защита Snap Key / Plus Key",
+                      "Отдельные модули перехвата под каждую марку (v6.1.0): для Vivo (OriginOS), iQOO, OPPO / OnePlus / Realme (ColorOS) и других Android-смартфонов теперь работает только свой драйвер — меньше нагрузки на батарею и ноль конфликтов между прошивками",
+                      "Облачные профили совместимости: при выходе новых обновлений OriginOS 7, ColorOS 17 или Google App настройки перехвата обновляются автоматически без переустановки приложения (и полностью работают без интернета)",
+                      "Ускорен старт и переключение вкладок, исправлен повторный запуск Circle to Search на OPPO / ColorOS после выхода жестом «Назад» и добавлена защита боковых кнопок Snap Key / Plus Key",
                       "Наш официальный Telegram-канал с обновлениями, советами и поддержкой: https://t.me/kaiStudi — вступайте!"
                   ]
 }

@@ -23,6 +23,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.widget.LinearLayout;
+import com.kaiserdev.geminitrigger.drivers.OemDriverRegistry;
 import android.widget.TextView;
 
 /**
@@ -178,7 +179,8 @@ public final class ModernShellRenderer {
     public static LinearLayout buildShellSwatchGrid(final Activity activity, final float dp,
                                                     final OnShellModeSelectedListener listener) {
         String savedMode = UiShellTheme.getSavedMode(activity);
-        String osAutoSub = RomProfile.isColorOs(activity) ? "ColorOS 17" : "OriginOS 7";
+        String osAutoSub = OemDriverRegistry.getActiveDriver(activity)
+                .getDisplayRomName(OemDriverRegistry.getFingerprint(activity));
 
         View swAuto = createThemeSwatchCard(
                 activity, dp, UiShellTheme.MODE_AUTO,

@@ -617,20 +617,22 @@ public class InfoActivity extends Activity {
         tvBrand.setSingleLine(true);
         brandCol.addView(tvBrand);
 
-        boolean isColorOs = RomProfile.isColorOs(this);
+        boolean colorAccent = OemDriverRegistry.getActiveDriver(this)
+                .getCapabilities(OemDriverRegistry.getActiveConfig(this))
+                .supportsColorOsFastWalletDismiss;
         TextView tvStyleBtn = new TextView(this);
         tvStyleBtn.setText("Стиль ▾");
         tvStyleBtn.setTextSize(10.5f);
         tvStyleBtn.setTypeface(AppTypography.semiBold(this));
-        tvStyleBtn.setTextColor(isColorOs ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_CYAN_ICE);
+        tvStyleBtn.setTextColor(colorAccent ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_CYAN_ICE);
         tvStyleBtn.setPadding(dpInt(8), dpInt(4), dpInt(8), dpInt(4));
         tvStyleBtn.setSingleLine(true);
         tvStyleBtn.setClickable(true);
         tvStyleBtn.setBackground(new EliteUiComponents.MachinedGlassDrawable(
                 dp, 999f,
-                isColorOs ? 0x2432D583 : 0x245B95FF,
-                isColorOs ? 0x1632D583 : 0x143B82F6,
-                isColorOs ? 0x4832D583 : 0x4867E8F9,
+                colorAccent ? 0x2432D583 : 0x245B95FF,
+                colorAccent ? 0x1632D583 : 0x143B82F6,
+                colorAccent ? 0x4832D583 : 0x4867E8F9,
                 0x14FFFFFF, 0x06FFFFFF
         ));
         EliteUiComponents.attachPressPhysics(tvStyleBtn, 0.94f);
@@ -2419,11 +2421,12 @@ public class InfoActivity extends Activity {
                     }
                 }
         );
-        int pushApps = OriginOsTweaksEngine.scanInstalledPushApps(this).size();
+        String killerShortClassic = getShortKillerLabel();
+        int cachedPushClassic = OriginOsTweaksEngine.getCachedPushAppsCountAsync(this, null);
         View tilePush = createCompactTileCard(
                 EliteUiComponents.ICON_BELL_BOOST,
-                "Фикс пушей PEM",
-                "Ускорение (" + pushApps + " прил.)",
+                "Фикс пушей " + killerShortClassic,
+                cachedPushClassic >= 0 ? ("Ускорение (" + cachedPushClassic + " прил.)") : "Ускорение уведомлений",
                 false,
                 new View.OnClickListener() {
                     @Override
@@ -2666,14 +2669,30 @@ public class InfoActivity extends Activity {
                         openAgpsDialogWithPermission();
                     }
                 });
-        int pushApps = OriginOsTweaksEngine.scanInstalledPushApps(this).size();
-        View tilePush = ModernShellRenderer.createChromaticTileCard(this, dp, EliteUiComponents.ICON_BELL_BOOST, EliteUiComponents.PAL_AMBER,
-                RomProfile.isColorOs(this) ? "Фикс пушей Athena" : "Фикс пушей PEM", "Ускорение (" + pushApps + " прил.)", new View.OnClickListener() {
+        String killerShortMod = getShortKillerLabel();
+        int cachedPushMod = OriginOsTweaksEngine.getCachedPushAppsCountAsync(this, null);
+        final ModernShellRenderer.TileRefs pushRefs = ModernShellRenderer.createChromaticTileCardWithRefs(
+                this, dp, EliteUiComponents.ICON_BELL_BOOST, EliteUiComponents.PAL_AMBER,
+                "Фикс пушей " + killerShortMod,
+                cachedPushMod >= 0 ? ("Ускорение (" + cachedPushMod + " прил.)") : "Ускорение уведомлений",
+                new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         GeminiPowerService.performHaptic(InfoActivity.this);
                         OriginOsLabDialogs.showPushBoosterDialog(InfoActivity.this);
                     }
                 });
+        View tilePush = pushRefs.card;
+        if (cachedPushMod < 0) {
+            OriginOsTweaksEngine.getCachedPushAppsCountAsync(this, new OriginOsTweaksEngine.IntCallback() {
+                @Override
+                public void onResult(int count) {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (pushRefs.tvSub != null) {
+                        pushRefs.tvSub.setText("Ускорение (" + count + " прил.)");
+                    }
+                }
+            });
+        }
         page.addView(createCompactGrid2Col(tileCloudDiag, tileRadar, tileAgps, tilePush));
 
         // SECTION 4: Hardware, Display & Tuning
@@ -2840,7 +2859,7 @@ public class InfoActivity extends Activity {
         shieldCol.setLayoutParams(shLp);
 
         TextView tvShieldTitle = new TextView(this);
-        tvShieldTitle.setText("Щит от выгрузки (" + (RomProfile.isColorOs(this) ? "ColorOS Athena" : "OriginOS PEM") + ")");
+        tvShieldTitle.setText("Щит от выгрузки (" + RomProfile.getOsShortLabel(this) + " " + getShortKillerLabel() + ")");
         AppTypography.applyRowTitle(tvShieldTitle);
         shieldCol.addView(tvShieldTitle);
 
@@ -3308,7 +3327,7 @@ public class InfoActivity extends Activity {
         shieldCol.setLayoutParams(shLp);
 
         TextView tvShieldTitle = new TextView(this);
-        tvShieldTitle.setText("Щит от выгрузки (" + (RomProfile.isColorOs(this) ? "Athena" : "PEM") + ")");
+        tvShieldTitle.setText("Щит от выгрузки (" + getShortKillerLabel() + ")");
         AppTypography.applyRowTitle(tvShieldTitle);
         shieldCol.addView(tvShieldTitle);
 
@@ -5661,6 +5680,13 @@ public class InfoActivity extends Activity {
         }
     }
 
+    private String getShortKillerLabel() {
+        String raw = OemDriverRegistry.getActiveDriver(this).getBatteryAndAntiSleepSpec().killerName;
+        if (raw == null || raw.isEmpty()) return "Doze";
+        int slash = raw.indexOf('/');
+        return slash > 0 ? raw.substring(0, slash).trim() : raw;
+    }
+
     private String formatSystemDriverPassportLine() {
         OemDriverRegistry.ResolutionResult res = OemDriverRegistry.ensureInitialized(this);
         EffectiveDriverConfig cfg = OemDriverRegistry.getActiveConfig(this);
@@ -5725,9 +5751,14 @@ public class InfoActivity extends Activity {
                 .setNeutralButton("Сбросить кэш", new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface dialog, int which) {
-                        EffectiveDriverConfig reset = RemoteProfileManager.resetToBundledDefaults(InfoActivity.this);
-                        refreshDriverProfileBadges();
-                        showObsidianBanner("Сброшено к эталону v" + (reset != null ? reset.profileVersion : "1.0"), true);
+                        RemoteProfileManager.resetToBundledDefaultsAsync(InfoActivity.this, new RemoteProfileManager.SyncCallback() {
+                            @Override
+                            public void onComplete(boolean updated, EffectiveDriverConfig activeConfig, String statusNote) {
+                                if (isFinishing() || isDestroyed()) return;
+                                refreshDriverProfileBadges();
+                                showObsidianBanner(statusNote, true);
+                            }
+                        });
                     }
                 })
                 .setNegativeButton("Закрыть", null)
@@ -6762,10 +6793,21 @@ public class InfoActivity extends Activity {
         AppTypography.applyRowTitle(tvT);
         col.addView(tvT);
 
-        int found = OriginOsTweaksEngine.scanInstalledPushApps(this).size();
-        TextView tvS = new TextView(this);
-        String killerName = RomProfile.isColorOs(this) ? "ColorOS Athena" : "Vivo PEM";
-        tvS.setText("Снять усыпление " + killerName + " для Telegram, банков и KaiAssist (" + found + " найд.)");
+        int cachedFound = OriginOsTweaksEngine.getCachedPushAppsCountAsync(this, null);
+        final TextView tvS = new TextView(this);
+        final String killerName = RomProfile.getOsShortLabel(this) + " " + getShortKillerLabel();
+        tvS.setText(cachedFound >= 0
+                ? ("Снять усыпление " + killerName + " для Telegram, банков и KaiAssist (" + cachedFound + " найд.)")
+                : ("Снять усыпление " + killerName + " для Telegram, банков и KaiAssist"));
+        if (cachedFound < 0) {
+            OriginOsTweaksEngine.getCachedPushAppsCountAsync(this, new OriginOsTweaksEngine.IntCallback() {
+                @Override
+                public void onResult(int count) {
+                    if (isFinishing() || isDestroyed()) return;
+                    tvS.setText("Снять усыпление " + killerName + " для Telegram, банков и KaiAssist (" + count + " найд.)");
+                }
+            });
+        }
         AppTypography.applyBody(tvS);
         tvS.setPadding(0, dpInt(2), 0, 0);
         col.addView(tvS);

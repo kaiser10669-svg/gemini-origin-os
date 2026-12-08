@@ -1,12 +1,14 @@
 package com.kaiserdev.geminitrigger.drivers;
 
 import android.content.Context;
+import android.os.Looper;
 import android.util.Log;
 import com.kaiserdev.geminitrigger.drivers.profile.EffectiveDriverConfig;
 import com.kaiserdev.geminitrigger.drivers.profile.RemoteProfileManager;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Automatic OEM detector, singleton driver router, and Hot-Reload coordinator.
@@ -125,7 +127,10 @@ public final class OemDriverRegistry {
     private static final Object LOCK = new Object();
     private static volatile ResolutionResult cachedResolution;
     private static volatile EffectiveDriverConfig cachedConfig;
+    private static volatile boolean localHydrated = false;
+    private static volatile boolean hydrationDispatched = false;
     private static volatile boolean loggedStartup = false;
+    private static final AtomicInteger HOT_RELOAD_SEQ = new AtomicInteger(0);
     private static final CopyOnWriteArrayList<ConfigUpdateListener> LISTENERS =
             new CopyOnWriteArrayList<ConfigUpdateListener>();
 
@@ -147,22 +152,75 @@ public final class OemDriverRegistry {
         return new ResolutionResult(new GenericAndroidDriver(), "fallback_generic", safeFp);
     }
 
+    private static boolean isOnMainThreadSafe() {
+        try {
+            Looper main = Looper.getMainLooper();
+            return main != null && Looper.myLooper() == main;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * Zero-jank initialization:
+     * - On Main Thread: resolves OEM driver instantly from Build/SystemProperties with ZERO disk I/O,
+     *   ZERO JSON parsing, and ZERO PackageManager IPC, then hydrates disk cache / assets in background!
+     * - On background thread: hydrates synchronously once and caches in memory.
+     */
     public static ResolutionResult ensureInitialized(Context context) {
         ResolutionResult res = cachedResolution;
         if (res != null) {
+            if (!localHydrated && !hydrationDispatched && context != null) {
+                hydrationDispatched = true;
+                RemoteProfileManager.hydrateLocalConfigAsync(context);
+            }
             return res;
         }
+        boolean onMain = isOnMainThreadSafe();
         synchronized (LOCK) {
             if (cachedResolution == null) {
-                DeviceFingerprint fp = DeviceFingerprint.fromAndroid(context);
-                ResolutionResult resolved = resolve(fp);
-                cachedResolution = resolved;
-                EffectiveDriverConfig cfg = RemoteProfileManager.loadBestLocalConfig(context, resolved.driver, fp);
-                cachedConfig = cfg;
-                logActiveDriverOnce(resolved, cfg);
+                if (onMain) {
+                    DeviceFingerprint fastFp = DeviceFingerprint.fromAndroidFast(context);
+                    ResolutionResult resolved = resolve(fastFp);
+                    cachedResolution = resolved;
+                    cachedConfig = EffectiveDriverConfig.fromDefaultsOnly(
+                            resolved.driver.getDriverId(),
+                            resolved.driver.getDefaultProfileSection()
+                    );
+                    if (context != null && !hydrationDispatched) {
+                        hydrationDispatched = true;
+                        RemoteProfileManager.hydrateLocalConfigAsync(context);
+                    }
+                } else {
+                    DeviceFingerprint fullFp = DeviceFingerprint.fromAndroidFull(context);
+                    ResolutionResult resolved = resolve(fullFp);
+                    cachedResolution = resolved;
+                    EffectiveDriverConfig cfg = RemoteProfileManager.loadBestLocalConfig(context, resolved.driver, fullFp);
+                    cachedConfig = cfg;
+                    localHydrated = true;
+                    hydrationDispatched = true;
+                    logActiveDriverOnce(resolved, cfg);
+                }
             }
             return cachedResolution;
         }
+    }
+
+    /** Called once from RemoteProfileManager's background executor to finish zero-jank cold-start hydration. */
+    public static void applyInitialHydratedState(ResolutionResult fullResolution, EffectiveDriverConfig cfg) {
+        if (fullResolution == null || cfg == null) return;
+        synchronized (LOCK) {
+            cachedResolution = fullResolution;
+            cachedConfig = cfg;
+            localHydrated = true;
+            hydrationDispatched = true;
+            logActiveDriverOnce(fullResolution, cfg);
+        }
+        notifyListeners(cfg);
+    }
+
+    public static int getHotReloadSeq() {
+        return HOT_RELOAD_SEQ.get();
     }
 
     public static OemInterceptionDriver getActiveDriver(Context context) {
@@ -189,9 +247,15 @@ public final class OemDriverRegistry {
     public static void applyProfileConfig(EffectiveDriverConfig newConfig) {
         if (newConfig == null) return;
         cachedConfig = newConfig;
+        localHydrated = true;
+        HOT_RELOAD_SEQ.incrementAndGet();
+        notifyListeners(newConfig);
+    }
+
+    private static void notifyListeners(EffectiveDriverConfig cfg) {
         for (ConfigUpdateListener l : LISTENERS) {
             try {
-                l.onProfileConfigUpdated(newConfig);
+                l.onProfileConfigUpdated(cfg);
             } catch (Throwable ignored) {
             }
         }

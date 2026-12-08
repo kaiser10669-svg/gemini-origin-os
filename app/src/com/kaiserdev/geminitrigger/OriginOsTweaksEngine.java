@@ -190,11 +190,42 @@ public final class OriginOsTweaksEngine {
     }
 
     private static volatile boolean torchActive = false;
+    private static volatile int cachedPushAppsCount = -1;
+
+    public interface IntCallback {
+        void onResult(int value);
+    }
 
     private OriginOsTweaksEngine() {
     }
 
     // ==================== 1. PUSH & DOZE BOOSTER ====================
+
+    /** Returns cached push-app count immediately (or -1) and refreshes off Main Thread. */
+    public static int getCachedPushAppsCountAsync(final Context context, final IntCallback cb) {
+        if (cachedPushAppsCount >= 0) {
+            return cachedPushAppsCount;
+        }
+        if (context != null) {
+            final Context appCtx = context.getApplicationContext();
+            EXECUTOR.execute(new Runnable() {
+                @Override
+                public void run() {
+                    final int count = scanInstalledPushApps(appCtx).size();
+                    cachedPushAppsCount = count;
+                    if (cb != null) {
+                        MAIN.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                cb.onResult(count);
+                            }
+                        });
+                    }
+                }
+            });
+        }
+        return -1;
+    }
 
     public static List<InstalledPushApp> scanInstalledPushApps(Context context) {
         List<InstalledPushApp> list = new ArrayList<InstalledPushApp>();
@@ -209,6 +240,7 @@ public final class OriginOsTweaksEngine {
             } catch (Throwable ignored) {
             }
         }
+        cachedPushAppsCount = list.size();
         return list;
     }
 
