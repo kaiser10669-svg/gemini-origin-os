@@ -564,6 +564,11 @@ public final class ColorOsOplusDriver implements OemInterceptionDriver {
     }
 
     @Override
+    public boolean isKeepAliveShieldDefaultOn() {
+        return true;
+    }
+
+    @Override
     public boolean openVoiceWakeupSettings(Context ctx) {
         String[][] comps = new String[][]{
                 {"com.heytap.speechassist", "com.heytap.speechassist.setting.VoiceWakeUpActivity"},

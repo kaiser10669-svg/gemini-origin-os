@@ -233,6 +233,11 @@ public final class GenericAndroidDriver implements OemInterceptionDriver {
     }
 
     @Override
+    public boolean isKeepAliveShieldDefaultOn() {
+        return false;
+    }
+
+    @Override
     public boolean openVoiceWakeupSettings(Context ctx) {
         if (OemSettingsHelper.tryStartAction(ctx, Settings.ACTION_VOICE_INPUT_SETTINGS)) return true;
         return OemSettingsHelper.tryStartAction(ctx, Settings.ACTION_SETTINGS);

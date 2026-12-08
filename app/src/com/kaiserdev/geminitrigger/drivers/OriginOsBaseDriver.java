@@ -462,6 +462,11 @@ public abstract class OriginOsBaseDriver implements OemInterceptionDriver {
     }
 
     @Override
+    public boolean isKeepAliveShieldDefaultOn() {
+        return false;
+    }
+
+    @Override
     public boolean openVoiceWakeupSettings(Context ctx) {
         String[][] comps = new String[][]{
                 {"com.vivo.voicewakeup", "com.vivo.voicewakeup.activities.WakeupSettingsActivity"},

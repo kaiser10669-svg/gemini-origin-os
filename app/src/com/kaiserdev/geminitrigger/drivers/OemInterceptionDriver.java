@@ -84,6 +84,9 @@ public interface OemInterceptionDriver {
 
     OemDriverCapabilities getCapabilities(EffectiveDriverConfig cfg);
 
+    /** Whether the foreground Keep-Alive shield should default to ON for this ROM family. */
+    boolean isKeepAliveShieldDefaultOn();
+
     boolean openVoiceWakeupSettings(Context ctx);
 
     boolean openPowerKeySettings(Context ctx);
