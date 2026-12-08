@@ -27,6 +27,7 @@ if ($LASTEXITCODE -ne 0) { throw "aapt2 compile failed" }
 
 Write-Host "2. AAPT2 link..."
 & "$buildTools\aapt2.exe" link -o "$outDir\unsigned.apk" -I $androidJar "$outDir\res.zip" `
+    -A "$repoRoot\app\assets" `
     -0 mp4 `
     --manifest $manifestPath `
     --java "$outDir\gen" `
@@ -118,9 +119,9 @@ $otaObj = [ordered]@{
     sha256       = $apkSha256
     releasedAt   = (Get-Date -Format "yyyy-MM-dd")
     changelog    = @(
-        "Фикс OPPO / ColorOS (v6.0.1): исправлено повторное открытие Circle to Search после закрытия жестом «Назад» (убран ложный ретрай CTS #2 / MiCTS на ColorOS + защита от остаточных событий кошелька и Breeno Touch при выходе)",
-        "Совет владельцам OPPO / ColorOS: вспышка кошелька на 2× кнопке питания сжата в ~5 раз. Для ещё большей скорости выберите «Быстро» в «Жесты → Двойное нажатие питания», а для 0 мс всегда работают Нижняя планка и Двойной тап по спинке",
-        "OTA-движок 2.0 + Доктор Gemini + Стеклянный виджет 4×1 Obsidian + Quiet Luxury дизайн OriginOS 7 / ColorOS 17 и полное сохранение классики v5.7.0",
+        "Изолированные OEM-драйверы перехвата (v6.1.0): код Vivo (OriginOS), iQOO, OPPO / OnePlus / Realme (ColorOS) и Generic Android полностью разделён — на каждом аппарате работает строго один свой драйвер",
+        "Облачные декларативные OEM-профили (kaistudio.ru/dl/oem-profiles-v1.json): мгновенные фиксы таймингов и перехватов под OriginOS 7 / ColorOS 17 / Google App 18.x с живым Hot-Reload и 100% офлайн-эталоном внутри APK",
+        "Фиксы OPPO / ColorOS (v6.0.1): исправлено повторное открытие Circle to Search после выхода жестом «Назад», 5× ускоренное скрытие кошелька на 2× питании и защита Snap Key / Plus Key",
         "Наш официальный Telegram-канал с обновлениями, советами и поддержкой: https://t.me/kaiStudi — вступайте!"
     )
 }

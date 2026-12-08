@@ -1,0 +1,272 @@
+import com.kaiserdev.geminitrigger.drivers.ColorOsOplusDriver;
+import com.kaiserdev.geminitrigger.drivers.DeviceFingerprint;
+import com.kaiserdev.geminitrigger.drivers.EventClassification;
+import com.kaiserdev.geminitrigger.drivers.GenericAndroidDriver;
+import com.kaiserdev.geminitrigger.drivers.OemDriverCapabilities;
+import com.kaiserdev.geminitrigger.drivers.OemDriverRegistry;
+import com.kaiserdev.geminitrigger.drivers.OriginOsIqooDriver;
+import com.kaiserdev.geminitrigger.drivers.OriginOsVivoDriver;
+import com.kaiserdev.geminitrigger.drivers.WalletDismissPolicy;
+import com.kaiserdev.geminitrigger.drivers.profile.EffectiveDriverConfig;
+import com.kaiserdev.geminitrigger.drivers.profile.ProfileMerger;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * Pure-JVM automated verification suite (December 2026 fixtures):
+ *  1) OemDriverRegistry routing across all 7 December 2026 flagship groups
+ *  2) Sub-profile & region detection (CN vs GLOBAL, OPPO/OnePlus/Realme unified ColorOS 17)
+ *  3) Strict OEM package & event isolation (zero foreign OEM leakage)
+ *  4) Remote Declarative OEM Profiles (ProfileMerger cascade, overrides isolation,
+ *     schemaVersion/malformed JSON rejection, clamping, kill-switches, Hot-Reload).
+ */
+public final class OemDriversAndProfileTest {
+
+    private static int passed = 0;
+
+    private static void check(boolean cond, String msg) {
+        if (!cond) {
+            throw new AssertionError("FAILED: " + msg);
+        }
+        passed++;
+    }
+
+    private static void checkEq(Object expected, Object actual, String msg) {
+        if (expected == null ? actual != null : !expected.equals(actual)) {
+            throw new AssertionError("FAILED: " + msg + " | expected=" + expected + " actual=" + actual);
+        }
+        passed++;
+    }
+
+    private static DeviceFingerprint fp(
+            String mfg, String brand, String model, int sdk, String region,
+            String vivoOs, String vivoDisp, String vivoOver,
+            String oplusRom, String miuiVer, String gsaVer, String... pkgs
+    ) {
+        Set<String> set = pkgs != null && pkgs.length > 0
+                ? new HashSet<String>(Arrays.asList(pkgs))
+                : Collections.<String>emptySet();
+        return new DeviceFingerprint(
+                mfg, brand, model, sdk, region,
+                vivoOs, vivoDisp, "", vivoOver,
+                oplusRom, "", "", miuiVer, gsaVer, set
+        );
+    }
+
+    public static void main(String[] args) throws Exception {
+        String bundledPath = args.length > 0 ? args[0] : "app/assets/oem_profiles_v1.json";
+        String serverPath = args.length > 1 ? args[1] : "server_kaistudio/dl/oem-profiles-v1.json";
+
+        String bundledJson = new String(Files.readAllBytes(Paths.get(bundledPath)), StandardCharsets.UTF_8);
+        String serverJson = new String(Files.readAllBytes(Paths.get(serverPath)), StandardCharsets.UTF_8);
+        checkEq(bundledJson.trim(), serverJson.trim(), "Bundled APK asset matches server_kaistudio/dl/oem-profiles-v1.json");
+
+        System.out.println("=== 1. December 2026 OemDriverRegistry Routing Tests (7 Flagship Groups) ===");
+
+        // Fixture 1: Vivo X500 Pro Max (CN OriginOS 7 / Android 17, API 37)
+        DeviceFingerprint vivoX500ProMaxCn = fp("vivo", "vivo", "V2605A", 37, "CN", "17.0", "OriginOS 7", "no", "", "", "17.85.10", "com.vivo.ai.copilot", "com.vivo.pem");
+        OemDriverRegistry.ResolutionResult r1 = OemDriverRegistry.resolve(vivoX500ProMaxCn);
+        check(r1.driver instanceof OriginOsVivoDriver, "[1] Vivo X500 Pro Max CN -> OriginOsVivoDriver");
+        checkEq("CN", r1.fingerprint.region, "[1] Region=CN");
+        checkEq("Vivo · OriginOS 7 (CN)", r1.driver.getCompactDriverBadge(vivoX500ProMaxCn), "[1] Badge");
+        System.out.println("  [1] PASS: " + OemDriverRegistry.formatDiagnosticLine(r1, null));
+
+        // Fixture 2: Vivo X500 & Vivo X300 Ultra (Global/EAEU OriginOS 7 / Android 17)
+        DeviceFingerprint vivoX500Global = fp("vivo", "vivo", "V2601", 37, "RU", "17.0", "OriginOS 7", "yes", "", "", "17.85.0", "com.vivo.ai.copilot");
+        DeviceFingerprint vivoX300UltraGlobal = fp("vivo", "vivo", "V2547", 37, "GLOBAL", "17.0", "OriginOS 7", "yes", "", "", "17.82.12", "com.vivo.ai.copilot");
+        OemDriverRegistry.ResolutionResult r2a = OemDriverRegistry.resolve(vivoX500Global);
+        OemDriverRegistry.ResolutionResult r2b = OemDriverRegistry.resolve(vivoX300UltraGlobal);
+        check(r2a.driver instanceof OriginOsVivoDriver && "GLOBAL".equals(r2a.fingerprint.region), "[2a] Vivo X500 Global -> OriginOsVivoDriver (GLOBAL)");
+        check(r2b.driver instanceof OriginOsVivoDriver && "GLOBAL".equals(r2b.fingerprint.region), "[2b] Vivo X300 Ultra Global -> OriginOsVivoDriver (GLOBAL)");
+        checkEq("Vivo · OriginOS 7 (GLOBAL)", r2a.driver.getCompactDriverBadge(vivoX500Global), "[2a] Badge");
+        System.out.println("  [2] PASS: " + OemDriverRegistry.formatDiagnosticLine(r2a, null) + " | " + r2b.driver.getCompactDriverBadge(vivoX300UltraGlobal));
+
+        // Fixture 3: iQOO 16 & iQOO 16s (OriginOS 7 / Android 17)
+        DeviceFingerprint iqoo16 = fp("vivo", "iQOO", "iQOO 16", 37, "CN", "17.0", "OriginOS 7", "no", "", "", "17.90.0", "com.vivo.ai.copilot", "com.iqoo.ultragamemode");
+        DeviceFingerprint iqoo16s = fp("vivo", "iQOO", "iQOO 16s", 37, "CN", "17.0", "OriginOS 7", "no", "", "", "17.90.0", "com.vivo.ai.copilot", "com.iqoo.secure");
+        OemDriverRegistry.ResolutionResult r3a = OemDriverRegistry.resolve(iqoo16);
+        OemDriverRegistry.ResolutionResult r3b = OemDriverRegistry.resolve(iqoo16s);
+        check(r3a.driver instanceof OriginOsIqooDriver, "[3a] iQOO 16 -> OriginOsIqooDriver");
+        check(r3b.driver instanceof OriginOsIqooDriver, "[3b] iQOO 16s -> OriginOsIqooDriver");
+        checkEq("iQOO · OriginOS 7 (CN)", r3a.driver.getCompactDriverBadge(iqoo16), "[3a] Badge");
+        System.out.println("  [3] PASS: " + OemDriverRegistry.formatDiagnosticLine(r3a, null));
+
+        // Fixture 4: OPPO Find X10 Pro Max & Find X9 Ultra (ColorOS 17 / Android 17)
+        DeviceFingerprint oppoFindX10 = fp("OPPO", "OPPO", "Find X10 Pro Max", 37, "CN", "", "", "", "V17.0.0", "", "17.95.0", "com.heytap.speechassist", "com.oplus.mindspace");
+        DeviceFingerprint oppoFindX9Ultra = fp("OPPO", "OPPO", "Find X9 Ultra", 36, "CN", "", "", "", "V17.0.0", "", "17.85.0", "com.heytap.speechassist", "com.oplus.battery");
+        OemDriverRegistry.ResolutionResult r4a = OemDriverRegistry.resolve(oppoFindX10);
+        OemDriverRegistry.ResolutionResult r4b = OemDriverRegistry.resolve(oppoFindX9Ultra);
+        check(r4a.driver instanceof ColorOsOplusDriver, "[4a] OPPO Find X10 Pro Max -> ColorOsOplusDriver");
+        check(r4b.driver instanceof ColorOsOplusDriver, "[4b] OPPO Find X9 Ultra -> ColorOsOplusDriver");
+        checkEq(ColorOsOplusDriver.SubProfile.OPPO, ColorOsOplusDriver.resolveSubProfile(oppoFindX10), "[4a] SubProfile=OPPO");
+        checkEq("OPPO · ColorOS 17 (CN)", r4a.driver.getCompactDriverBadge(oppoFindX10), "[4a] Badge");
+        System.out.println("  [4] PASS: " + OemDriverRegistry.formatDiagnosticLine(r4a, null));
+
+        // Fixture 5: OnePlus 16 (ColorOS 17) & OnePlus 15 (OxygenOS 16/17)
+        DeviceFingerprint onePlus16 = fp("OnePlus", "OnePlus", "OnePlus 16", 37, "CN", "", "", "", "V17.0.0", "", "17.90.0", "com.oplus.battery", "com.oplus.mindspace");
+        DeviceFingerprint onePlus15Global = fp("OnePlus", "OnePlus", "OnePlus 15", 36, "GLOBAL", "", "", "", "V16.0.0", "", "17.85.0", "com.oplus.battery");
+        OemDriverRegistry.ResolutionResult r5a = OemDriverRegistry.resolve(onePlus16);
+        OemDriverRegistry.ResolutionResult r5b = OemDriverRegistry.resolve(onePlus15Global);
+        check(r5a.driver instanceof ColorOsOplusDriver, "[5a] OnePlus 16 -> ColorOsOplusDriver");
+        check(r5b.driver instanceof ColorOsOplusDriver, "[5b] OnePlus 15 Global -> ColorOsOplusDriver");
+        checkEq(ColorOsOplusDriver.SubProfile.ONEPLUS, ColorOsOplusDriver.resolveSubProfile(onePlus16), "[5a] SubProfile=ONEPLUS");
+        checkEq("OnePlus · ColorOS 17 (CN)", r5a.driver.getCompactDriverBadge(onePlus16), "[5a] Badge");
+        checkEq("OnePlus · ColorOS 16 (GLOBAL)", r5b.driver.getCompactDriverBadge(onePlus15Global), "[5b] Badge");
+        System.out.println("  [5] PASS: " + OemDriverRegistry.formatDiagnosticLine(r5a, null) + " | " + r5b.driver.getCompactDriverBadge(onePlus15Global));
+
+        // Fixture 6: Realme GT 8 Pro (unified ColorOS 17 / Android 17)
+        DeviceFingerprint realmeGt8Pro = fp("realme", "realme", "RMX5010", 37, "CN", "", "", "", "V17.0.0", "", "17.88.0", "com.oplus.battery");
+        OemDriverRegistry.ResolutionResult r6 = OemDriverRegistry.resolve(realmeGt8Pro);
+        check(r6.driver instanceof ColorOsOplusDriver, "[6] Realme GT 8 Pro -> ColorOsOplusDriver");
+        checkEq(ColorOsOplusDriver.SubProfile.REALME, ColorOsOplusDriver.resolveSubProfile(realmeGt8Pro), "[6] SubProfile=REALME");
+        checkEq("ColorOS 17", r6.driver.getDisplayRomName(realmeGt8Pro), "[6] Unified ColorOS 17 ROM name");
+        checkEq("Realme · ColorOS 17 (CN)", r6.driver.getCompactDriverBadge(realmeGt8Pro), "[6] Badge");
+        System.out.println("  [6] PASS: " + OemDriverRegistry.formatDiagnosticLine(r6, null));
+
+        // Fixture 7: Xiaomi 18 (HyperOS 4.0 / Android 17) & Google Pixel -> GenericAndroidDriver
+        DeviceFingerprint xiaomi18 = fp("Xiaomi", "Xiaomi", "26111PN0DC", 37, "CN", "", "", "", "", "OS4.0.2.0", "17.90.0");
+        DeviceFingerprint pixel11 = fp("Google", "google", "Pixel 11 Pro", 37, "GLOBAL", "", "", "", "", "", "17.90.0");
+        OemDriverRegistry.ResolutionResult r7a = OemDriverRegistry.resolve(xiaomi18);
+        OemDriverRegistry.ResolutionResult r7b = OemDriverRegistry.resolve(pixel11);
+        check(r7a.driver instanceof GenericAndroidDriver, "[7a] Xiaomi 18 HyperOS 4.0 -> GenericAndroidDriver");
+        check(r7b.driver instanceof GenericAndroidDriver, "[7b] Google Pixel -> GenericAndroidDriver");
+        System.out.println("  [7] PASS: " + OemDriverRegistry.formatDiagnosticLine(r7a, null) + " | " + OemDriverRegistry.formatDiagnosticLine(r7b, null));
+
+        System.out.println("=== 2. Strict Isolation & Hardware Key Guards ===");
+        DeviceFingerprint vivoX300UltraCn = fp("vivo", "vivo", "V2547A", 37, "CN", "17.0", "OriginOS 7", "no", "", "", "17.82.12", "com.vivo.ai.copilot", "com.vivo.pem");
+        OemDriverRegistry.ResolutionResult rX300Cn = OemDriverRegistry.resolve(vivoX300UltraCn);
+        EffectiveDriverConfig cfgX300 = ProfileMerger.merge(
+                bundledJson, "bundled", rX300Cn.driver.getDriverId(), rX300Cn.driver.getDefaultProfileSection(), vivoX300UltraCn);
+        Set<String> vivoWatched = rX300Cn.driver.getWatchedPackages(cfgX300);
+        check(vivoWatched.contains("com.vivo.ai.copilot"), "Vivo watches com.vivo.ai.copilot");
+        check(vivoWatched.contains("com.vivo.wallet"), "Vivo watches com.vivo.wallet");
+        for (String p : vivoWatched) {
+            check(!p.contains("heytap") && !p.contains("oplus") && !p.contains("coloros") && !p.contains("finshell"),
+                    "Vivo watchedPackages has ZERO ColorOS/Oplus package: " + p);
+        }
+        checkEq(EventClassification.Kind.NONE,
+                rX300Cn.driver.classifyEvent("com.heytap.speechassist", "VoiceActivity", 32, false, cfgX300).kind,
+                "Vivo driver ignores OPPO Breeno");
+        checkEq(EventClassification.Kind.NATIVE_ASSISTANT_OVERLAY,
+                rX300Cn.driver.classifyEvent("com.vivo.ai.copilot", "com.vivo.ai.copilot.VoiceOverlay", 32, false, cfgX300).kind,
+                "Vivo driver intercepts Vivo Copilot");
+
+        EffectiveDriverConfig cfgOppoX10 = ProfileMerger.merge(
+                bundledJson, "bundled", r4a.driver.getDriverId(), r4a.driver.getDefaultProfileSection(), oppoFindX10);
+        Set<String> colorWatched = r4a.driver.getWatchedPackages(cfgOppoX10);
+        check(colorWatched.contains("com.heytap.speechassist"), "ColorOS watches Breeno");
+        check(colorWatched.contains("com.heytap.tas"), "ColorOS watches com.heytap.tas");
+        for (String p : colorWatched) {
+            check(!p.contains("vivo") && !p.contains("jovi") && !p.contains("iqoo"),
+                    "ColorOS watchedPackages has ZERO Vivo/iQOO package: " + p);
+        }
+        checkEq(EventClassification.Kind.NONE,
+                r4a.driver.classifyEvent("com.vivo.ai.copilot", "VoiceOverlay", 32, false, cfgOppoX10).kind,
+                "ColorOS driver ignores Vivo Copilot");
+        checkEq(EventClassification.Kind.HARDWARE_KEY_GUARD,
+                r4a.driver.classifyEvent("com.oplus.mindspace", "com.oplus.mindspace.SnapKeyActivity", 32, false, cfgOppoX10).kind,
+                "ColorOS protects Snap Key / AI Mind Space");
+        checkEq(EventClassification.Kind.WALLET_OVERLAY,
+                r4a.driver.classifyEvent("com.heytap.tas", "com.heytap.tas.NfcConsumeActivity", 32, false, cfgOppoX10).kind,
+                "ColorOS classifies NfcConsumeActivity as WALLET_OVERLAY");
+
+        WalletDismissPolicy vivoPol = rX300Cn.driver.getWalletDismissPolicy(1, true, cfgX300);
+        WalletDismissPolicy colorPol = r4a.driver.getWalletDismissPolicy(1, true, cfgOppoX10);
+        check(!vivoPol.frame0Back && !vivoPol.skipBlindCtsVerifyRetry && vivoPol.settleDelayMs == 180L,
+                "Vivo gold-standard WalletDismissPolicy preserved 100%");
+        check(colorPol.frame0Back && colorPol.skipBlindCtsVerifyRetry && colorPol.pollMs == 12L && colorPol.settleDelayMs == 90L,
+                "ColorOS X10 WalletDismissPolicy applies frame0Back + skipBlindCtsVerifyRetry + X10 override settle=90ms");
+        System.out.println("  [OK] Strict isolation & hardware key guards verified.");
+
+        System.out.println("=== 3. Cascading Remote Profile Merge & Override Isolation ===");
+        checkEq("1.0", cfgX300.profileVersion, "Vivo X300 CN profileVersion=1.0");
+        checkEq("bundled", cfgX300.source, "Vivo X300 CN source=bundled");
+        checkEq(0, cfgX300.appliedOverrides.size(), "Vivo X300 CN receives ZERO foreign overrides");
+        checkEq(30L, cfgX300.assistantSettleMs, "Vivo X300 CN assistantSettleMs=30");
+        checkEq(950L, cfgX300.micWaitMs, "Vivo X300 CN micWaitMs=950");
+
+        check(cfgOppoX10.appliedOverrides.contains("oppo_find_x9_x10_snap_key"), "OPPO Find X10 matched snap_key override");
+        checkEq(75L, cfgOppoX10.assistantSettleMs, "OPPO Find X10 assistantSettleMs=75");
+
+        EffectiveDriverConfig cfgOp16 = ProfileMerger.merge(
+                bundledJson, "bundled", r5a.driver.getDriverId(), r5a.driver.getDefaultProfileSection(), onePlus16);
+        check(cfgOp16.appliedOverrides.contains("oneplus_15_16_plus_key"), "OnePlus 16 matched plus_key override");
+        checkEq(60L, cfgOp16.walletBackRetryGapMs, "OnePlus 16 walletBackRetryGapMs=60");
+
+        EffectiveDriverConfig cfgRealme = ProfileMerger.merge(
+                bundledJson, "bundled", r6.driver.getDriverId(), r6.driver.getDefaultProfileSection(), realmeGt8Pro);
+        check(cfgRealme.appliedOverrides.contains("realme_gt8_pro_coloros17"), "Realme GT 8 Pro matched coloros17 override");
+        checkEq(80L, cfgRealme.assistantSettleMs, "Realme GT 8 Pro assistantSettleMs=80");
+
+        EffectiveDriverConfig cfgX500Global = ProfileMerger.merge(
+                bundledJson, "bundled", r2a.driver.getDriverId(), r2a.driver.getDefaultProfileSection(), vivoX500Global);
+        check(cfgX500Global.appliedOverrides.contains("vivo_x500_global_originos7"), "Vivo X500 Global matched override");
+        checkEq(35L, cfgX500Global.assistantSettleMs, "Vivo X500 Global assistantSettleMs=35");
+
+        DeviceFingerprint vivoGsa18 = fp("vivo", "vivo", "V2547A", 37, "CN", "17.0", "OriginOS 7", "no", "", "", "18.1.45", "com.vivo.ai.copilot");
+        EffectiveDriverConfig cfgGsa18 = ProfileMerger.merge(
+                bundledJson, "bundled", rX300Cn.driver.getDriverId(), rX300Cn.driver.getDefaultProfileSection(), vivoGsa18);
+        check(cfgGsa18.appliedOverrides.contains("google_app_18_mic_guard"), "Google App 18.1 matched mic guard override");
+        checkEq(1050L, cfgGsa18.micWaitMs, "Google App 18.1 micWaitMs=1050");
+
+        System.out.println("=== 4. Security, Validation, Clamping, Kill-Switch & Hot-Reload ===");
+        boolean rejectedBroken = false;
+        try {
+            ProfileMerger.parseAndValidateRoot("{broken json!!!");
+        } catch (Exception expected) {
+            rejectedBroken = true;
+        }
+        check(rejectedBroken, "Malformed JSON rejected cleanly");
+
+        boolean rejectedSchema = false;
+        try {
+            ProfileMerger.parseAndValidateRoot("{\"schemaVersion\": 2, \"profileVersion\": \"2.0\"}");
+        } catch (IllegalArgumentException expected) {
+            rejectedSchema = true;
+        }
+        check(rejectedSchema, "Incompatible schemaVersion=2 rejected cleanly");
+
+        String extremeJson = "{"
+                + "\"schemaVersion\": 1,"
+                + "\"profileVersion\": \"1.99-clamp-test\","
+                + "\"global\": {\"gemini\": {\"micWaitMs\": 999999, \"lockscreenTimeoutMs\": 12, \"maxMicClickAttempts\": 99}},"
+                + "\"drivers\": {\"originos_vivo\": {"
+                + "  \"timings\": {\"ctsDebounceMs\": 99999, \"assistantSettleMs\": 2},"
+                + "  \"featureFlags\": {\"killSwitchDoublePower\": true}"
+                + "}}"
+                + "}";
+        EffectiveDriverConfig clamped = ProfileMerger.merge(
+                extremeJson, "cloud", rX300Cn.driver.getDriverId(), rX300Cn.driver.getDefaultProfileSection(), vivoX300UltraCn);
+        checkEq(2500L, clamped.micWaitMs, "micWaitMs=999999 clamped to 2500");
+        checkEq(400L, clamped.lockscreenTimeoutMs, "lockscreenTimeoutMs=12 clamped to 400");
+        checkEq(3, clamped.maxMicClickAttempts, "maxMicClickAttempts=99 clamped to 3");
+        checkEq(1500L, clamped.ctsDebounceMs, "ctsDebounceMs=99999 clamped to 1500");
+        checkEq(15L, clamped.assistantSettleMs, "assistantSettleMs=2 clamped to 15");
+
+        OemDriverCapabilities killCaps = rX300Cn.driver.getCapabilities(clamped);
+        check(!killCaps.supportsDirectDoublePowerBridge && !killCaps.supportsDoublePowerWalletIntercept,
+                "killSwitchDoublePower disables DoublePowerBridge & Wallet intercept");
+
+        final AtomicReference<EffectiveDriverConfig> observed = new AtomicReference<EffectiveDriverConfig>();
+        OemDriverRegistry.ConfigUpdateListener listener = new OemDriverRegistry.ConfigUpdateListener() {
+            @Override
+            public void onProfileConfigUpdated(EffectiveDriverConfig newConfig) {
+                observed.set(newConfig);
+            }
+        };
+        OemDriverRegistry.addConfigUpdateListener(listener);
+        OemDriverRegistry.applyProfileConfig(clamped);
+        checkEq("1.99-clamp-test", observed.get().profileVersion, "Hot-reload delivered cloud config");
+        OemDriverRegistry.applyProfileConfig(cfgX300);
+        checkEq("1.0", observed.get().profileVersion, "Reset-to-bundled hot-reloaded v1.0");
+        OemDriverRegistry.removeConfigUpdateListener(listener);
+
+        System.out.println("ALL " + passed + " ASSERTIONS PASSED!");
+    }
+}

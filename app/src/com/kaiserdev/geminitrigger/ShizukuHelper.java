@@ -11,6 +11,8 @@ import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.provider.Settings;
 import android.util.Log;
+import com.kaiserdev.geminitrigger.drivers.OemDriverRegistry;
+import com.kaiserdev.geminitrigger.drivers.OemInterceptionDriver;
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -421,21 +423,12 @@ public class ShizukuHelper {
                     }
                     exec(appCtx, "settings put secure accessibility_enabled 1");
 
-                    String osName = RomProfile.getOsShortLabel(appCtx);
+                    OemInterceptionDriver activeDrv = OemDriverRegistry.getActiveDriver(appCtx);
+                    String osName = activeDrv.getDisplayRomName(OemDriverRegistry.getFingerprint(appCtx));
                     postProgress(callback, "Привязка кнопки питания " + osName + "...");
-                    exec(appCtx, "settings put secure long_press_power_key 1");
-                    exec(appCtx, "settings put global power_button_long_press 5");
-                    if (RomProfile.isColorOs(appCtx)) {
-                        exec(appCtx, "settings put system key_long_press_power_enable 1");
-                        exec(appCtx, "settings put secure key_long_press_power_enable 1");
-                        exec(appCtx, "settings put system quick_launch_voice_assistant 1");
-                        exec(appCtx, "settings put secure quick_launch_voice_assistant 1");
-                        exec(appCtx, "settings put secure oplus_customize_power_key_long_press 1");
-                    } else {
-                        exec(appCtx, "settings put system vivo_jovi_power_wakeup_switch 1");
-                        exec(appCtx, "settings put secure vivo_jovi_power_wakeup_switch 1");
-                        exec(appCtx, "settings put secure copilot_voicewakeup_feedback 0");
-                        exec(appCtx, "settings put secure setting_voice_mode 2");
+                    String oemCmd = activeDrv.buildShizukuPowerKeyCommands();
+                    if (oemCmd != null && !oemCmd.isEmpty()) {
+                        exec(appCtx, oemCmd);
                     }
 
                     // Wait briefly for Android AccessibilityManagerService to start GeminiPowerService

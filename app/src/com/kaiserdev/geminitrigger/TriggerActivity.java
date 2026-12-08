@@ -10,6 +10,8 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import com.kaiserdev.geminitrigger.drivers.OemDriverRegistry;
+import com.kaiserdev.geminitrigger.drivers.OemSettingsHelper;
 import java.io.PrintWriter;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -125,7 +127,7 @@ public class TriggerActivity extends Activity {
 
     /**
      * Temporarily restores neutral stock power-button / wakeup flags when Master Switch is paused,
-     * so Vivo native behavior works undisturbed without revoking Accessibility permissions.
+     * delegated to the active isolated OEM driver without touching foreign ROM keys.
      */
     public static void pauseSystemSettingsIfPermitted(final Context context) {
         if (context == null) {
@@ -142,26 +144,7 @@ public class TriggerActivity extends Activity {
                             != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                         return;
                     }
-                    ContentResolver cr = appCtx.getContentResolver();
-                    boolean isColorOs = RomProfile.isColorOs(appCtx);
-                    if (isColorOs) {
-                        putSecureIntIfChanged(cr, "oplus_customize_power_key_long_press", 0);
-                        putSecureIntIfChanged(cr, "key_long_press_power_enable", 0);
-                    } else {
-                        putSecureIntIfChanged(cr, "vivo_jovi_power_wakeup_switch", 0);
-                    }
-                    putGlobalIntIfChanged(cr, "power_button_long_press", 1);
-                    try {
-                        if (Settings.System.canWrite(appCtx)) {
-                            if (isColorOs) {
-                                putSystemIntIfChanged(cr, "key_long_press_power_enable", 0);
-                                putSystemIntIfChanged(cr, "quick_launch_voice_assistant", 0);
-                            } else {
-                                putSystemIntIfChanged(cr, "vivo_jovi_power_wakeup_switch", 0);
-                            }
-                        }
-                    } catch (Throwable ignored) {
-                    }
+                    OemDriverRegistry.getActiveDriver(appCtx).pausePowerKeySettings(appCtx);
                 } catch (Throwable ignored) {
                 }
             }
@@ -171,45 +154,13 @@ public class TriggerActivity extends Activity {
     private static void applySystemSettingsSync(Context context) {
         try {
             ContentResolver cr = context.getContentResolver();
-            String gsaService = "com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService";
-            String gsaRec = "com.google.android.googlequicksearchbox/com.google.android.voicesearch.serviceapi.GoogleRecognitionService";
-
-            // Only write settings if actually changed — avoids perturbing active VoiceInteraction / A11y bindings
-            putSecureStringIfChanged(cr, "assistant", gsaService);
-            putSecureStringIfChanged(cr, "voice_interaction_service", gsaService);
-            putSecureStringIfChanged(cr, "voice_recognition_service", gsaRec);
-            boolean isColorOs = RomProfile.isColorOs(context);
-            putSecureIntIfChanged(cr, "assist_structure_enabled", 1);
-            putSecureIntIfChanged(cr, "assist_screenshot_enabled", 1);
-            putGlobalIntIfChanged(cr, "power_button_long_press", 5);
-            if (isColorOs) {
-                putSecureIntIfChanged(cr, "long_press_power_key", 1);
-                putSecureIntIfChanged(cr, "key_long_press_power_enable", 1);
-                putSecureIntIfChanged(cr, "quick_launch_voice_assistant", 1);
-                putSecureIntIfChanged(cr, "oplus_customize_power_key_long_press", 1);
-            } else {
-                putSecureIntIfChanged(cr, "long_press_power_key", 1);
-                putSecureIntIfChanged(cr, "vivo.assistant.jovi.switch", 1);
-                putSecureIntIfChanged(cr, "vivo_jovi_power_wakeup_switch", 1);
-                putSecureIntIfChanged(cr, "copilot_voicewakeup_feedback", 0);
-                putSecureIntIfChanged(cr, "setting_voice_mode", 2);
-                putGlobalIntIfChanged(cr, "system_navigation_wake_up_switch", 1);
-            }
-
+            boolean canWriteSys = false;
             try {
-                if (Settings.System.canWrite(context)) {
-                    if (isColorOs) {
-                        putSystemIntIfChanged(cr, "key_long_press_power_enable", 1);
-                        putSystemIntIfChanged(cr, "quick_launch_voice_assistant", 1);
-                    } else {
-                        putSystemIntIfChanged(cr, "vivo_jovi_power_wakeup_switch", 1);
-                        putSystemIntIfChanged(cr, "voicewakeup_switch", 1);
-                        putSystemIntIfChanged(cr, "wakeup_enhancement_switch", 1);
-                        putSystemIntIfChanged(cr, "wakeup_enhance_enabled", 1);
-                    }
-                }
+                canWriteSys = Settings.System.canWrite(context);
             } catch (Throwable ignored) {
             }
+            // Isolated per-OEM restoration (Google VIS + allowlisted ROM power-key keys ONLY)
+            OemDriverRegistry.getActiveDriver(context).restoreVoiceInteractionAndPowerSettings(context, canWriteSys);
 
             String myService = "com.kaiserdev.geminitrigger/com.kaiserdev.geminitrigger.GeminiPowerService";
             String currentA11y = Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
@@ -238,41 +189,11 @@ public class TriggerActivity extends Activity {
         }
     }
 
-    private static void putSecureStringIfChanged(ContentResolver cr, String key, String value) {
-        try {
-            String cur = Settings.Secure.getString(cr, key);
-            if (!value.equals(cur)) {
-                Settings.Secure.putString(cr, key, value);
-            }
-        } catch (Throwable ignored) {
-        }
-    }
-
     private static void putSecureIntIfChanged(ContentResolver cr, String key, int value) {
         try {
             int cur = Settings.Secure.getInt(cr, key, Integer.MIN_VALUE);
             if (cur != value) {
                 Settings.Secure.putInt(cr, key, value);
-            }
-        } catch (Throwable ignored) {
-        }
-    }
-
-    private static void putGlobalIntIfChanged(ContentResolver cr, String key, int value) {
-        try {
-            int cur = Settings.Global.getInt(cr, key, Integer.MIN_VALUE);
-            if (cur != value) {
-                Settings.Global.putInt(cr, key, value);
-            }
-        } catch (Throwable ignored) {
-        }
-    }
-
-    private static void putSystemIntIfChanged(ContentResolver cr, String key, int value) {
-        try {
-            int cur = Settings.System.getInt(cr, key, Integer.MIN_VALUE);
-            if (cur != value) {
-                Settings.System.putInt(cr, key, value);
             }
         } catch (Throwable ignored) {
         }
@@ -323,14 +244,7 @@ public class TriggerActivity extends Activity {
                     != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 return false;
             }
-            ContentResolver cr = context.getContentResolver();
-            String gsaService = "com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService";
-            String gsaRec = "com.google.android.googlequicksearchbox/com.google.android.voicesearch.serviceapi.GoogleRecognitionService";
-            putSecureStringIfChanged(cr, "assistant", gsaService);
-            putSecureStringIfChanged(cr, "voice_interaction_service", gsaService);
-            putSecureStringIfChanged(cr, "voice_recognition_service", gsaRec);
-            putSecureIntIfChanged(cr, "assist_structure_enabled", 1);
-            putSecureIntIfChanged(cr, "assist_screenshot_enabled", 1);
+            OemSettingsHelper.restoreBaseGoogleVis(context.getContentResolver());
             return true;
         } catch (Throwable ignored) {
             return false;
@@ -517,6 +431,7 @@ public class TriggerActivity extends Activity {
         lastLaunchLocked = true;
         GeminiPowerService.notifyGeminiSessionStarted();
         launchGeminiIntentOnly(this, true, invType, flags);
+        long lockscreenFinishMs = OemDriverRegistry.getActiveConfig(this).lockscreenTimeoutMs;
         MAIN_HANDLER.postDelayed(new Runnable() {
             @Override
             public void run() {
@@ -525,7 +440,7 @@ public class TriggerActivity extends Activity {
                     overridePendingTransition(0, 0);
                 }
             }
-        }, 950L);
+        }, lockscreenFinishMs);
     }
 
     @Override

@@ -33,6 +33,9 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import com.kaiserdev.geminitrigger.drivers.OemDriverRegistry;
+import com.kaiserdev.geminitrigger.drivers.profile.EffectiveDriverConfig;
+import com.kaiserdev.geminitrigger.drivers.profile.RemoteProfileManager;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
@@ -58,6 +61,20 @@ public class InfoActivity extends Activity {
     private View tabGesturesView;
     private View tabLabView;
     private View tabSystemView;
+    private TextView tvSysRomDriver;
+    private TextView tvProfileRowSub;
+    private final OemDriverRegistry.ConfigUpdateListener uiProfileListener =
+            new OemDriverRegistry.ConfigUpdateListener() {
+                @Override
+                public void onProfileConfigUpdated(final EffectiveDriverConfig newConfig) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            refreshDriverProfileBadges();
+                        }
+                    });
+                }
+            };
     private EliteUiComponents.SegmentedDockView bottomDock;
 
     // Master 1-Click Switch UI (Top of Cockpit, synced with MasterToggleTileService)
@@ -261,6 +278,8 @@ public class InfoActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         configureEdgeToEdgeWindow();
+        OemDriverRegistry.ensureInitialized(this);
+        OemDriverRegistry.addConfigUpdateListener(uiProfileListener);
         TriggerActivity.ensureSystemSettingsIfPermitted(this);
 
         try {
@@ -3224,14 +3243,15 @@ public class InfoActivity extends Activity {
         titleRow.addView(tvVerBadge);
         verCol.addView(titleRow);
 
-        TextView tvSysRom = new TextView(this);
-        tvSysRom.setText(osNameSys + " · " + EliteUiComponents.getActiveOsDesignLabel());
-        tvSysRom.setTextSize(11.4f);
-        tvSysRom.setTypeface(AppTypography.regular(this));
-        tvSysRom.setTextColor(EliteUiComponents.COL_SECONDARY);
-        tvSysRom.setSingleLine(true);
-        tvSysRom.setPadding(0, dpInt(3), 0, 0);
-        verCol.addView(tvSysRom);
+        tvSysRomDriver = new TextView(this);
+        tvSysRomDriver.setText(formatSystemDriverPassportLine());
+        tvSysRomDriver.setTextSize(11.4f);
+        tvSysRomDriver.setTypeface(AppTypography.regular(this));
+        tvSysRomDriver.setTextColor(EliteUiComponents.COL_SECONDARY);
+        tvSysRomDriver.setSingleLine(true);
+        tvSysRomDriver.setEllipsize(TextUtils.TruncateAt.END);
+        tvSysRomDriver.setPadding(0, dpInt(3), 0, 0);
+        verCol.addView(tvSysRomDriver);
         idBanner.addView(verCol);
 
         idBanner.addView(ModernShellRenderer.createSupportIdCopyPill(this, dp, supportCode, new View.OnClickListener() {
@@ -3454,6 +3474,16 @@ public class InfoActivity extends Activity {
         extraSysContent.addView(createRowDivider(dpInt(64)));
         extraSysContent.addView(createUpdateNotifCheckRow());
         extraSysContent.addView(createRowDivider(dpInt(64)));
+        LinearLayout profileRow = ModernShellRenderer.createChromaticSheetNavRow(
+                this, dp, EliteUiComponents.ICON_CLOUD_DIAG, EliteUiComponents.PAL_CYAN,
+                "Облачный профиль перехвата", formatProfileRowSubtitle(), true, new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        HapticEngine.playClick(InfoActivity.this, v);
+                        showRemoteProfileDialog();
+                    }
+                });
+        tvProfileRowSub = findSubtitleTextView(profileRow);
+        extraSysContent.addView(profileRow);
         extraSysContent.addView(ModernShellRenderer.createChromaticSheetNavRow(
                 this, dp, EliteUiComponents.ICON_INFO_STUDIO, EliteUiComponents.PAL_CYAN,
                 "Что нового в v" + shortCurVer, "Список изменений релиза", true, new View.OnClickListener() {
@@ -4240,6 +4270,7 @@ public class InfoActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        OemDriverRegistry.removeConfigUpdateListener(uiProfileListener);
         binderRetryHandler.removeCallbacksAndMessages(null);
         EliteUiComponents.attachBreathingPulse(masterStatusDot, false);
         EliteUiComponents.TiltLightController.stop();
@@ -5630,10 +5661,90 @@ public class InfoActivity extends Activity {
         }
     }
 
+    private String formatSystemDriverPassportLine() {
+        OemDriverRegistry.ResolutionResult res = OemDriverRegistry.ensureInitialized(this);
+        EffectiveDriverConfig cfg = OemDriverRegistry.getActiveConfig(this);
+        return "Драйвер: " + res.driver.getCompactDriverBadge(res.fingerprint) + " · Профиль v" + cfg.profileVersion;
+    }
+
+    private String formatProfileRowSubtitle() {
+        EffectiveDriverConfig cfg = OemDriverRegistry.getActiveConfig(this);
+        String srcLabel = "cloud".equals(cfg.source) ? "Облако" : "Встроенный";
+        return "v" + cfg.profileVersion + " · " + srcLabel + " · обновить или сбросить";
+    }
+
+    private void refreshDriverProfileBadges() {
+        if (tvSysRomDriver != null) {
+            tvSysRomDriver.setText(formatSystemDriverPassportLine());
+        }
+        if (tvProfileRowSub != null) {
+            tvProfileRowSub.setText(formatProfileRowSubtitle());
+        }
+    }
+
+    private static TextView findSubtitleTextView(View root) {
+        try {
+            ViewGroup wrap = (ViewGroup) root;
+            ViewGroup row = (ViewGroup) wrap.getChildAt(0);
+            ViewGroup col = (ViewGroup) row.getChildAt(1);
+            View sub = col.getChildAt(1);
+            if (sub instanceof TextView) {
+                return (TextView) sub;
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private void showRemoteProfileDialog() {
+        OemDriverRegistry.ResolutionResult res = OemDriverRegistry.ensureInitialized(this);
+        EffectiveDriverConfig cfg = OemDriverRegistry.getActiveConfig(this);
+        String srcLabel = "cloud".equals(cfg.source) ? "Облачный кэш (kaistudio.ru)" : "Встроенный эталон APK";
+        String msg = "Драйвер: " + res.driver.getCompactDriverBadge(res.fingerprint)
+                + " (" + res.driver.getClass().getSimpleName() + ")\n"
+                + "Профиль: v" + cfg.profileVersion + " · " + srcLabel + "\n"
+                + "Патчи модели: " + cfg.formatOverridesSummary() + "\n"
+                + "Тайминги: mic=" + cfg.micWaitMs + " мс · settle=" + cfg.assistantSettleMs
+                + " мс · lock=" + cfg.lockscreenTimeoutMs + " мс";
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Профиль перехвата OEM")
+                .setMessage(msg)
+                .setPositiveButton("Обновить", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface dialog, int which) {
+                        RemoteProfileManager.syncIfDueAsync(InfoActivity.this, true, new RemoteProfileManager.SyncCallback() {
+                            @Override
+                            public void onComplete(boolean updated, EffectiveDriverConfig activeConfig, String statusNote) {
+                                if (isFinishing() || isDestroyed()) return;
+                                refreshDriverProfileBadges();
+                                showObsidianBanner(statusNote, updated);
+                            }
+                        });
+                    }
+                })
+                .setNeutralButton("Сбросить кэш", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface dialog, int which) {
+                        EffectiveDriverConfig reset = RemoteProfileManager.resetToBundledDefaults(InfoActivity.this);
+                        refreshDriverProfileBadges();
+                        showObsidianBanner("Сброшено к эталону v" + (reset != null ? reset.profileVersion : "1.0"), true);
+                    }
+                })
+                .setNegativeButton("Закрыть", null)
+                .show();
+    }
+
     private void checkUpdatesAndApplyUi(final boolean forceManual) {
         if (forceManual && tvUpdateSub != null) {
             tvUpdateSub.setText("Связь с kaistudio.ru...");
         }
+        RemoteProfileManager.syncIfDueAsync(this, forceManual, new RemoteProfileManager.SyncCallback() {
+            @Override
+            public void onComplete(boolean updated, EffectiveDriverConfig activeConfig, String statusNote) {
+                if (isFinishing() || isDestroyed()) return;
+                refreshDriverProfileBadges();
+            }
+        });
         AppUpdateManager.checkForUpdates(this, forceManual, forceManual ? "man" : "ui", new AppUpdateManager.CheckCallback() {
             @Override
             public void onResult(boolean ok, AppUpdateManager.UpdateInfo info, String errorMessage) {

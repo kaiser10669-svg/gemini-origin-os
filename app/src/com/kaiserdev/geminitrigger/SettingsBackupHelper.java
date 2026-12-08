@@ -7,6 +7,8 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.provider.Settings;
+import com.kaiserdev.geminitrigger.drivers.OemDriverRegistry;
+import com.kaiserdev.geminitrigger.drivers.profile.EffectiveDriverConfig;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -40,9 +42,19 @@ public final class SettingsBackupHelper {
         ShizukuHelper.State shizuku = ShizukuHelper.getState(context);
         boolean master = GeminiPowerService.isMasterEnabled(context);
 
+        OemDriverRegistry.ResolutionResult drvRes = OemDriverRegistry.ensureInitialized(context);
+        EffectiveDriverConfig profCfg = OemDriverRegistry.getActiveConfig(context);
+
         sb.append("=== KaiAssist · Диагностика ===\n");
         sb.append("ID поддержки (Support ID): ").append(TelemetryHelper.getSupportCode(context)).append("\n");
         sb.append("Версия APK: ").append(ver).append(" (code=").append(code).append(")\n");
+        sb.append("ActiveDriver: ").append(drvRes.driver.getClass().getSimpleName())
+                .append(" (").append(drvRes.driver.getCompactDriverBadge(drvRes.fingerprint))
+                .append(", id=").append(drvRes.driver.getDriverId())
+                .append(", match=").append(drvRes.matchReason).append(")\n");
+        sb.append("ProfileVersion: v").append(profCfg.profileVersion)
+                .append(" (").append(profCfg.source).append(")\n");
+        sb.append("AppliedOverrides: ").append(profCfg.formatOverridesSummary()).append("\n");
         sb.append("Оболочка / Модель: ").append(RomProfile.getOsShortLabel(context)).append(" · ")
                 .append(RomProfile.getAnalyticsDeviceModel()).append(" · SoC: ").append(hw.socName).append("\n");
         sb.append("Прошивка: ").append(hw.osDisplayId).append(" (Android ").append(Build.VERSION.RELEASE)
@@ -82,27 +94,7 @@ public final class SettingsBackupHelper {
     }
 
     private static String readPowerButtonSettingsSummary(Context context) {
-        try {
-            android.content.ContentResolver cr = context.getContentResolver();
-            String pblp = Settings.Global.getString(cr, "power_button_long_press");
-            String dur = Settings.Global.getString(cr, "power_button_long_press_duration_ms");
-            String lppk = Settings.Secure.getString(cr, "long_press_power_key");
-            String vis = Settings.Secure.getString(cr, "voice_interaction_service");
-            String visShort = (vis != null && vis.contains("GsaVoiceInteractionService")) ? "GoogleVIS" : String.valueOf(vis);
-            if (RomProfile.isColorOs(context)) {
-                String kSec = Settings.Secure.getString(cr, "key_long_press_power_enable");
-                String op = Settings.Secure.getString(cr, "oplus_customize_power_key_long_press");
-                return "pblp=" + pblp + ", dur=" + dur + ", lppk=" + lppk
-                        + ", colorKey=" + kSec + ", oplus=" + op + ", vis=" + visShort;
-            } else {
-                String jovi = Settings.Secure.getString(cr, "vivo_jovi_power_wakeup_switch");
-                String vmode = Settings.Secure.getString(cr, "setting_voice_mode");
-                return "pblp=" + pblp + ", dur=" + dur + ", lppk=" + lppk
-                        + ", jovi=" + jovi + ", vmode=" + vmode + ", vis=" + visShort;
-            }
-        } catch (Throwable ignored) {
-            return "unavailable";
-        }
+        return OemDriverRegistry.getActiveDriver(context).readPowerButtonSettingsSummary(context);
     }
 
     public static boolean copyToClipboard(Context context, String label, String text) {

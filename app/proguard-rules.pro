@@ -158,6 +158,9 @@
 -dontwarn android.os.IInterface
 -dontwarn android.view.IWindowManager
 
+# Keep isolated OEM interception drivers & Remote Declarative Profiles (class names used in diagnostics/logs)
+-keep class com.kaiserdev.geminitrigger.drivers.** { *; }
+
 # Keep R resource identifiers referenced dynamically
 -keepclassmembers class **.R$* {
     public static <fields>;

@@ -37,6 +37,13 @@ import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
+import com.kaiserdev.geminitrigger.drivers.EventClassification;
+import com.kaiserdev.geminitrigger.drivers.OemDriverCapabilities;
+import com.kaiserdev.geminitrigger.drivers.OemDriverRegistry;
+import com.kaiserdev.geminitrigger.drivers.OemInterceptionDriver;
+import com.kaiserdev.geminitrigger.drivers.WalletDismissPolicy;
+import com.kaiserdev.geminitrigger.drivers.profile.EffectiveDriverConfig;
+import com.kaiserdev.geminitrigger.drivers.profile.RemoteProfileManager;
 import java.io.File;
 import java.io.FileDescriptor;
 import java.io.FileOutputStream;
@@ -54,6 +61,56 @@ public class GeminiPowerService extends AccessibilityService {
 
     public static volatile GeminiPowerService instance;
     public static volatile Runnable statusListener;
+
+    // Isolated OEM interception driver & live Hot-Reload profile (strictly ONE driver per device)
+    private volatile OemInterceptionDriver activeDriver;
+    private volatile EffectiveDriverConfig activeProfile;
+    private volatile Set<String> activeWatchedPackages = Collections.emptySet();
+    private volatile int profileHotReloadCount = 0;
+    private final OemDriverRegistry.ConfigUpdateListener profileUpdateListener =
+            new OemDriverRegistry.ConfigUpdateListener() {
+                @Override
+                public void onProfileConfigUpdated(final EffectiveDriverConfig newConfig) {
+                    if (newConfig == null) return;
+                    activeProfile = newConfig;
+                    profileHotReloadCount++;
+                    OemInterceptionDriver drv = activeDriver;
+                    if (drv != null) {
+                        activeWatchedPackages = drv.getWatchedPackages(newConfig);
+                    }
+                    handler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            applyTriggerConfigsInternal();
+                            Runnable cb = statusListener;
+                            if (cb != null) cb.run();
+                        }
+                    });
+                }
+            };
+
+    private OemInterceptionDriver driver() {
+        OemInterceptionDriver d = activeDriver;
+        if (d == null) {
+            OemDriverRegistry.ResolutionResult res = OemDriverRegistry.ensureInitialized(this);
+            d = res.driver;
+            activeDriver = d;
+            EffectiveDriverConfig cfg = OemDriverRegistry.getActiveConfig(this);
+            activeProfile = cfg;
+            activeWatchedPackages = d.getWatchedPackages(cfg);
+        }
+        return d;
+    }
+
+    private EffectiveDriverConfig profile() {
+        EffectiveDriverConfig c = activeProfile;
+        if (c == null) {
+            driver();
+            c = activeProfile;
+        }
+        return c;
+    }
+
     private long lastTriggerTime = 0L;
     private long lastGeminiOpenTime = 0L;
     private long lastCtsTriggerTime = 0L;
@@ -199,7 +256,8 @@ public class GeminiPowerService extends AccessibilityService {
         if (context == null) {
             return false;
         }
-        boolean defaultOn = RomProfile.isColorOs(context);
+        boolean defaultOn = OemInterceptionDriver.DRIVER_COLOROS_OPLUS.equals(
+                OemDriverRegistry.getActiveDriver(context).getDriverId());
         return isPrefEnabled(context, PREF_KEEP_ALIVE_SHIELD, defaultOn);
     }
 
@@ -422,7 +480,7 @@ public class GeminiPowerService extends AccessibilityService {
     }
 
     public static boolean isPackageExcluded(Context context, String pkg) {
-        if (pkg == null || pkg.isEmpty() || isSystemOrOverlayPackage(pkg)) {
+        if (pkg == null || pkg.isEmpty() || isSystemOrOverlayPkg(context, pkg)) {
             return false;
         }
         Set<String> cached = excludedPackagesCache;
@@ -463,7 +521,7 @@ public class GeminiPowerService extends AccessibilityService {
     }
 
     public static boolean isBottomPillPackageExcluded(Context context, String pkg) {
-        if (pkg == null || pkg.isEmpty() || isNonReturnableSystemPackage(pkg)) {
+        if (pkg == null || pkg.isEmpty() || isNonReturnableSystemPkg(context, pkg)) {
             return false;
         }
         Set<String> cached = bottomPillExcludedPackagesCache;
@@ -474,79 +532,16 @@ public class GeminiPowerService extends AccessibilityService {
         return cached != null && cached.contains(pkg);
     }
 
-    private static boolean isCameraPackage(String pkg) {
-        return RomProfile.isCameraPackage(pkg);
+    private static boolean isSystemOrOverlayPkg(Context ctx, String pkg) {
+        return OemDriverRegistry.getActiveDriver(ctx).isSystemOrOverlayPackage(pkg, OemDriverRegistry.getActiveConfig(ctx));
     }
 
-    private static boolean isVtouchScannerOrIgnoredClass(String cls) {
-        if (cls == null || cls.isEmpty()) {
-            return false;
-        }
-        String c = cls.toLowerCase(Locale.ROOT);
-        return c.contains("scan")
-                || c.contains("camera")
-                || c.contains("qr")
-                || c.contains("barcode")
-                || c.contains("code")
-                || c.contains("doc")
-                || c.contains("ocr")
-                || c.contains("card")
-                || c.contains("translate")
-                || c.contains("photo")
-                || c.contains("gallery")
-                || c.contains("album")
-                || c.contains("lens")
-                || c.contains("identify")
-                || c.contains("vision")
-                || c.contains("shoot")
-                || c.contains("capture")
-                || c.contains("picker")
-                || c.contains("setting")
-                || c.contains("faq")
-                || c.contains("pref")
-                || c.contains("perm")
-                || c.contains("dialog")
-                || c.contains("toast");
-    }
-
-    private static boolean isCopilotOfflineOrSettingsClass(String cls) {
-        if (cls == null || cls.isEmpty()) {
-            return false;
-        }
-        String c = cls.toLowerCase(Locale.ROOT);
-        // Strictly filter ONLY settings/preferences/explicit local-model download/chat activities.
-        // NEVER filter "wakeup", "bluelm", "manager", "model", "guide", "permission", "agreement",
-        // "onboarding", "training" — OriginOS 5/6 Copilot's 0.5s power-hold overlay can use those!
-        return c.contains("setting")
-                || c.contains("preference")
-                || c.contains("voicewakeupactivity")
-                || c.contains("localmodel")
-                || c.contains("offlinemodel")
-                || c.contains("modeldownload")
-                || c.contains("chatactivity");
-    }
-
-    private static boolean isSystemOrOverlayPackage(String pkg) {
-        if (pkg == null || pkg.isEmpty()) {
-            return true;
-        }
-        return "com.android.systemui".equals(pkg)
-                || "com.vivo.upslide".equals(pkg)
-                || "com.vivo.frameworkui".equals(pkg)
-                || "com.vivo.aiengine".equals(pkg)
-                || "com.vivo.bluelm".equals(pkg)
-                || "com.kaiserdev.geminitrigger".equals(pkg)
-                || RomProfile.isScreenTouchPackage(pkg)
-                || RomProfile.isNativeWalletPackage(pkg)
-                || RomProfile.isNativeAssistantPackage(pkg);
+    private static boolean isNonReturnableSystemPkg(Context ctx, String pkg) {
+        return OemDriverRegistry.getActiveDriver(ctx).isNonReturnableSystemPackage(pkg, OemDriverRegistry.getActiveConfig(ctx));
     }
 
     public static void performHaptic(Context context) {
         HapticEngine.playClick(context);
-    }
-
-    private static boolean isVivoCopilotPackage(String pkg) {
-        return RomProfile.isNativeAssistantPackage(pkg);
     }
 
     private void setupAudioRecordingMonitor() {
@@ -599,24 +594,21 @@ public class GeminiPowerService extends AccessibilityService {
     }
 
     /**
-     * Checks strictly for an active, UNSILENCED VOICE_RECOGNITION stream.
-     * Vivo Copilot uses AudioSource.MIC (1), whereas Google Gemini exclusively uses
-     * AudioSource.VOICE_RECOGNITION (6). Filtering strictly on VOICE_RECOGNITION + !isClientSilenced()
-     * prevents Vivo Copilot's transient mic capture from falsely confirming Gemini's mic!
+     * Checks strictly for an active, UNSILENCED voice recognition stream matching the active
+     * profile's allowedVoiceAudioSources while excluding ignoredAudioSources (e.g. AudioSource.MIC=1).
      */
     private boolean isGeminiVoiceRecordingActive(List<AudioRecordingConfiguration> configs) {
         if (configs == null || configs.isEmpty()) {
             return false;
         }
+        EffectiveDriverConfig cfg = profile();
         for (AudioRecordingConfiguration c : configs) {
             if (c != null) {
                 int src = c.getClientAudioSource();
-                // Recognize Gemini/Google App voice sources (VOICE_RECOGNITION=6, VOICE_COMMUNICATION=7,
-                // UNPROCESSED=9, HOTWORD=1999) while still excluding Vivo Copilot's AudioSource.MIC (1).
-                if (src == MediaRecorder.AudioSource.VOICE_RECOGNITION
-                        || src == MediaRecorder.AudioSource.VOICE_COMMUNICATION
-                        || src == MediaRecorder.AudioSource.UNPROCESSED
-                        || src == 1999) {
+                if (cfg.ignoredAudioSources.contains(src)) {
+                    continue;
+                }
+                if (cfg.allowedVoiceAudioSources.contains(src)) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && c.isClientSilenced()) {
                         continue;
                     }
@@ -664,7 +656,8 @@ public class GeminiPowerService extends AccessibilityService {
                     return;
                 }
 
-                boolean barReady = hasVisibleNodeWithId(root, ID_MIC_BUTTON)
+                EffectiveDriverConfig cfg = profile();
+                boolean barReady = hasAnyVisibleNodeWithIds(root, cfg.micViewIds)
                         || hasVisibleNodeWithId(root, ID_TEXT_QUERY);
                 if (!barReady) {
                     handler.postDelayed(this, 160L);
@@ -676,18 +669,18 @@ public class GeminiPowerService extends AccessibilityService {
                 }
                 long visibleMs = now - floatyVisibleSinceTime;
 
-                // Give Google App 17.80+ native VoiceInteraction 950ms AFTER FloatyActivity renders to open AudioRecord.
+                // Give Google App 17.80+ / 18.x native VoiceInteraction profile.micWaitMs AFTER FloatyActivity renders.
                 // Never click the mic button prematurely or twice (clicking while active toggles the mic OFF!).
-                if (visibleMs < 950L) {
+                if (visibleMs < cfg.micWaitMs) {
                     handler.postDelayed(this, 180L);
                     return;
                 }
 
-                // Fallback: FloatyActivity has been visible >= 950ms and VOICE_RECOGNITION is still OFF
-                if (micAttemptCount < 1 && !checkIfRecordingActive()) {
+                // Fallback: FloatyActivity has been visible >= micWaitMs and VOICE_RECOGNITION is still OFF
+                if (micAttemptCount < cfg.maxMicClickAttempts && !checkIfRecordingActive()) {
                     micAttemptCount++;
                     if (activateMicButtonNode(root, false)) {
-                        lastPlaybackStatus = "mic_action_click_1";
+                        lastPlaybackStatus = "mic_action_click_" + micAttemptCount;
                     }
                 }
             } finally {
@@ -796,43 +789,68 @@ public class GeminiPowerService extends AccessibilityService {
         return null;
     }
 
+    private boolean hasAnyVisibleNodeWithIds(AccessibilityNodeInfo root, List<String> viewIds) {
+        if (root == null) return false;
+        if (viewIds != null && !viewIds.isEmpty()) {
+            for (int i = 0; i < viewIds.size(); i++) {
+                if (hasVisibleNodeWithId(root, viewIds.get(i))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return hasVisibleNodeWithId(root, ID_MIC_BUTTON);
+    }
+
+    private boolean matchesListeningKeyword(String descLower, List<String> keywords) {
+        if (descLower == null || descLower.isEmpty() || keywords == null) {
+            return false;
+        }
+        for (int i = 0; i < keywords.size(); i++) {
+            String kw = keywords.get(i);
+            if (kw != null && !kw.isEmpty() && descLower.contains(kw.toLowerCase(Locale.ROOT))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private boolean activateMicButtonNode(AccessibilityNodeInfo root, boolean dispatchGestureAtBounds) {
         if (checkIfRecordingActive()) {
             return false;
         }
+        EffectiveDriverConfig cfg = profile();
+        List<String> candidateIds = (cfg.micViewIds != null && !cfg.micViewIds.isEmpty())
+                ? cfg.micViewIds
+                : Collections.singletonList(ID_MIC_BUTTON);
         try {
-            List<AccessibilityNodeInfo> nodes = root.findAccessibilityNodeInfosByViewId(ID_MIC_BUTTON);
-            if (nodes != null && !nodes.isEmpty()) {
-                for (AccessibilityNodeInfo n : nodes) {
-                    if (n != null) {
-                        if (n.isVisibleToUser() && n.isEnabled()) {
-                            CharSequence cd = n.getContentDescription();
-                            if (cd != null) {
-                                String d = cd.toString().toLowerCase(Locale.ROOT);
-                                if (d.contains("stop") || d.contains("listening") || d.contains("cancel")
-                                        || d.contains("останов") || d.contains("слуша") || d.contains("отмен")) {
+            for (int idx = 0; idx < candidateIds.size(); idx++) {
+                List<AccessibilityNodeInfo> nodes = root.findAccessibilityNodeInfosByViewId(candidateIds.get(idx));
+                if (nodes != null && !nodes.isEmpty()) {
+                    for (AccessibilityNodeInfo n : nodes) {
+                        if (n != null) {
+                            if (n.isVisibleToUser() && n.isEnabled()) {
+                                CharSequence cd = n.getContentDescription();
+                                if (cd != null && matchesListeningKeyword(cd.toString().toLowerCase(Locale.ROOT), cfg.listeningKeywords)) {
                                     micConfirmedActive = true;
                                     lastPlaybackStatus = "mic_already_listening";
                                     n.recycle();
                                     return false;
                                 }
-                            }
-                            Rect bounds = new Rect();
-                            n.getBoundsInScreen(bounds);
-                            boolean validBounds = bounds.width() >= 60 && bounds.height() >= 60
-                                    && bounds.centerX() > 0 && bounds.centerY() > 0;
-                            boolean result;
-                            if (dispatchGestureAtBounds && validBounds) {
-                                result = tapCoordinates(bounds.centerX(), bounds.centerY());
+                                Rect bounds = new Rect();
+                                n.getBoundsInScreen(bounds);
+                                boolean validBounds = bounds.width() >= 60 && bounds.height() >= 60
+                                        && bounds.centerX() > 0 && bounds.centerY() > 0;
+                                boolean result = (dispatchGestureAtBounds && validBounds)
+                                        ? tapCoordinates(bounds.centerX(), bounds.centerY())
+                                        : n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                                n.recycle();
+                                if (result) {
+                                    return true;
+                                }
                             } else {
-                                result = n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                                n.recycle();
                             }
-                            n.recycle();
-                            if (result) {
-                                return true;
-                            }
-                        } else {
-                            n.recycle();
                         }
                     }
                 }
@@ -846,12 +864,9 @@ public class GeminiPowerService extends AccessibilityService {
                 micDesc.getBoundsInScreen(bounds);
                 boolean validBounds = bounds.width() >= 60 && bounds.height() >= 60
                         && bounds.centerX() > 0 && bounds.centerY() > 0;
-                boolean result;
-                if (dispatchGestureAtBounds && validBounds) {
-                    result = tapCoordinates(bounds.centerX(), bounds.centerY());
-                } else {
-                    result = micDesc.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-                }
+                boolean result = (dispatchGestureAtBounds && validBounds)
+                        ? tapCoordinates(bounds.centerX(), bounds.centerY())
+                        : micDesc.performAction(AccessibilityNodeInfo.ACTION_CLICK);
                 micDesc.recycle();
                 return result;
             }
@@ -1115,10 +1130,9 @@ public class GeminiPowerService extends AccessibilityService {
                 if (cb != null) handler.post(cb);
                 return;
             }
-            // ColorOS isolates Omni/CTS windows from Accessibility getWindows() — never fire a blind
-            // second invokeCircleToSearch() or MiCTS on top of an already-accepted VIS session,
-            // or dismissing CTS #1 with Back will immediately reveal a queued CTS #2!
-            if (RomProfile.isColorOs(GeminiPowerService.this)) {
+            // Some OEMs (e.g. ColorOS) isolate Omni/CTS windows from Accessibility getWindows() —
+            // skip blind retry when policy declares skipBlindCtsVerifyRetry so Back never reopens CTS #2!
+            if (profile().skipBlindCtsVerifyRetry) {
                 lastCtsStatus = "cts_verified_ok";
                 Runnable cb = statusListener;
                 if (cb != null) handler.post(cb);
@@ -1147,8 +1161,7 @@ public class GeminiPowerService extends AccessibilityService {
         pendingCtsRetryCount = 0;
         pendingCtsVerifySource = source != null ? source : "";
         handler.removeCallbacks(ctsVerifyRetryRunnable);
-        // ColorOS hides Omni root from getWindows(); skip blind retry so CTS never double-opens on Back!
-        if (RomProfile.isColorOs(this)) {
+        if (profile().skipBlindCtsVerifyRetry) {
             lastCtsStatus = "cts_verified_ok";
             return;
         }
@@ -1553,7 +1566,10 @@ public class GeminiPowerService extends AccessibilityService {
             return;
         }
         final Context appCtx = context.getApplicationContext();
-        if (!isMasterEnabled(appCtx) || !isPrefEnabled(appCtx, PREF_WALLET_CTS, true)) {
+        OemInterceptionDriver drv = OemDriverRegistry.getActiveDriver(appCtx);
+        EffectiveDriverConfig cfg = OemDriverRegistry.getActiveConfig(appCtx);
+        if (!isMasterEnabled(appCtx) || !isPrefEnabled(appCtx, PREF_WALLET_CTS, true)
+                || !drv.getCapabilities(cfg).supportsDirectDoublePowerBridge) {
             return;
         }
         final GeminiPowerService svc = instance;
@@ -1620,7 +1636,8 @@ public class GeminiPowerService extends AccessibilityService {
         walletCtsEnabledCache = isPrefEnabled(this, PREF_WALLET_CTS, true);
         vtouchCtsEnabledCache = isPrefEnabled(this, PREF_VTOUCH_CTS, true);
         boolean activeAndAllowed = masterEnabledCache && !foregroundAppBlacklisted;
-        syncDoublePowerBridgeComponent(this, masterEnabledCache && walletCtsEnabledCache && !RomProfile.isColorOs(this));
+        OemDriverCapabilities caps = driver().getCapabilities(profile());
+        syncDoublePowerBridgeComponent(this, masterEnabledCache && walletCtsEnabledCache && caps.supportsDirectDoublePowerBridge);
         boolean interactive = activeAndAllowed && isScreenInteractiveNow() && !isKeyguardLockedNow();
         if (backTapDetector != null) {
             boolean backTapOn = activeAndAllowed && isPrefEnabled(this, PREF_BACK_TAP_CTS, false);
@@ -1782,6 +1799,7 @@ public class GeminiPowerService extends AccessibilityService {
             if (AppUpdateManager.isBackgroundCheckDue(GeminiPowerService.this)) {
                 UpdateNotificationHelper.checkAndNotifyInBackground(GeminiPowerService.this, false);
             }
+            RemoteProfileManager.syncIfDueAsync(GeminiPowerService.this, false, null);
             // Poll every 10 min of uptime; real interval is enforced by wall-clock System.currentTimeMillis()
             handler.postDelayed(this, 10L * 60L * 1000L);
         }
@@ -1935,9 +1953,11 @@ public class GeminiPowerService extends AccessibilityService {
                     reconcileInteractiveTriggers(fromUserPresent);
                     // Handle AOD fingerprint / Face Unlock / OriginOS keyguard dismissal races
                     scheduleStaggeredUnlockReconcile();
-                    if ((fromUserPresent || !isKeyguardLockedNow()) && masterEnabledCache
-                            && AppUpdateManager.isBackgroundCheckDue(GeminiPowerService.this)) {
-                        UpdateNotificationHelper.checkAndNotifyInBackground(GeminiPowerService.this, false);
+                    if ((fromUserPresent || !isKeyguardLockedNow()) && masterEnabledCache) {
+                        if (AppUpdateManager.isBackgroundCheckDue(GeminiPowerService.this)) {
+                            UpdateNotificationHelper.checkAndNotifyInBackground(GeminiPowerService.this, false);
+                        }
+                        RemoteProfileManager.syncIfDueAsync(GeminiPowerService.this, false, null);
                     }
                 }
             }
@@ -2117,12 +2137,17 @@ public class GeminiPowerService extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
+        OemDriverRegistry.ensureInitialized(this);
+        driver();
+        OemDriverRegistry.addConfigUpdateListener(profileUpdateListener);
+        OemDriverRegistry.logActiveDriverSummary(this);
         TelemetryHelper.ensureInitialized(this);
         boolean masterOn = isMasterEnabled(this);
         getExcludedPackages(this);
         VoiceAssistInvoker.warmUp();
         applyMasterSwitchStateInternal(masterOn);
         seedInitialForegroundApp();
+        RemoteProfileManager.syncIfDueAsync(this, false, null);
     }
 
     @Override
@@ -2136,6 +2161,7 @@ public class GeminiPowerService extends AccessibilityService {
 
     @Override
     public void onDestroy() {
+        OemDriverRegistry.removeConfigUpdateListener(profileUpdateListener);
         handler.removeCallbacksAndMessages(null);
         appliedA11yProfileMode = -1;
         deferredEmptyWindowScanScheduled = false;
@@ -2173,7 +2199,8 @@ public class GeminiPowerService extends AccessibilityService {
     }
 
     private boolean isCameraContextActive() {
-        if (isCameraPackage(lastForegroundAppPkg)) {
+        OemInterceptionDriver drv = driver();
+        if (drv.isCameraPackage(lastForegroundAppPkg)) {
             return true;
         }
         if (lastCameraVisibleTimeMs != 0L && (SystemClock.elapsedRealtime() - lastCameraVisibleTimeMs) < 3500L) {
@@ -2187,7 +2214,7 @@ public class GeminiPowerService extends AccessibilityService {
                     AccessibilityNodeInfo root = w.getRoot();
                     if (root != null) {
                         CharSequence p = root.getPackageName();
-                        boolean cam = p != null && isCameraPackage(p.toString());
+                        boolean cam = p != null && drv.isCameraPackage(p.toString());
                         root.recycle();
                         if (cam) {
                             lastCameraVisibleTimeMs = SystemClock.elapsedRealtime();
@@ -2207,43 +2234,27 @@ public class GeminiPowerService extends AccessibilityService {
             return;
         }
 
+        final OemInterceptionDriver drv = driver();
+        final EffectiveDriverConfig cfg = profile();
+        final OemDriverCapabilities caps = drv.getCapabilities(cfg);
         int evType = event.getEventType();
         CharSequence pkgCs = event.getPackageName();
         String pkg = pkgCs != null ? pkgCs.toString() : "";
 
         // ULTRA-FAST 3-NANOSECOND PATH FOR TYPE_WINDOW_CONTENT_CHANGED:
-        // 1) Catches Vivo Copilot / OPPO Breeno reused/floating 0.5s overlays AT FRAME 0!
-        // 2) Drives Auto-TTS ONLY during active Gemini voice sessions.
-        // 3) Immediately returns for EVERY other app with ZERO Binder IPC and ZERO allocations!
+        // Only THIS device's isolated driver packages ever enter classifyEvent().
         if (evType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
-            if (!foregroundAppBlacklisted && !pkg.isEmpty() && isVivoCopilotPackage(pkg)) {
-                CharSequence clsCs = event.getClassName();
-                String cls = clsCs != null ? clsCs.toString() : "";
-                long nowContent = SystemClock.elapsedRealtime();
-                if (isCopilotOfflineOrSettingsClass(cls)) {
-                    copilotSettingsActive = true;
-                    copilotSettingsIgnoreUntilMs = nowContent + 6000L;
-                    lastAssistantIgnoredEvent = pkg + "/" + cls + " [settings_content]";
+            if (!foregroundAppBlacklisted && !pkg.isEmpty()) {
+                boolean isAsst = drv.isNativeAssistantPackage(pkg, cfg);
+                boolean isFastWallet = walletCtsEnabledCache && caps.supportsColorOsFastWalletDismiss
+                        && drv.isNativeWalletPackage(pkg, cfg);
+                if (isAsst || isFastWallet) {
+                    CharSequence clsCs = event.getClassName();
+                    String cls = clsCs != null ? clsCs.toString() : "";
+                    EventClassification c = drv.classifyEvent(pkg, cls, evType, false, cfg);
+                    dispatchClassifiedFastEvent(c, evType);
                     return;
                 }
-                if (!copilotSettingsActive && nowContent >= copilotSettingsIgnoreUntilMs) {
-                    triggerGeminiFromNativeAssistant(pkg, cls, evType);
-                }
-                return;
-            }
-            // ColorOS-only frame-0 fast path for double-power NFC Wallet overlays (com.heytap.tas / FinShell)
-            if (walletCtsEnabledCache && !foregroundAppBlacklisted && RomProfile.isColorOs(this)
-                    && !pkg.isEmpty() && RomProfile.isNativeWalletPackage(pkg)) {
-                CharSequence clsCs = event.getClassName();
-                String cls = clsCs != null ? clsCs.toString() : "";
-                if (isWalletSettingsOrMainActivity(pkg, cls)) {
-                    walletSettingsIgnoreUntilMs = SystemClock.elapsedRealtime() + 5000L;
-                    return;
-                }
-                if (SystemClock.elapsedRealtime() >= walletSettingsIgnoreUntilMs) {
-                    handleOverlayForCircleToSearch(normalizeWalletMatcher(pkg), pkg, cls);
-                }
-                return;
             }
             if (GSA_PKG.equals(pkg) && (ctsSessionActive || (SystemClock.elapsedRealtime() - lastCtsSessionLaunchMs) < 3500L)) {
                 ctsSessionSawGsaEvent = true;
@@ -2267,23 +2278,15 @@ public class GeminiPowerService extends AccessibilityService {
         CharSequence clsCs = event.getClassName();
         String cls = clsCs != null ? clsCs.toString() : "";
 
-        // PRIORITY #0 (ZERO-IPC FAST PATH): 0.5s Power Hold -> Vivo Copilot / OPPO Breeno -> Instant Gemini!
-        // Runs BEFORE any Binder IPC (getWindows/IME/Wallet scan) so Gemini always triggers in <1 ms!
-        if (!foregroundAppBlacklisted && !pkg.isEmpty() && isVivoCopilotPackage(pkg)) {
-            long nowCop = SystemClock.elapsedRealtime();
-            if (isCopilotOfflineOrSettingsClass(cls)) {
-                copilotSettingsActive = true;
-                copilotSettingsIgnoreUntilMs = nowCop + 8000L;
-                lastAssistantIgnoredEvent = pkg + "/" + cls + " [settings]";
+        // PRIORITY #0 (ZERO-IPC FAST PATH): Native Assistant (Jovi / Breeno) & Hardware Side-Key Guards
+        if (!foregroundAppBlacklisted && !pkg.isEmpty() && drv.isNativeAssistantPackage(pkg, cfg)) {
+            EventClassification c = drv.classifyEvent(pkg, cls, evType, false, cfg);
+            if (dispatchClassifiedFastEvent(c, evType)) {
                 return;
             }
-            if (!copilotSettingsActive && nowCop >= copilotSettingsIgnoreUntilMs) {
-                triggerGeminiFromNativeAssistant(pkg, cls, evType);
-            }
-            return;
         }
 
-        // Track active CTS session & arm 1.5s exit cooldown the instant user closes CTS with Back!
+        // Track active CTS session & arm exit cooldown the instant user closes CTS with Back
         if (evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !pkg.isEmpty()) {
             long nowCtsTrack = SystemClock.elapsedRealtime();
             if (GSA_PKG.equals(pkg) || pkg.startsWith("com.google.android.apps.search")) {
@@ -2295,39 +2298,20 @@ public class GeminiPowerService extends AccessibilityService {
             } else if (ctsSessionActive && (nowCtsTrack - lastCtsSessionLaunchMs) >= 350L
                     && !isReturnGuardOverlayPackage(pkg)) {
                 ctsSessionActive = false;
-                ctsExitCooldownUntilMs = nowCtsTrack + 1500L;
+                ctsExitCooldownUntilMs = nowCtsTrack + cfg.ctsExitCooldownMs;
             }
         }
 
-        // PRIORITY #0.5 (COLOROS ZERO-IPC FAST PATH): 2x Power -> com.heytap.tas / FinShell / AccessCard
-        // Fires BEFORE launcher/IME/getWindows Binder IPC so NfcConsumeActivity is dismissed at frame 0!
-        if (walletCtsEnabledCache && !foregroundAppBlacklisted && RomProfile.isColorOs(this)
-                && !pkg.isEmpty() && RomProfile.isNativeWalletPackage(pkg)) {
-            if (isWalletSettingsOrMainActivity(pkg, cls)) {
-                walletSettingsIgnoreUntilMs = SystemClock.elapsedRealtime() + 5000L;
-                if (pendingCtsMatcher != null && RomProfile.isNativeWalletPackage(pendingCtsMatcher)) {
-                    pendingCtsMatcher = null;
-                    handler.removeCallbacks(ctsDismissWatcherRunnable);
-                }
+        // PRIORITY #0.5 (FAST WALLET DISMISSAL ON COLOROS / OPLUS): dismisses NfcConsumeActivity at frame 0!
+        if (walletCtsEnabledCache && !foregroundAppBlacklisted && caps.supportsColorOsFastWalletDismiss
+                && !pkg.isEmpty() && drv.isNativeWalletPackage(pkg, cfg)) {
+            EventClassification c = drv.classifyEvent(pkg, cls, evType, false, cfg);
+            if (dispatchClassifiedFastEvent(c, evType)) {
                 return;
             }
-            long nowWalletEv = SystemClock.elapsedRealtime();
-            if (nowWalletEv < ctsExitCooldownUntilMs) {
-                // Residual wallet resurfacing right after closing CTS with Back -> dismiss quietly, NEVER reopen CTS!
-                if ((nowWalletEv - lastCtsResidualWalletDismissMs) >= 260L && !isGoogleFloatyVisible()) {
-                    lastCtsResidualWalletDismissMs = nowWalletEv;
-                    performGlobalAction(GLOBAL_ACTION_BACK);
-                }
-                return;
-            }
-            if (nowWalletEv >= walletSettingsIgnoreUntilMs) {
-                handleOverlayForCircleToSearch(normalizeWalletMatcher(pkg), pkg, cls);
-            }
-            return;
         }
 
-        // Track foreground application context for Camera-safe VTouch, Copilot Settings exit,
-        // Bottom-Pill CTS Return-to-App guard & Blacklist auto-pause
+        // Track foreground application context for Camera-safe touch, Settings exit, Return-to-App guard & Blacklist
         if (evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !pkg.isEmpty()) {
             long nowWin = SystemClock.elapsedRealtime();
             if (isLauncherOrRecentsPackage(pkg)) {
@@ -2349,13 +2333,13 @@ public class GeminiPowerService extends AccessibilityService {
                 }
             }
             handleBottomPillCtsWindowChange(pkg, evType);
-            if (!isSystemOrOverlayPackage(pkg)) {
+            if (!drv.isSystemOrOverlayPackage(pkg, cfg)) {
                 lastForegroundAppPkg = pkg;
                 if (copilotSettingsActive || copilotSettingsIgnoreUntilMs != 0L) {
                     copilotSettingsActive = false;
                     copilotSettingsIgnoreUntilMs = 0L;
                 }
-                if (isCameraPackage(pkg)) {
+                if (drv.isCameraPackage(pkg)) {
                     lastCameraVisibleTimeMs = nowWin;
                 }
                 boolean nowBlacklisted = isPackageExcluded(this, pkg);
@@ -2365,7 +2349,6 @@ public class GeminiPowerService extends AccessibilityService {
                     applyTriggerConfigsInternal();
                 }
             }
-            // Instant self-heal if Bottom Pill / Back Tap stayed paused after lock/unlock!
             ensureTriggersAliveWhileUnlocked();
         } else if (evType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
                 && (!bottomPillOriginAppPkg.isEmpty() || !bottomPillPostRestorePkg.isEmpty())) {
@@ -2378,7 +2361,6 @@ public class GeminiPowerService extends AccessibilityService {
             ensureTriggersAliveWhileUnlocked();
         }
 
-        // Inside any excluded/offline-AI app: completely pause all interceptions
         if (foregroundAppBlacklisted) {
             return;
         }
@@ -2396,39 +2378,24 @@ public class GeminiPowerService extends AccessibilityService {
             }
         }
 
-        // Intercept Vivo / OPPO Wallet / QuickPay (Double Click Power Button) -> Configurable Action / Circle to Search
-        if (walletCtsEnabledCache) {
-            if (isWalletSettingsOrMainActivity(pkg, cls)) {
-                walletSettingsIgnoreUntilMs = SystemClock.elapsedRealtime() + 5000L;
-                if (pendingCtsMatcher != null && RomProfile.isNativeWalletPackage(pendingCtsMatcher)) {
-                    pendingCtsMatcher = null;
-                    handler.removeCallbacks(ctsDismissWatcherRunnable);
-                }
-                return;
-            }
-            if (isVivoWalletOverlay(pkg, cls)) {
-                if (SystemClock.elapsedRealtime() < walletSettingsIgnoreUntilMs) {
+        // Unified OEM driver classification for Wallet (2x Power), Screen Touch (VTouch / Breeno Touch), & Side-Key Guard
+        if (!pkg.isEmpty() && (drv.isNativeWalletPackage(pkg, cfg) || drv.isScreenTouchPackage(pkg, cfg))) {
+            boolean camActive = drv.isScreenTouchPackage(pkg, cfg) && isCameraContextActive();
+            EventClassification c = drv.classifyEvent(pkg, cls, evType, camActive, cfg);
+            if (c.kind == EventClassification.Kind.WALLET_SETTINGS || c.kind == EventClassification.Kind.WALLET_OVERLAY) {
+                if (walletCtsEnabledCache && dispatchClassifiedFastEvent(c, evType)) {
                     return;
                 }
-                String matcher = normalizeWalletMatcher(pkg);
-                handleOverlayForCircleToSearch(matcher, pkg, cls);
+            } else if (c.kind == EventClassification.Kind.SCREEN_TOUCH_OVERLAY && vtouchCtsEnabledCache) {
+                handleOverlayForCircleToSearch(c.matcher, c.pkg, c.cls);
+                return;
+            } else if (c.kind == EventClassification.Kind.SCREEN_TOUCH_IGNORED
+                    || c.kind == EventClassification.Kind.HARDWARE_KEY_GUARD) {
                 return;
             }
         }
 
-        // Intercept OriginOS VTouch & ColorOS Breeno Touch -> Global Circle to Search
-        // CAMERA-SAFE FIX: never touch screen-touch service when stock camera or QR/OCR scanner is active.
-        if (vtouchCtsEnabledCache && RomProfile.isScreenTouchPackage(pkg)) {
-            if (isCameraContextActive() || isVtouchScannerOrIgnoredClass(cls)) {
-                return;
-            }
-            handleOverlayForCircleToSearch(pkg, pkg, cls);
-            return;
-        }
-
-        // Empty-package fallback (TYPE_WINDOWS_CHANGED / anonymous window state):
-        // NEVER throttle TYPE_WINDOW_STATE_CHANGED! For TYPE_WINDOWS_CHANGED bursts, use 25ms guard
-        // PLUS a 1-shot trailing scan so floating non-focusable Copilot/Wallet overlays are NEVER missed!
+        // Empty-package fallback (TYPE_WINDOWS_CHANGED / anonymous window state)
         if (pkg.isEmpty() && (evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                 || evType == AccessibilityEvent.TYPE_WINDOWS_CHANGED)) {
             long nowScan = SystemClock.elapsedRealtime();
@@ -2446,6 +2413,53 @@ public class GeminiPowerService extends AccessibilityService {
         }
     }
 
+    /** Routes a driver-classified OEM event without leaking brand logic into GeminiPowerService. */
+    private boolean dispatchClassifiedFastEvent(EventClassification c, int evType) {
+        if (c == null || c.kind == EventClassification.Kind.NONE) {
+            return false;
+        }
+        long now = SystemClock.elapsedRealtime();
+        OemInterceptionDriver drv = driver();
+        EffectiveDriverConfig cfg = profile();
+        switch (c.kind) {
+            case HARDWARE_KEY_GUARD:
+                lastAssistantIgnoredEvent = c.pkg + "/" + c.cls + " [hw_key_guard:" + c.reason + "]";
+                return true;
+            case NATIVE_ASSISTANT_SETTINGS:
+                copilotSettingsActive = true;
+                copilotSettingsIgnoreUntilMs = now + (evType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ? 6000L : 8000L);
+                lastAssistantIgnoredEvent = c.pkg + "/" + c.cls + " [settings]";
+                return true;
+            case NATIVE_ASSISTANT_OVERLAY:
+                if (!copilotSettingsActive && now >= copilotSettingsIgnoreUntilMs) {
+                    triggerGeminiFromNativeAssistant(c.pkg, c.cls, evType);
+                }
+                return true;
+            case WALLET_SETTINGS:
+                walletSettingsIgnoreUntilMs = now + 5000L;
+                if (pendingCtsMatcher != null && drv.isNativeWalletPackage(pendingCtsMatcher, cfg)) {
+                    pendingCtsMatcher = null;
+                    handler.removeCallbacks(ctsDismissWatcherRunnable);
+                }
+                return true;
+            case WALLET_OVERLAY:
+                if (now < ctsExitCooldownUntilMs) {
+                    if (drv.getCapabilities(cfg).supportsColorOsFastWalletDismiss
+                            && (now - lastCtsResidualWalletDismissMs) >= 260L && !isGoogleFloatyVisible()) {
+                        lastCtsResidualWalletDismissMs = now;
+                        performGlobalAction(GLOBAL_ACTION_BACK);
+                    }
+                    return true;
+                }
+                if (now >= walletSettingsIgnoreUntilMs) {
+                    handleOverlayForCircleToSearch(c.matcher, c.pkg, c.cls);
+                }
+                return true;
+            default:
+                return false;
+        }
+    }
+
     private final Runnable deferredEmptyWindowScanRunnable = new Runnable() {
         @Override
         public void run() {
@@ -2460,6 +2474,8 @@ public class GeminiPowerService extends AccessibilityService {
     };
 
     private void performEmptyWindowOverlayScan(int evType, String cls, long nowScan) {
+        OemInterceptionDriver drv = driver();
+        EffectiveDriverConfig cfg = profile();
         try {
             AccessibilityNodeInfo active = getRootInActiveWindow();
             if (active != null) {
@@ -2467,17 +2483,15 @@ public class GeminiPowerService extends AccessibilityService {
                 String rootPkg = rootPkgCs != null ? rootPkgCs.toString() : "";
                 active.recycle();
                 if (!rootPkg.isEmpty()) {
-                    if (isVivoCopilotPackage(rootPkg)) {
-                        if (!copilotSettingsActive && nowScan >= copilotSettingsIgnoreUntilMs
-                                && !isCopilotOfflineOrSettingsClass(cls)) {
-                            triggerGeminiFromNativeAssistant(rootPkg, cls.isEmpty() ? "active_root" : cls, evType);
-                        }
+                    EventClassification c = drv.classifyEvent(rootPkg, cls, evType, false, cfg);
+                    if (c.kind == EventClassification.Kind.NATIVE_ASSISTANT_OVERLAY
+                            && !copilotSettingsActive && nowScan >= copilotSettingsIgnoreUntilMs) {
+                        triggerGeminiFromNativeAssistant(rootPkg, cls.isEmpty() ? "active_root" : cls, evType);
                         return;
                     }
-                    if (walletCtsEnabledCache
-                            && nowScan >= walletSettingsIgnoreUntilMs
-                            && RomProfile.isNativeWalletPackage(rootPkg)) {
-                        handleOverlayForCircleToSearch(normalizeWalletMatcher(rootPkg), rootPkg, cls);
+                    if (c.kind == EventClassification.Kind.WALLET_OVERLAY
+                            && walletCtsEnabledCache && nowScan >= walletSettingsIgnoreUntilMs) {
+                        handleOverlayForCircleToSearch(c.matcher, rootPkg, cls);
                         return;
                     }
                 }
@@ -2485,7 +2499,7 @@ public class GeminiPowerService extends AccessibilityService {
         } catch (Throwable ignored) {
         }
 
-        // Single-pass getWindows() scan: checks floating Copilot overlays FIRST, then Wallet overlays!
+        // Single-pass getWindows() scan: checks floating Native Assistant overlays FIRST, then Wallet overlays!
         scanVisibleOverlaysSinglePass(evType, cls, nowScan);
     }
 
@@ -2497,22 +2511,24 @@ public class GeminiPowerService extends AccessibilityService {
     }
 
     private void triggerGeminiFromNativeAssistant(String pkg, String cls, int evType) {
+        EffectiveDriverConfig cfg = profile();
+        if (cfg.killSwitchAssistantIntercept) {
+            return;
+        }
         long now = SystemClock.elapsedRealtime();
 
-        // 1. Debounce duplicate window events emitted during the same physical hold (~1.1s)
-        if (now - lastTriggerTime < 1150L) {
+        // 1. Debounce duplicate window events emitted during the same physical hold
+        if (now - lastTriggerTime < cfg.assistantDebounceMs) {
             return;
         }
 
         // 2. Second deliberate hold -> System Power Dialog (Shutdown / Reboot)
-        // Trigger if second hold arrives within 3.2s OR up to 5.0s while Gemini overlay is still visible
         long sinceLastGemini = now - lastGeminiOpenTime;
         boolean secondHoldWindow = isPrefEnabled(this, PREF_DOUBLE_POWER_MENU, true)
                 && lastGeminiOpenTime != 0L
-                && sinceLastGemini >= 1150L
+                && sinceLastGemini >= cfg.assistantDebounceMs
                 && (sinceLastGemini <= 3200L || (sinceLastGemini <= 5000L && isGoogleFloatyVisible()));
 
-        // Guard against stray background teardown events falsely triggering Power Dialog on top of Gemini
         if (secondHoldWindow && (evType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED || cls.isEmpty())
                 && !isMatchingOverlayVisible(pkg)) {
             lastAssistantIgnoredEvent = pkg + "/" + cls + " [stale_2nd_teardown]";
@@ -2545,16 +2561,13 @@ public class GeminiPowerService extends AccessibilityService {
             return;
         }
 
-        // 3. First press: Zero-freeze instant Gemini launch!
-        // OriginOS 7 fast_freezer & ColorOS Athena freeze Google's :search & :interactor PIDs
-        // right when Copilot/Breeno opens. Pre-thaw Google at frame 0 before dismissing the native
-        // assistant, and allow Breeno slightly more time (~70ms vs 30ms on Vivo) to release mic focus!
+        // 3. First press: Pre-thaw Google at frame 0, dismiss native assistant, wait driver-tuned settleMs!
         lastGeminiOpenTime = now;
         pendingGeminiLaunchRetry = false;
         handler.removeCallbacks(pendingGeminiLaunchRunnable);
         VoiceAssistInvoker.thawGoogleAssistant(this);
         performGlobalAction(GLOBAL_ACTION_BACK);
-        long settleMs = RomProfile.isColorOs(this) ? 70L : 30L;
+        long settleMs = driver().getNativeAssistantSettleMs(cfg);
         handler.postDelayed(pendingGeminiLaunchRunnable, settleMs);
     }
 
@@ -2565,7 +2578,7 @@ public class GeminiPowerService extends AccessibilityService {
             AccessibilityNodeInfo active = getRootInActiveWindow();
             if (active != null) {
                 CharSequence p = active.getPackageName();
-                boolean hit = p != null && isVivoCopilotPackage(p.toString());
+                boolean hit = p != null && driver().isNativeAssistantPackage(p.toString(), profile());
                 active.recycle();
                 return hit;
             }
@@ -2580,8 +2593,6 @@ public class GeminiPowerService extends AccessibilityService {
             if (!masterEnabledCache) {
                 return;
             }
-            // If native Copilot somehow still holds active focus (e.g. cold-start race where BACK arrived
-            // 1ms before Copilot became focusable), send one fallback BACK and launch 35ms later.
             if (!pendingGeminiLaunchRetry && isActiveWindowNativeAssistant()) {
                 pendingGeminiLaunchRetry = true;
                 performGlobalAction(GLOBAL_ACTION_BACK);
@@ -2607,11 +2618,16 @@ public class GeminiPowerService extends AccessibilityService {
             if (matcher == null) {
                 return;
             }
+            OemInterceptionDriver drv = driver();
+            EffectiveDriverConfig cfg = profile();
             long now = SystemClock.elapsedRealtime();
             long totalElapsed = now - pendingCtsStartTime;
-            boolean isWallet = RomProfile.isNativeWalletPackage(matcher);
-            boolean isColorOsWallet = isWallet && RomProfile.isColorOs(GeminiPowerService.this);
-            long pollMs = isColorOsWallet ? 12L : 18L;
+            boolean isWallet = drv.isNativeWalletPackage(matcher, cfg);
+            int configuredWalletAct = getPrefInt(GeminiPowerService.this, PREF_WALLET_ACTION, ACTION_CTS);
+            int speed = getPrefInt(GeminiPowerService.this, PREF_WALLET_CTS_SPEED, WALLET_SPEED_RELIABLE);
+            WalletDismissPolicy policy = drv.getWalletDismissPolicy(speed, !isWallet || configuredWalletAct == ACTION_CTS, cfg);
+
+            long pollMs = isWallet ? policy.pollMs : 18L;
             boolean visible = isMatchingOverlayVisible(matcher);
 
             if (visible) {
@@ -2631,20 +2647,19 @@ public class GeminiPowerService extends AccessibilityService {
                 }
                 long sinceFirstSeen = now - pendingCtsFirstSeenTime;
                 boolean activeFocused = isActiveWindowMatching(matcher);
-                long firstBackDelayMs = isColorOsWallet ? 0L : (isWallet ? (activeFocused ? 0L : 40L) : 20L);
-                long backRetryGapMs = isColorOsWallet ? 65L : (isWallet ? 220L : 180L);
-                int maxBacks = isColorOsWallet ? 4 : (isWallet ? 3 : 2);
+                long firstBackDelayMs = isWallet ? (activeFocused ? 0L : policy.firstBackDelayMs) : 20L;
+                long backRetryGapMs = isWallet ? policy.backRetryGapMs : 180L;
+                int maxBacks = isWallet ? policy.maxBacks : 2;
+                boolean allowUnfocused = isWallet && policy.allowRetryWithoutActiveFocus;
 
-                // Fire BACK #1 the instant Wallet appears (0ms on ColorOS NfcConsumeActivity),
-                // and retry rapidly (65ms on ColorOS) ONLY while Wallet is still genuinely visible!
-                if (pendingCtsBackCount == 0 && (activeFocused || isColorOsWallet || sinceFirstSeen >= firstBackDelayMs)) {
+                if (pendingCtsBackCount == 0 && (activeFocused || allowUnfocused || sinceFirstSeen >= firstBackDelayMs)) {
                     if (!isGoogleFloatyVisible()) {
                         performGlobalAction(GLOBAL_ACTION_BACK);
                         pendingCtsBackCount = 1;
                         lastCtsBackTime = now;
                     }
                 } else if (pendingCtsBackCount > 0 && pendingCtsBackCount < maxBacks
-                        && (activeFocused || isColorOsWallet)
+                        && (activeFocused || allowUnfocused)
                         && !isGoogleFloatyVisible()
                         && (now - lastCtsBackTime >= backRetryGapMs)) {
                     performGlobalAction(GLOBAL_ACTION_BACK);
@@ -2655,11 +2670,9 @@ public class GeminiPowerService extends AccessibilityService {
                 return;
             }
 
-            // Cold-start patience: Vivo/OPPO Wallet can take a moment to create its window when cold-started.
-            // On ColorOS, once frame-0 BACK was already fired on NfcConsumeActivity, cap patience tightly.
-            long coldStartWaitMs = isColorOsWallet
-                    ? (pendingCtsBackCount > 0 ? 110L : 260L)
-                    : (isWallet ? 520L : 200L);
+            long coldStartWaitMs = isWallet
+                    ? (pendingCtsBackCount > 0 ? policy.coldStartAfterBackWaitMs : policy.coldStartWaitMs)
+                    : 200L;
             if (!pendingCtsSawOverlay && totalElapsed < coldStartWaitMs) {
                 handler.postDelayed(this, pollMs);
                 return;
@@ -2671,36 +2684,9 @@ public class GeminiPowerService extends AccessibilityService {
                 return;
             }
 
-            // Allow FLAG_SECURE payment Wallet exit animation to leave SurfaceFlinger before CTS screenshot.
-            // For non-CTS actions (e.g. Voice AI, Flashlight), no screenshot wait is needed!
-            long settleDelayMs;
-            int configuredWalletAct = getPrefInt(GeminiPowerService.this, PREF_WALLET_ACTION, ACTION_CTS);
-            if (isWallet && configuredWalletAct != ACTION_CTS) {
-                settleDelayMs = 25L;
-            } else if (isColorOsWallet) {
-                int speed = getPrefInt(GeminiPowerService.this, PREF_WALLET_CTS_SPEED, WALLET_SPEED_RELIABLE);
-                if (speed == WALLET_SPEED_FAST) {
-                    settleDelayMs = 55L;
-                } else if (speed == WALLET_SPEED_MAX) {
-                    settleDelayMs = 210L;
-                } else {
-                    settleDelayMs = 95L;
-                }
-            } else if (isWallet) {
-                int speed = getPrefInt(GeminiPowerService.this, PREF_WALLET_CTS_SPEED, WALLET_SPEED_RELIABLE);
-                if (speed == WALLET_SPEED_FAST) {
-                    settleDelayMs = 110L;
-                } else if (speed == WALLET_SPEED_MAX) {
-                    settleDelayMs = 360L;
-                } else {
-                    settleDelayMs = 180L;
-                }
-                if (pendingCtsBackCount >= 2) {
-                    settleDelayMs += 50L;
-                }
-            } else {
-                settleDelayMs = 150L;
-            }
+            long settleDelayMs = isWallet
+                    ? (policy.settleDelayMs + (pendingCtsBackCount >= 2 ? policy.extraMultiBackSettleMs : 0L))
+                    : 150L;
 
             if (now - pendingCtsGoneTime < settleDelayMs) {
                 handler.postDelayed(this, pollMs);
@@ -2711,16 +2697,15 @@ public class GeminiPowerService extends AccessibilityService {
             lastCtsDismissMs = totalElapsed;
             lastCtsBackCount = pendingCtsBackCount;
             lastCtsStatus = pendingCtsSawOverlay ? "cts_launched_after_dismiss" : "cts_launched_direct";
-            String srcTag = RomProfile.isScreenTouchPackage(matcher) ? "vtouch" : "power_wallet";
+            String srcTag = drv.isScreenTouchPackage(matcher, cfg) ? "vtouch" : "power_wallet";
             pendingCtsMatcher = null;
 
             if ("power_wallet".equals(srcTag)) {
-                int configuredAct = getPrefInt(GeminiPowerService.this, PREF_WALLET_ACTION, ACTION_CTS);
-                if (configuredAct == ACTION_CTS) {
+                if (configuredWalletAct == ACTION_CTS) {
                     triggerCircleToSearchUnified(GeminiPowerService.this, srcTag);
                 } else {
-                    lastCtsStatus = "action_" + configuredAct + "_ok";
-                    executeConfiguredTriggerAction(GeminiPowerService.this, configuredAct, srcTag);
+                    lastCtsStatus = "action_" + configuredWalletAct + "_ok";
+                    executeConfiguredTriggerAction(GeminiPowerService.this, configuredWalletAct, srcTag);
                 }
             } else {
                 triggerCircleToSearchUnified(GeminiPowerService.this, srcTag);
@@ -2730,95 +2715,46 @@ public class GeminiPowerService extends AccessibilityService {
         }
     };
 
-    private static String normalizeWalletMatcher(String pkg) {
-        if (pkg == null) return "";
-        if (pkg.startsWith("com.vivo.wallet.")) return "com.vivo.wallet";
-        if (pkg.startsWith("com.vivo.pay.")) return "com.vivo.pay";
-        if (pkg.startsWith("com.finshell.wallet.")) return "com.finshell.wallet";
-        if (pkg.startsWith("com.nearme.wallet.")) return "com.nearme.wallet";
-        return pkg;
-    }
-
-    private static boolean isWalletSettingsOrMainActivity(String pkg, String cls) {
-        if (!RomProfile.isNativeWalletPackage(pkg) || cls == null || cls.isEmpty()) {
-            return false;
-        }
-        String c = cls.toLowerCase(Locale.ROOT);
-        // Never treat double-press NFC card / quick-pay overlays (ColorOS com.heytap.tas NfcConsumeActivity etc.) as settings
-        if (c.contains("nfcconsume")
-                || c.contains("swipecard")
-                || c.contains("nfcswipe")
-                || c.contains("quickpay")
-                || c.contains("flashpay")
-                || c.contains("buscard")
-                || c.contains("paycard")
-                || c.contains("taptopay")
-                || c.contains("consumeactivity")) {
-            return false;
-        }
-        return c.contains("setting")
-                || c.contains("preference")
-                || c.contains("cardbagsetting")
-                || c.contains("shortcutsetting")
-                || c.contains("mainactivity")
-                || c.contains("homeactivity")
-                || c.contains("payhome")
-                || c.contains("bill")
-                || c.contains("about")
-                || c.contains("login");
-    }
-
-    private static boolean isVivoWalletOverlay(String pkg, String cls) {
-        if (!RomProfile.isNativeWalletPackage(pkg)) {
-            return false;
-        }
-        return !isWalletSettingsOrMainActivity(pkg, cls);
-    }
-
     /**
-     * Single-pass getWindows() scan catching BOTH floating non-focusable Copilot/Breeno overlays
-     * (Priority #1, frame 0 at 0.5s!) AND Vivo/OPPO Wallet overlays (Priority #2) in ONE Binder call!
+     * Single-pass getWindows() scan catching floating Native Assistant overlays (Priority #1)
+     * AND Wallet overlays (Priority #2) strictly using the active OEM driver's package set!
      */
     private void scanVisibleOverlaysSinglePass(int evType, String cls, long nowScan) {
+        OemInterceptionDriver drv = driver();
+        EffectiveDriverConfig cfg = profile();
         String foundWallet = null;
         try {
             List<AccessibilityWindowInfo> windows = getWindows();
             if (windows == null) {
                 return;
             }
-            boolean canCatchCopilot = !copilotSettingsActive && nowScan >= copilotSettingsIgnoreUntilMs;
-            boolean canCatchWallet = walletCtsEnabledCache && nowScan >= walletSettingsIgnoreUntilMs;
-            if (!canCatchCopilot && !canCatchWallet) {
+            boolean canCatchAsst = !copilotSettingsActive && nowScan >= copilotSettingsIgnoreUntilMs
+                    && !cfg.killSwitchAssistantIntercept;
+            boolean canCatchWallet = walletCtsEnabledCache && nowScan >= walletSettingsIgnoreUntilMs
+                    && !cfg.killSwitchDoublePower;
+            if (!canCatchAsst && !canCatchWallet) {
                 return;
             }
             for (AccessibilityWindowInfo w : windows) {
-                if (w == null) {
-                    continue;
-                }
+                if (w == null) continue;
                 Rect b = new Rect();
                 w.getBoundsInScreen(b);
                 int bw = b.width();
                 int bh = b.height();
-                if (bw < 24 || bh < 24) {
-                    continue;
-                }
+                if (bw < 24 || bh < 24) continue;
                 AccessibilityNodeInfo root = w.getRoot();
                 if (root != null) {
                     CharSequence p = root.getPackageName();
                     String wPkg = p != null ? p.toString() : "";
                     boolean visible = root.isVisibleToUser();
                     root.recycle();
-                    if (wPkg.isEmpty()) {
-                        continue;
-                    }
-                    // Priority #1: Floating Copilot/Breeno 0.5s voice overlay (>=120x80 & visible)
-                    if (canCatchCopilot && bw >= 120 && bh >= 80 && visible && isVivoCopilotPackage(wPkg)) {
+                    if (wPkg.isEmpty()) continue;
+                    if (canCatchAsst && bw >= 120 && bh >= 80 && visible && drv.isNativeAssistantPackage(wPkg, cfg)) {
                         triggerGeminiFromNativeAssistant(wPkg, "win_overlay_" + bw + "x" + bh, evType);
                         return;
                     }
-                    // Priority #2: Floating Wallet / QuickPay double-power overlay
-                    if (canCatchWallet && foundWallet == null && RomProfile.isNativeWalletPackage(wPkg)) {
-                        foundWallet = normalizeWalletMatcher(wPkg);
+                    if (canCatchWallet && foundWallet == null && drv.isNativeWalletPackage(wPkg, cfg)) {
+                        foundWallet = drv.normalizeWalletMatcher(wPkg);
                     }
                 }
             }
@@ -2830,10 +2766,10 @@ public class GeminiPowerService extends AccessibilityService {
     }
 
     private void handleOverlayForCircleToSearch(String matcher, String pkg, String cls) {
+        OemInterceptionDriver drv = driver();
+        EffectiveDriverConfig cfg = profile();
         long now = SystemClock.elapsedRealtime();
         if (matcher.equals(pendingCtsMatcher)) {
-            // Only reset settle timer if the overlay window is STILL genuinely visible on screen.
-            // Never fire unthrottled BACK here — ctsDismissWatcherRunnable owns exact focus-safe timing!
             if (isMatchingOverlayVisible(matcher)) {
                 if (!pendingCtsSawOverlay) {
                     pendingCtsSawOverlay = true;
@@ -2844,8 +2780,7 @@ public class GeminiPowerService extends AccessibilityService {
             return;
         }
         if (now < ctsExitCooldownUntilMs) {
-            // Residual overlay event right after user dismissed CTS with Back -> never reopen CTS!
-            if (RomProfile.isColorOs(this) && RomProfile.isNativeWalletPackage(pkg)
+            if (drv.getCapabilities(cfg).supportsColorOsFastWalletDismiss && drv.isNativeWalletPackage(pkg, cfg)
                     && (now - lastCtsResidualWalletDismissMs) >= 260L && !isGoogleFloatyVisible()) {
                 lastCtsResidualWalletDismissMs = now;
                 performGlobalAction(GLOBAL_ACTION_BACK);
@@ -2855,7 +2790,7 @@ public class GeminiPowerService extends AccessibilityService {
         if (ctsSessionActive && (now - lastCtsSessionLaunchMs) < 12000L && isGoogleFloatyVisible()) {
             return;
         }
-        if (now - lastCtsTriggerTime < 900L) {
+        if (now - lastCtsTriggerTime < cfg.ctsDebounceMs) {
             return;
         }
         lastCtsEvent = pkg + "/" + cls;
@@ -2868,13 +2803,14 @@ public class GeminiPowerService extends AccessibilityService {
         pendingCtsSawOverlay = false;
         lastCtsStatus = "dismissing_overlay";
 
-        // Pre-thaw Google Assistant at frame 0 while Wallet is dismissing so CTS snaps open immediately
         VoiceAssistInvoker.thawGoogleAssistant(this);
 
-        boolean isColorOsWallet = RomProfile.isColorOs(this) && RomProfile.isNativeWalletPackage(matcher);
-        if (isColorOsWallet && !isGoogleFloatyVisible()) {
-            // ColorOS NfcConsumeActivity / FinShell: fire frame-0 BACK immediately without waiting for
-            // active focus so the payment sheet collapses before cards finish rendering!
+        boolean isWallet = drv.isNativeWalletPackage(matcher, cfg);
+        int configuredAct = getPrefInt(this, PREF_WALLET_ACTION, ACTION_CTS);
+        int speed = getPrefInt(this, PREF_WALLET_CTS_SPEED, WALLET_SPEED_RELIABLE);
+        WalletDismissPolicy policy = drv.getWalletDismissPolicy(speed, !isWallet || configuredAct == ACTION_CTS, cfg);
+
+        if (isWallet && policy.frame0Back && !isGoogleFloatyVisible()) {
             boolean seenNow = isMatchingOverlayVisible(matcher);
             if (seenNow || (cls != null && cls.toLowerCase(Locale.ROOT).contains("activity"))) {
                 pendingCtsSawOverlay = true;
@@ -2886,7 +2822,6 @@ public class GeminiPowerService extends AccessibilityService {
         } else if (isMatchingOverlayVisible(matcher)) {
             pendingCtsSawOverlay = true;
             pendingCtsFirstSeenTime = now;
-            // If Wallet ALREADY holds active focus right now, send BACK #1 immediately (0ms flash!)
             if (isActiveWindowMatching(matcher) && !isGoogleFloatyVisible()) {
                 performGlobalAction(GLOBAL_ACTION_BACK);
                 pendingCtsBackCount = 1;
@@ -2895,7 +2830,7 @@ public class GeminiPowerService extends AccessibilityService {
         }
         handler.removeCallbacks(ctsVerifyRetryRunnable);
         handler.removeCallbacks(ctsDismissWatcherRunnable);
-        handler.postDelayed(ctsDismissWatcherRunnable, isColorOsWallet ? 12L : 18L);
+        handler.postDelayed(ctsDismissWatcherRunnable, isWallet ? policy.pollMs : 18L);
     }
 
     private boolean isActiveWindowMatching(String pkgPrefix) {
@@ -2915,35 +2850,9 @@ public class GeminiPowerService extends AccessibilityService {
         return false;
     }
 
-    private static boolean isLauncherPackage(String pkg) {
-        if (pkg == null || pkg.isEmpty()) return false;
-        String p = pkg.toLowerCase(Locale.ROOT);
-        return p.equals("com.bbk.launcher2")
-                || p.equals("com.vivo.launcher")
-                || p.equals("com.android.launcher")
-                || p.equals("com.android.launcher3")
-                || p.equals("com.oplus.launcher")
-                || p.equals("com.oppo.launcher")
-                || p.equals("com.coloros.launcher")
-                || p.equals("com.oneplus.launcher")
-                || p.equals("com.miui.home")
-                || p.equals("com.google.android.apps.nexuslauncher")
-                || p.equals("com.sec.android.app.launcher")
-                || p.equals("com.huawei.android.launcher")
-                || p.contains("launcher");
-    }
-
-    private static boolean isLauncherOrRecentsPackage(String pkg) {
-        if (isLauncherPackage(pkg)) {
-            return true;
-        }
-        if (pkg == null || pkg.isEmpty()) {
-            return false;
-        }
-        String p = pkg.toLowerCase(Locale.US);
-        return p.equals("com.vivo.recents")
-                || p.equals("com.oplus.recents")
-                || p.equals("com.coloros.recents");
+    private boolean isLauncherOrRecentsPackage(String pkg) {
+        OemInterceptionDriver drv = driver();
+        return drv.isLauncherPackage(pkg) || drv.isRecentsPackage(pkg);
     }
 
     private boolean isOwnNonActivityEvent(String pkg, String cls) {
@@ -2960,46 +2869,8 @@ public class GeminiPowerService extends AccessibilityService {
         return GSA_PKG.equals(pkg) || BARD_PKG.equals(pkg);
     }
 
-    /**
-     * Packages that are transient system chrome / overlays and must NEVER overwrite
-     * lastNonLauncherAppPkg. Crucially does NOT exclude our own app package
-     * (com.kaiserdev.geminitrigger), so invoking CTS from inside InfoActivity or
-     * AiEraserActivity cleanly returns right back to them!
-     */
-    private static boolean isNonReturnableSystemPackage(String pkg) {
-        if (pkg == null || pkg.isEmpty()) {
-            return true;
-        }
-        String p = pkg.toLowerCase(Locale.US);
-        return "com.android.systemui".equals(p)
-                || "com.vivo.upslide".equals(p)
-                || "com.vivo.frameworkui".equals(p)
-                || "com.vivo.aiengine".equals(p)
-                || "com.vivo.bluelm".equals(p)
-                || "com.vivo.hiboard".equals(p)
-                || "com.vivo.globalsearch".equals(p)
-                || "com.vivo.globalanimation".equals(p)
-                || "com.oplus.systemui".equals(p)
-                || "com.oplus.gesture".equals(p)
-                || "com.oplus.smartsidebar".equals(p)
-                || "com.coloros.smartsidebar".equals(p)
-                || "com.oplus.floatassistant".equals(p)
-                || "com.coloros.floatassistant".equals(p)
-                || "com.oplus.aod".equals(p)
-                || "com.oplus.screenrecorder".equals(p)
-                || "com.oplus.exsystemservice".equals(p)
-                || "com.heytap.quicksearchbox".equals(p)
-                || "com.oplus.notificationmanager".equals(p)
-                || "com.oplus.screenshot".equals(p)
-                || "com.coloros.screenshot".equals(p)
-                || "com.oplus.deepthinker".equals(p)
-                || "com.coloros.assistantscreen".equals(p)
-                || p.contains("inputmethod")
-                || p.contains("gboard")
-                || p.contains("swiftkey")
-                || RomProfile.isScreenTouchPackage(pkg)
-                || RomProfile.isNativeWalletPackage(pkg)
-                || RomProfile.isNativeAssistantPackage(pkg);
+    private boolean isNonReturnableSystemPackage(String pkg) {
+        return driver().isNonReturnableSystemPackage(pkg, profile());
     }
 
     private void seedInitialForegroundApp() {
@@ -3397,7 +3268,18 @@ public class GeminiPowerService extends AccessibilityService {
 
     @Override
     protected void dump(FileDescriptor fd, PrintWriter writer, String[] args) {
+        OemDriverRegistry.ResolutionResult res = OemDriverRegistry.ensureInitialized(this);
+        EffectiveDriverConfig cfg = profile();
         writer.println("KaiAssist " + AppUpdateManager.getCurrentVersionName(this));
+        writer.println("activeDriver=" + res.driver.getClass().getSimpleName()
+                + " (id=" + res.driver.getDriverId() + ", match=" + res.matchReason + ")");
+        writer.println("profileVersion=v" + cfg.profileVersion + " (" + cfg.source + ")");
+        writer.println("profileHotReloadCount=" + profileHotReloadCount);
+        writer.println("appliedOverrides=" + cfg.formatOverridesSummary());
+        writer.println("watchedPackagesCount=" + activeWatchedPackages.size());
+        writer.println("profileTimings=micWait:" + cfg.micWaitMs + "ms,lockTimeout:" + cfg.lockscreenTimeoutMs
+                + "ms,asstSettle:" + cfg.assistantSettleMs + "ms,killDp:" + cfg.killSwitchDoublePower
+                + ",killAsst:" + cfg.killSwitchAssistantIntercept);
         writer.println("masterEnabled=" + masterEnabledCache);
         writer.println("powerHoldAction=" + getPrefInt(this, PREF_POWER_HOLD_ACTION, ACTION_GEMINI));
         writer.println("voiceContentEventsEnabled=" + voiceContentEventsEnabled);

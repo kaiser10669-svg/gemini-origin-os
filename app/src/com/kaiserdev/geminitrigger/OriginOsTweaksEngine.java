@@ -27,6 +27,9 @@ import android.util.DisplayMetrics;
 import android.view.Display;
 import android.view.WindowManager;
 import android.widget.Toast;
+import com.kaiserdev.geminitrigger.drivers.BatteryAntiSleepSpec;
+import com.kaiserdev.geminitrigger.drivers.OemDriverRegistry;
+import com.kaiserdev.geminitrigger.drivers.OemInterceptionDriver;
 import java.lang.reflect.Method;
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -488,9 +491,7 @@ public final class OriginOsTweaksEngine {
     }
 
     public static boolean isAnyPowerWalletPackageDisabled(Context context) {
-        String[] pkgs = RomProfile.isColorOs(context)
-                ? new String[]{"com.finshell.wallet", "com.coloros.wallet", "com.oplus.wallet", "com.heytap.wallet"}
-                : new String[]{"com.vivo.wallet", "com.vivo.quickpay", "com.vivo.pay"};
+        String[] pkgs = OemDriverRegistry.getActiveDriver(context).getWalletPackagesToUnfreeze();
         PackageManager pm = context.getPackageManager();
         for (int i = 0; i < pkgs.length; i++) {
             try {
@@ -514,10 +515,13 @@ public final class OriginOsTweaksEngine {
                     return;
                 }
                 postOpProgress(cb, "Восстановление системных пакетов двойного клика питания...");
-                String cmd = RomProfile.isColorOs(appCtx)
-                        ? "pm enable com.finshell.wallet 2>/dev/null; pm enable com.coloros.wallet 2>/dev/null; pm enable com.oplus.wallet 2>/dev/null; pm enable com.heytap.wallet 2>/dev/null; true"
-                        : "pm enable com.vivo.wallet 2>/dev/null; pm enable com.vivo.quickpay 2>/dev/null; pm enable com.vivo.pay 2>/dev/null; true";
-                ShizukuHelper.exec(appCtx, cmd);
+                String[] pkgs = OemDriverRegistry.getActiveDriver(appCtx).getWalletPackagesToUnfreeze();
+                StringBuilder cmd = new StringBuilder();
+                for (int i = 0; i < pkgs.length; i++) {
+                    cmd.append("pm enable ").append(pkgs[i]).append(" 2>/dev/null; ");
+                }
+                cmd.append("true");
+                ShizukuHelper.exec(appCtx, cmd.toString());
                 TriggerActivity.ensureSystemSettingsIfPermitted(appCtx);
                 postOpComplete(cb, true, "Пакеты Wallet / QuickPay включены и привязка Google/CTS обновлена!");
             }
@@ -853,20 +857,8 @@ public final class OriginOsTweaksEngine {
             return;
         }
         if (menuId == MENU_VIVO_BG_POWER) {
-            String[][] candidates = RomProfile.isColorOs(context)
-                    ? new String[][]{
-                            {"com.oplus.battery", "com.oplus.powermanager.fuelgaue.PowerUsageModelActivity"},
-                            {"com.oplus.battery", "com.oplus.battery.powermanager.PowerControlActivity"},
-                            {"com.oplus.safecenter", "com.oplus.safecenter.startupapp.StartupAppListActivity"},
-                            {"com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity"},
-                            {"com.coloros.oppoguardelf", "com.coloros.powermanager.fuelgaue.PowerUsageModelActivity"}
-                    }
-                    : new String[][]{
-                            {"com.vivo.abe", "com.vivo.abe.ui.PowerManagerActivity"},
-                            {"com.iqoo.powersaving", "com.iqoo.powersaving.PowerSavingMainActivity"},
-                            {"com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"}
-                    };
-            if (tryLaunchComponentChain(context, candidates)) return;
+            BatteryAntiSleepSpec spec = OemDriverRegistry.getActiveDriver(context).getBatteryAndAntiSleepSpec();
+            if (spec.bgPowerComponents.length > 0 && tryLaunchComponentChain(context, spec.bgPowerComponents)) return;
             if (tryStartAction(context, Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) return;
             tryStartAction(context, Settings.ACTION_SETTINGS);
             return;
@@ -902,28 +894,14 @@ public final class OriginOsTweaksEngine {
             return;
         }
         if (menuId == MENU_VIVO_ENGINEER) {
-            final boolean isColorOs = RomProfile.isColorOs(context);
-            final String[][] candidates = isColorOs
-                    ? new String[][]{
-                            {"com.oplus.engineermode", "com.oplus.engineermode.EngineerModeMain"},
-                            {"com.oppo.engineermode", "com.oppo.engineermode.EngineerModeMain"},
-                            {"com.oplus.factorymode", "com.oplus.factorymode.EngineerMode"}
-                    }
-                    : new String[][]{
-                            {"com.iqoo.engineermode", "com.iqoo.engineermode.EngineerMode"},
-                            {"com.vivo.engineermode", "com.vivo.engineermode.EngineerMode"},
-                            {"com.factory.mmigroup", "com.factory.mmigroup.MMIGroupActivity"}
-                    };
-            if (tryLaunchComponentChain(context, candidates)) return;
-            final String dialCode = isColorOs ? "*#899#" : "*#558#";
-            if (ShizukuHelper.isBinderAlive() && ShizukuHelper.hasPermission()) {
+            final BatteryAntiSleepSpec spec = OemDriverRegistry.getActiveDriver(context).getBatteryAndAntiSleepSpec();
+            if (spec.engineerMenuComponents.length > 0 && tryLaunchComponentChain(context, spec.engineerMenuComponents)) return;
+            final String dialCode = !spec.engineerDialCode.isEmpty() ? spec.engineerDialCode : "*#*#4636#*#*";
+            if (!spec.engineerShellCommand.isEmpty() && ShizukuHelper.isBinderAlive() && ShizukuHelper.hasPermission()) {
                 EXECUTOR.execute(new Runnable() {
                     @Override
                     public void run() {
-                        String shellCmd = isColorOs
-                                ? "am start -n com.oplus.engineermode/.EngineerModeMain || am start -n com.oppo.engineermode/.EngineerModeMain"
-                                : "am start -n com.iqoo.engineermode/.EngineerMode || am start -n com.vivo.engineermode/.EngineerMode";
-                        ShizukuHelper.ExecResult r = ShizukuHelper.exec(shellCmd);
+                        ShizukuHelper.ExecResult r = ShizukuHelper.exec(spec.engineerShellCommand);
                         if (r.exitCode != 0) {
                             MAIN.post(new Runnable() {
                                 @Override
@@ -936,7 +914,7 @@ public final class OriginOsTweaksEngine {
                 });
                 return;
             }
-            Toast.makeText(context, "Для прямого входа нужен Shizuku (или наберите " + dialCode + " в звонилке)", Toast.LENGTH_LONG).show();
+            Toast.makeText(context, "Инженерное меню: нужен Shizuku (или наберите " + dialCode + " в звонилке)", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -1151,35 +1129,42 @@ public final class OriginOsTweaksEngine {
     public static boolean isSystemPrivacyHardened(Context context) {
         try {
             int gAd = Settings.Global.getInt(context.getContentResolver(), "personalized_ad_enabled", 1);
-            int sAd = Settings.Secure.getInt(context.getContentResolver(), "ad_switch", 1);
-            int oAd = Settings.System.getInt(context.getContentResolver(), "oplus_customize_ad_switch", 1);
-            return gAd == 0 || sAd == 0 || oAd == 0;
+            if (gAd == 0) return true;
+            String[] oemKeys = OemDriverRegistry.getActiveDriver(context).getBatteryAndAntiSleepSpec().adSwitchSettingKeys;
+            for (int i = 0; i < oemKeys.length; i++) {
+                if (Settings.Secure.getInt(context.getContentResolver(), oemKeys[i], 1) == 0
+                        || Settings.System.getInt(context.getContentResolver(), oemKeys[i], 1) == 0) {
+                    return true;
+                }
+            }
+            return false;
         } catch (Throwable ignored) {
             return false;
         }
     }
 
-    /** Toggles reversible system telemetry & ad personalization reduction (WRITE_SECURE_SETTINGS / Shizuku). */
+    /** Toggles reversible system telemetry & ad personalization reduction strictly for active OEM keys. */
     public static boolean applySystemPrivacyHardening(Context context, final boolean harden) {
         final String v = harden ? "0" : "1";
+        final String[] oemKeys = OemDriverRegistry.getActiveDriver(context).getBatteryAndAntiSleepSpec().adSwitchSettingKeys;
         boolean wroteLocal = false;
         try {
             if (context.checkCallingOrSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
                     == PackageManager.PERMISSION_GRANTED) {
                 Settings.Global.putString(context.getContentResolver(), "personalized_ad_enabled", v);
                 Settings.Secure.putString(context.getContentResolver(), "personalized_ad_enabled", v);
-                Settings.Secure.putString(context.getContentResolver(), "ad_switch", v);
-                Settings.Secure.putString(context.getContentResolver(), "vivo_ad_switch", v);
-                Settings.Secure.putString(context.getContentResolver(), "oplus_customize_ad_switch", v);
+                for (int i = 0; i < oemKeys.length; i++) {
+                    Settings.Secure.putString(context.getContentResolver(), oemKeys[i], v);
+                }
                 wroteLocal = true;
             }
         } catch (Throwable ignored) {
         }
         try {
             if (Settings.System.canWrite(context)) {
-                Settings.System.putString(context.getContentResolver(), "ad_switch", v);
-                Settings.System.putString(context.getContentResolver(), "vivo_ad_switch", v);
-                Settings.System.putString(context.getContentResolver(), "oplus_customize_ad_switch", v);
+                for (int i = 0; i < oemKeys.length; i++) {
+                    Settings.System.putString(context.getContentResolver(), oemKeys[i], v);
+                }
                 wroteLocal = true;
             }
         } catch (Throwable ignored) {
@@ -1189,15 +1174,14 @@ public final class OriginOsTweaksEngine {
             EXECUTOR.execute(new Runnable() {
                 @Override
                 public void run() {
-                    ShizukuHelper.exec(
-                            "settings put global personalized_ad_enabled " + v
-                                    + "; settings put secure personalized_ad_enabled " + v
-                                    + "; settings put secure ad_switch " + v
-                                    + "; settings put system ad_switch " + v
-                                    + "; settings put secure vivo_ad_switch " + v
-                                    + "; settings put secure oplus_customize_ad_switch " + v
-                                    + "; settings put system oplus_customize_ad_switch " + v
-                    );
+                    StringBuilder sb = new StringBuilder();
+                    sb.append("settings put global personalized_ad_enabled ").append(v)
+                            .append("; settings put secure personalized_ad_enabled ").append(v);
+                    for (int i = 0; i < oemKeys.length; i++) {
+                        sb.append("; settings put secure ").append(oemKeys[i]).append(" ").append(v)
+                                .append("; settings put system ").append(oemKeys[i]).append(" ").append(v);
+                    }
+                    ShizukuHelper.exec(sb.toString());
                 }
             });
             return true;
