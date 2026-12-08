@@ -10,6 +10,11 @@ import com.kaiserdev.geminitrigger.drivers.OemDriverRegistry;
 import com.kaiserdev.geminitrigger.drivers.OriginOsIqooDriver;
 import com.kaiserdev.geminitrigger.drivers.OriginOsVivoDriver;
 import com.kaiserdev.geminitrigger.drivers.WalletDismissPolicy;
+import com.kaiserdev.geminitrigger.drivers.engine.ColorOsExecutionEngine;
+import com.kaiserdev.geminitrigger.drivers.engine.GenericExecutionEngine;
+import com.kaiserdev.geminitrigger.drivers.engine.OemExecutionEngine;
+import com.kaiserdev.geminitrigger.drivers.engine.OemExecutionEngineFactory;
+import com.kaiserdev.geminitrigger.drivers.engine.OriginOsExecutionEngine;
 import com.kaiserdev.geminitrigger.drivers.profile.EffectiveDriverConfig;
 import com.kaiserdev.geminitrigger.drivers.profile.ProfileMerger;
 import java.nio.charset.StandardCharsets;
@@ -354,10 +359,14 @@ public final class OemDriversAndProfileTest {
                 "Recognizes ColorOS ShutdownDialog");
         check(!PowerButtonCycleHelper.isPowerDialogTitleOrClass("CopilotPanelWindow", Arrays.asList("globalactions", "powermenu")),
                 "Does NOT misclassify CopilotPanelWindow as Power Menu");
-        check(PowerButtonCycleHelper.isSystemPowerDialogPackage("com.android.systemui"),
-                "Recognizes SystemUI as system power dialog owner");
-        check(!PowerButtonCycleHelper.isSystemPowerDialogPackage("com.vivo.ai.copilot"),
-                "Copilot is not a system power dialog owner");
+        check(PowerButtonCycleHelper.isGenericPowerDialogPackage("com.android.systemui"),
+                "Recognizes SystemUI as generic power dialog owner");
+        check(!PowerButtonCycleHelper.isGenericPowerDialogPackage("com.vivo.ai.copilot"),
+                "Copilot is not a generic power dialog owner");
+        check(!PowerButtonCycleHelper.isGenericPowerDialogPackage("com.vivo.systemuiplugin"),
+                "PowerButtonCycleHelper stays strictly free of Vivo packages");
+        check(!PowerButtonCycleHelper.isGenericPowerDialogPackage("com.oplus.systemui"),
+                "PowerButtonCycleHelper stays strictly free of Oplus packages");
 
         // Exact OriginOS 7 3rd-hold timeline (19:44:31):
         checkEq(PowerButtonCycleHelper.OccludedPollAction.WAIT,
@@ -390,17 +399,21 @@ public final class OemDriversAndProfileTest {
         checkEq(PowerButtonCycleHelper.OccludedPollAction.LAUNCH,
                 PowerButtonCycleHelper.evaluateOccludedDismissStep(460L, false, true, false, false, 120L, 2, 0, 0L),
                 "Occluded never deadlocks past 450ms max budget");
-        check(PowerButtonCycleHelper.isTransientSystemOverlayPackage("com.vivo.fingerprintui"),
+        check(OriginOsExecutionEngine.isOriginOsTransientOverlayPackage("com.vivo.fingerprintui"),
                 "OriginOS 7 com.vivo.fingerprintui ignored when tracking Power Menu dismissal");
-        check(!PowerButtonCycleHelper.isTransientSystemOverlayPackage("com.bbk.launcher2"),
+        check(!OriginOsExecutionEngine.isOriginOsTransientOverlayPackage("com.bbk.launcher2"),
                 "Launcher is NOT a transient biometric overlay");
-        check(!PowerButtonCycleHelper.isTransientSystemOverlayPackage("com.google.android.googlequicksearchbox"),
+        check(!OriginOsExecutionEngine.isOriginOsTransientOverlayPackage("com.google.android.googlequicksearchbox"),
                 "Google app is NOT a transient biometric overlay");
-        check(PowerButtonCycleHelper.isSystemPowerDialogPackage("com.vivo.systemuiplugin"),
-                "Recognizes Vivo systemuiplugin as power dialog owner");
-        check(PowerButtonCycleHelper.isBackImmunePowerDialogPackage("com.vivo.systemuiplugin"),
+        check(!PowerButtonCycleHelper.isGenericTransientOverlayPackage("com.vivo.udfp"),
+                "Generic transient overlay helper contains no hardcoded Vivo packages");
+        check(!PowerButtonCycleHelper.isGenericTransientOverlayPackage("com.oplus.smartsidebar"),
+                "Generic transient overlay helper contains no hardcoded Oplus packages");
+        check(OriginOsExecutionEngine.isOriginOsPowerDialogPackage("com.vivo.systemuiplugin"),
+                "OriginOsExecutionEngine recognizes Vivo systemuiplugin as power dialog owner");
+        check(OriginOsExecutionEngine.isBackImmunePowerDialogPackage("com.vivo.systemuiplugin"),
                 "OriginOS 7 VivoShutdownActionDialog skips ignored BACK polling");
-        check(!PowerButtonCycleHelper.isBackImmunePowerDialogPackage("com.android.systemui"),
+        check(!OriginOsExecutionEngine.isBackImmunePowerDialogPackage("com.android.systemui"),
                 "Standard AOSP SystemUI Power Dialog keeps BACK dismissal path");
 
         // Post-launch residual sweep (blocks Jovi from surviving past 1150ms into false 2nd-hold Power Menu)
@@ -461,19 +474,159 @@ public final class OemDriversAndProfileTest {
                         "com.vivo.ai.copilot.business.circletosearch.setting.PressTimeSettingActivity", 32, false, cfgX300).kind,
                 "Copilot CircleToSearch settings activity remains ignored as settings");
 
-        // copilotSettingsActive widget-content & expiry guards
-        check(!PowerButtonCycleHelper.shouldLatchCopilotSettings(true, false, "com.vivo.ai.copilot.widget.VoiceSettingButton"),
-                "View widget class on CONTENT event does NOT latch copilotSettingsActive");
-        check(PowerButtonCycleHelper.shouldLatchCopilotSettings(false, false, "com.vivo.ai.copilot.setting.SettingsActivity"),
-                "Real SettingsActivity STATE event latches copilotSettingsActive");
-        check(PowerButtonCycleHelper.shouldLatchCopilotSettings(true, true, "androidx.recyclerview.widget.RecyclerView"),
+        // Assistant settings widget-content & expiry guards (generic helper)
+        check(!PowerButtonCycleHelper.shouldLatchAssistantSettings(true, false, "com.vivo.ai.copilot.widget.VoiceSettingButton"),
+                "View widget class on CONTENT event does NOT latch assistantSettingsActive");
+        check(PowerButtonCycleHelper.shouldLatchAssistantSettings(false, false, "com.vivo.ai.copilot.setting.SettingsActivity"),
+                "Real SettingsActivity STATE event latches assistantSettingsActive");
+        check(PowerButtonCycleHelper.shouldLatchAssistantSettings(true, true, "androidx.recyclerview.widget.RecyclerView"),
                 "Active settings session extends ignore window on CONTENT events");
-        check(!PowerButtonCycleHelper.shouldAutoExpireCopilotSettings(true, 20000L, 15000L, false, true),
-                "Keeps settings active while user stays inside Copilot sending CONTENT events");
-        check(PowerButtonCycleHelper.shouldAutoExpireCopilotSettings(true, 20000L, 15000L, true, true),
-                "Auto-expires stale copilotSettingsActive after timeout on fresh STATE overlay");
-        check(PowerButtonCycleHelper.shouldAutoExpireCopilotSettings(true, 20000L, 15000L, false, false),
-                "Auto-expires stale copilotSettingsActive once active window is no longer assistant");
+        check(!PowerButtonCycleHelper.shouldAutoExpireAssistantSettings(true, 20000L, 15000L, false, true),
+                "Keeps settings active while user stays inside assistant sending CONTENT events");
+        check(PowerButtonCycleHelper.shouldAutoExpireAssistantSettings(true, 20000L, 15000L, true, true),
+                "Auto-expires stale assistantSettingsActive after timeout on fresh STATE overlay");
+        check(PowerButtonCycleHelper.shouldAutoExpireAssistantSettings(true, 20000L, 15000L, false, false),
+                "Auto-expires stale assistantSettingsActive once active window is no longer assistant");
+
+        // =========================================================================
+        // 9. Parallel OEM Execution Engine Routing, Structural & State Isolation
+        // =========================================================================
+        OriginOsVivoDriver vivoDrv = new OriginOsVivoDriver();
+        OriginOsIqooDriver iqooDrv = new OriginOsIqooDriver();
+        ColorOsOplusDriver colorDrv = new ColorOsOplusDriver();
+        GenericAndroidDriver genericDrv = new GenericAndroidDriver();
+
+        OemExecutionEngine engVivo = OemExecutionEngineFactory.createForDriver(vivoDrv);
+        OemExecutionEngine engIqoo = OemExecutionEngineFactory.createForDriver(iqooDrv);
+        OemExecutionEngine engOppo = OemExecutionEngineFactory.createForDriver(colorDrv);
+        OemExecutionEngine engOnePlus = OemExecutionEngineFactory.createForDriverId(colorDrv.getDriverId());
+        OemExecutionEngine engRealme = OemExecutionEngineFactory.createForDriverId("coloros_oplus");
+        OemExecutionEngine engPixel = OemExecutionEngineFactory.createForDriver(genericDrv);
+        OemExecutionEngine engFallback = OemExecutionEngineFactory.createForDriver(null);
+
+        check(engVivo instanceof OriginOsExecutionEngine, "Vivo routes strictly to OriginOsExecutionEngine");
+        checkEq(OemExecutionEngine.ENGINE_ORIGINOS, engVivo.getEngineId(), "Vivo engineId is originos");
+        check(engIqoo instanceof OriginOsExecutionEngine, "iQOO routes strictly to OriginOsExecutionEngine");
+        check(engVivo != engIqoo, "Each factory call returns an isolated engine instance");
+        check(engOppo instanceof ColorOsExecutionEngine, "OPPO routes strictly to ColorOsExecutionEngine");
+        checkEq(OemExecutionEngine.ENGINE_COLOROS, engOppo.getEngineId(), "ColorOS engineId is coloros");
+        check(engOnePlus instanceof ColorOsExecutionEngine, "OnePlus routes strictly to ColorOsExecutionEngine");
+        check(engRealme instanceof ColorOsExecutionEngine, "Realme routes strictly to ColorOsExecutionEngine");
+        check(engPixel instanceof GenericExecutionEngine, "Pixel/Xiaomi/stock routes strictly to GenericExecutionEngine");
+        checkEq(OemExecutionEngine.ENGINE_GENERIC, engPixel.getEngineId(), "Generic engineId is generic");
+        check(engFallback instanceof GenericExecutionEngine, "Null driver falls back safely to GenericExecutionEngine");
+
+        // Zero inheritance between the 3 parallel engines
+        checkEq(Object.class, OriginOsExecutionEngine.class.getSuperclass(), "OriginOsExecutionEngine extends Object directly");
+        checkEq(Object.class, ColorOsExecutionEngine.class.getSuperclass(), "ColorOsExecutionEngine extends Object directly");
+        checkEq(Object.class, GenericExecutionEngine.class.getSuperclass(), "GenericExecutionEngine extends Object directly");
+        check(!OriginOsExecutionEngine.class.isAssignableFrom(ColorOsExecutionEngine.class),
+                "ColorOsExecutionEngine does NOT inherit from OriginOsExecutionEngine");
+        check(!ColorOsExecutionEngine.class.isAssignableFrom(OriginOsExecutionEngine.class),
+                "OriginOsExecutionEngine does NOT inherit from ColorOsExecutionEngine");
+
+        // Driver-owned Keep-Alive shield default (zero DRIVER_COLOROS_OPLUS check in GeminiPowerService)
+        check(!vivoDrv.isKeepAliveShieldDefaultOn(), "Vivo Keep-Alive shield defaults OFF");
+        check(!iqooDrv.isKeepAliveShieldDefaultOn(), "iQOO Keep-Alive shield defaults OFF");
+        check(colorDrv.isKeepAliveShieldDefaultOn(), "ColorOS Keep-Alive shield defaults ON");
+        check(!genericDrv.isKeepAliveShieldDefaultOn(), "Generic Keep-Alive shield defaults OFF");
+
+        // Mutual state independence between OriginOS, ColorOS and Generic engine instances
+        engVivo.onCtsSessionLaunched(10_000L, "bottom_pill_overlay");
+        engVivo.setLastCtsStatus("cts_verified_ok");
+        engOppo.setLastCtsStatus("dismissing_overlay");
+        checkEq("cts_verified_ok", engVivo.getLastCtsStatus(), "OriginOS CTS status remains isolated");
+        checkEq("dismissing_overlay", engOppo.getLastCtsStatus(), "ColorOS CTS status remains isolated");
+        checkEq("idle", engPixel.getLastCtsStatus(), "Generic CTS status remains untouched");
+
+        // ColorOS & Generic safely ignore OriginOS-only callbacks
+        engOppo.onAudioRecordingChanged(null);
+        engOppo.onDirectDoublePowerBridge(null);
+        engPixel.onAudioRecordingChanged(null);
+        engPixel.onDirectDoublePowerBridge(null);
+        checkEq(0, engOppo.getBottomPillReturnRestoreCount(), "ColorOS has zero QuickStep restore count");
+        checkEq(0, engPixel.getBottomPillReturnRestoreCount(), "Generic has zero QuickStep restore count");
+
+        // Strict cross-OEM package boundaries inside engines
+        check(OriginOsExecutionEngine.isOriginOsPowerDialogPackage("com.vivo.frameworkui"),
+                "OriginOS recognizes com.vivo.frameworkui power dialog");
+        check(OriginOsExecutionEngine.isOriginOsPowerDialogPackage("com.vivo.globalactions"),
+                "OriginOS recognizes com.vivo.globalactions power dialog");
+        check(!OriginOsExecutionEngine.isOriginOsPowerDialogPackage("com.oplus.systemui"),
+                "OriginOS ignores com.oplus.systemui");
+        check(!OriginOsExecutionEngine.isOriginOsPowerDialogPackage("com.coloros.systemui"),
+                "OriginOS ignores com.coloros.systemui");
+        check(!OriginOsExecutionEngine.isOriginOsTransientOverlayPackage("com.oplus.smartsidebar"),
+                "OriginOS ignores com.oplus.smartsidebar");
+
+        check(ColorOsExecutionEngine.isColorOsPowerDialogPackage("com.oplus.systemui"),
+                "ColorOS recognizes com.oplus.systemui power dialog");
+        check(ColorOsExecutionEngine.isColorOsPowerDialogPackage("com.coloros.systemui"),
+                "ColorOS recognizes com.coloros.systemui power dialog");
+        check(!ColorOsExecutionEngine.isColorOsPowerDialogPackage("com.vivo.systemuiplugin"),
+                "ColorOS ignores com.vivo.systemuiplugin");
+        check(!ColorOsExecutionEngine.isColorOsPowerDialogPackage("com.vivo.frameworkui"),
+                "ColorOS ignores com.vivo.frameworkui");
+        check(ColorOsExecutionEngine.isColorOsTransientOverlayPackage("com.oplus.smartsidebar"),
+                "ColorOS recognizes com.oplus.smartsidebar transient overlay");
+        check(ColorOsExecutionEngine.isColorOsTransientOverlayPackage("com.oplus.biometrics"),
+                "ColorOS recognizes com.oplus.biometrics transient overlay");
+        check(!ColorOsExecutionEngine.isColorOsTransientOverlayPackage("com.vivo.udfp"),
+                "ColorOS ignores com.vivo.udfp");
+
+        // OriginOS 1st -> 2nd (fast 750ms) -> 3rd (instant over back-immune Power Menu) parity trace
+        checkEq(OriginOsExecutionEngine.HoldOutcome.DIRECT_GEMINI,
+                OriginOsExecutionEngine.evaluatePowerHoldDecision(
+                        53_185L, 0L, 0L, 1150L, true, false, false, false, 0L, false, true, false, ""),
+                "OriginOS 1st hold -> DIRECT_GEMINI");
+        checkEq(OriginOsExecutionEngine.HoldOutcome.IGNORE_DEBOUNCE,
+                OriginOsExecutionEngine.evaluatePowerHoldDecision(
+                        53_700L, 53_185L, 53_185L, 1150L, true, true, true, false, 0L, false, true, false, ""),
+                "OriginOS duplicate inside 750ms -> IGNORE_DEBOUNCE");
+        checkEq(OriginOsExecutionEngine.HoldOutcome.IGNORE_DEBOUNCE,
+                OriginOsExecutionEngine.evaluatePowerHoldDecision(
+                        54_085L, 53_185L, 53_185L, 1150L, true, false, false, false, 0L, false, true, false, ""),
+                "OriginOS 2nd hold at 900ms before Floaty renders -> IGNORE_DEBOUNCE");
+        checkEq(OriginOsExecutionEngine.HoldOutcome.SECOND_HOLD_POWER_DIALOG,
+                OriginOsExecutionEngine.evaluatePowerHoldDecision(
+                        54_274L, 53_185L, 53_185L, 1150L, true, true, true, false, 0L, false, true, false, ""),
+                "OriginOS 2nd hold at 1089ms after Floaty -> SECOND_HOLD_POWER_DIALOG");
+        checkEq(OriginOsExecutionEngine.HoldOutcome.INSTANT_OVER_BACK_IMMUNE_POWER_DIALOG,
+                OriginOsExecutionEngine.evaluatePowerHoldDecision(
+                        56_153L, 54_274L, 0L, 1150L, true, false, false, true, 54_378L, true, false, true, "com.vivo.systemuiplugin"),
+                "OriginOS 3rd hold over VivoShutdownActionDialog -> INSTANT_OVER_BACK_IMMUNE_POWER_DIALOG");
+        checkEq(OriginOsExecutionEngine.HoldOutcome.OCCLUDED_BACK_DISMISS,
+                OriginOsExecutionEngine.evaluatePowerHoldDecision(
+                        56_153L, 54_274L, 0L, 1150L, true, false, false, true, 54_378L, true, false, true, "com.android.systemui"),
+                "OriginOS 3rd hold over AOSP SystemUI Power Dialog -> OCCLUDED_BACK_DISMISS");
+        checkEq(OriginOsExecutionEngine.HoldOutcome.DIRECT_GEMINI,
+                OriginOsExecutionEngine.evaluatePowerHoldDecision(
+                        54_800L, 54_274L, 0L, 1150L, true, false, false, true, 54_378L, false, true, false, ""),
+                "OriginOS rapid 3rd hold (526ms) after manual Power Menu dismiss -> DIRECT_GEMINI");
+
+        // ColorOS independent 1st -> 2nd -> 3rd state machine (BACK-dismissible Power Menu) & residual wallet guard
+        checkEq(ColorOsExecutionEngine.HoldOutcome.DIRECT_GEMINI,
+                ColorOsExecutionEngine.evaluateColorOsHoldAction(
+                        10_000L, 0L, 0L, 1150L, true, false, false, false, 0L, false, true, false),
+                "ColorOS 1st hold -> DIRECT_GEMINI");
+        checkEq(ColorOsExecutionEngine.HoldOutcome.SECOND_HOLD_POWER_DIALOG,
+                ColorOsExecutionEngine.evaluateColorOsHoldAction(
+                        11_050L, 10_000L, 10_000L, 1150L, true, true, true, false, 0L, false, true, false),
+                "ColorOS 2nd hold at 1050ms after Floaty -> SECOND_HOLD_POWER_DIALOG");
+        checkEq(ColorOsExecutionEngine.HoldOutcome.DISMISS_POWER_MENU_THEN_GEMINI,
+                ColorOsExecutionEngine.evaluateColorOsHoldAction(
+                        13_000L, 11_050L, 0L, 1150L, true, false, false, true, 11_120L, true, false, true),
+                "ColorOS 3rd hold over ColorOS Power Menu -> DISMISS_POWER_MENU_THEN_GEMINI");
+        check(ColorOsExecutionEngine.shouldDismissResidualWallet(20_100L, 21_500L, 0L, false),
+                "ColorOS dismisses residual wallet inside CTS exit cooldown");
+        check(!ColorOsExecutionEngine.shouldDismissResidualWallet(20_250L, 21_500L, 20_100L, false),
+                "ColorOS spaces residual wallet BACKs by >= 260ms");
+        check(ColorOsExecutionEngine.shouldDismissResidualWallet(20_360L, 21_500L, 20_100L, false),
+                "ColorOS allows residual wallet BACK once 260ms elapsed");
+        check(!ColorOsExecutionEngine.shouldDismissResidualWallet(20_400L, 21_500L, 20_100L, true),
+                "ColorOS never sends residual wallet BACK while Google Floaty is visible");
+        check(!ColorOsExecutionEngine.shouldDismissResidualWallet(22_000L, 21_500L, 0L, false),
+                "ColorOS stops residual wallet cleanup after exit cooldown expires");
 
         System.out.println("ALL " + passed + " ASSERTIONS PASSED!");
     }

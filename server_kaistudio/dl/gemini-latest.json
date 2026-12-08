@@ -3,8 +3,8 @@
     "versionName":  "6.2.1-by-kaiser",
     "shortVersion":  "6.2.1",
     "apkUrl":  "https://kaistudio.ru/dl/Gemini_by_kaiser_v6.2.1.apk",
-    "apkSizeBytes":  9640971,
-    "sha256":  "9602ff4ffffa1b443a1696d8c9bd734ea5e43dd1bb266a8254d11997de94be29",
+    "apkSizeBytes":  9657355,
+    "sha256":  "d2b99f7b58ab5d4ec4f17e455dec3eb71da69f396be0137cb08a4c361ee72d5a",
     "releasedAt":  "2026-12-08",
     "changelog":  [
                       "Цикл кнопки питания (OriginOS 7): устранён пропуск Jovi и ускорено 3-е удержание поверх меню выключения (~1.1 с быстрее за счёт раннего audio-перехвата и 12 мс sweep без пустого ожидания BACK) + убрана вспышка Jovi на быстром 2-м удержании",

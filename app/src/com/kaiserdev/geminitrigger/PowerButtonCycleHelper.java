@@ -4,17 +4,12 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Pure-JVM state-machine policy for:
- *  1) Power-button hold cycle:
- *       1st hold (0.5 s) -> Gemini
- *       2nd hold (0.5 s) -> System Power Menu (GlobalActions)
- *       3rd hold (0.5 s) -> Gemini (both when Power Menu was closed manually AND when still open!)
- *  2) OriginOS 7 VivoShutdownActionDialog (com.vivo.systemuiplugin) fast path:
- *       Dialog ignores GLOBAL_ACTION_BACK and closes ~95-120 ms after VIS showSession
- *       broadcasts CLOSE_SYSTEM_DIALOGS -> launch immediately + 12 ms high-frequency sweep
- *       so CopilotPanelWindow is dismissed within ~1 frame of EIXT_POWER_OFF.
- *  3) BottomPill vs OriginOS native nav-bar long-press (system_navigation_wake_up_switch)
- *       touch-correlation guard so holding the bottom pill NEVER misfires Gemini or Reboot Menu.
+ * Pure-JVM, brand-agnostic timer & state-machine math for:
+ *  1) Power-button hold cycle (1st hold -> Gemini, 2nd hold -> System Power Menu, 3rd hold -> Gemini).
+ *  2) Occluded-assistant dismissal polling and post-launch residual sweep windows.
+ *  3) BottomPill vs native nav-bar long-press touch-correlation guard.
+ *
+ * All OEM-specific package lists live exclusively inside each isolated engine under drivers/engine/.
  */
 public final class PowerButtonCycleHelper {
 
@@ -57,47 +52,21 @@ public final class PowerButtonCycleHelper {
     private PowerButtonCycleHelper() {
     }
 
-    public static boolean isSystemPowerDialogPackage(String pkg) {
+    /** Standard AOSP system power dialog owners (OEM extensions stay in their own engines). */
+    public static boolean isGenericPowerDialogPackage(String pkg) {
         if (pkg == null || pkg.isEmpty()) {
             return false;
         }
-        return "com.android.systemui".equals(pkg)
-                || "android".equals(pkg)
-                || "com.vivo.frameworkui".equals(pkg)
-                || "com.vivo.systemuiplugin".equals(pkg)
-                || "com.vivo.globalactions".equals(pkg)
-                || "com.oplus.systemui".equals(pkg)
-                || "com.coloros.systemui".equals(pkg);
+        return "com.android.systemui".equals(pkg) || "android".equals(pkg);
     }
 
-    /**
-     * OriginOS 7's VivoShutdownActionDialog (com.vivo.systemuiplugin) ignores KEYCODE_BACK
-     * completely and only dismisses ~95-120 ms after VoiceInteraction showSession triggers
-     * CLOSE_SYSTEM_DIALOGS in system_server. Skip the useless BACK poll wait on these windows.
-     */
-    public static boolean isBackImmunePowerDialogPackage(String pkg) {
-        if (pkg == null || pkg.isEmpty()) {
-            return false;
-        }
-        return "com.vivo.systemuiplugin".equals(pkg)
-                || "com.vivo.globalactions".equals(pkg);
-    }
-
-    /**
-     * Transient biometric/HUD/IME overlays (e.g. com.vivo.fingerprintui on OriginOS 7)
-     * that must NEVER clear powerDialogLikelyOpen while GlobalActions is still shown.
-     */
-    public static boolean isTransientSystemOverlayPackage(String pkg) {
+    /** Generic biometric/IME overlays that must not clear power-dialog tracking prematurely. */
+    public static boolean isGenericTransientOverlayPackage(String pkg) {
         if (pkg == null || pkg.isEmpty()) {
             return true;
         }
         String low = pkg.toLowerCase(Locale.ROOT);
-        return "com.vivo.fingerprintui".equals(low)
-                || "com.vivo.udfp".equals(low)
-                || "com.vivo.smartshot".equals(low)
-                || "com.vivo.nightpearl".equals(low)
-                || "com.vivo.floatingball".equals(low)
-                || low.contains("fingerprint")
+        return low.contains("fingerprint")
                 || low.contains("biometric")
                 || low.contains("inputmethod")
                 || low.contains("gboard")
@@ -132,10 +101,10 @@ public final class PowerButtonCycleHelper {
 
     /**
      * Prevents a single TYPE_WINDOW_CONTENT_CHANGED widget class (e.g. *SettingButton*)
-     * inside CopilotPanelWindow from latching copilotSettingsActive = true, while still
-     * respecting genuine Settings/Chat activities & dialogs.
+     * inside a native assistant panel from latching settings-ignore mode, while still
+     * respecting genuine Settings/Chat activities and dialogs.
      */
-    public static boolean shouldLatchCopilotSettings(boolean isContentEvent, boolean alreadyActive, String cls) {
+    public static boolean shouldLatchAssistantSettings(boolean isContentEvent, boolean alreadyActive, String cls) {
         if (!isContentEvent || alreadyActive) {
             return true;
         }
@@ -147,11 +116,11 @@ public final class PowerButtonCycleHelper {
     }
 
     /**
-     * Guarantees copilotSettingsActive cannot remain permanently stuck if the user returned
-     * to Launcher/SystemUI without an intervening non-system TYPE_WINDOW_STATE_CHANGED event,
-     * while keeping settings unlocked for users still interacting inside Copilot Settings.
+     * Guarantees assistant settings-ignore mode cannot stay stuck after returning to
+     * Launcher/SystemUI without an intervening non-system TYPE_WINDOW_STATE_CHANGED event,
+     * while keeping settings unlocked for users still interacting inside settings UI.
      */
-    public static boolean shouldAutoExpireCopilotSettings(
+    public static boolean shouldAutoExpireAssistantSettings(
             boolean active,
             long nowMs,
             long ignoreUntilMs,
@@ -165,7 +134,7 @@ public final class PowerButtonCycleHelper {
     }
 
     /**
-     * Computes effective debounce:
+     * Computes effective assistant debounce:
      *  - 450 ms after manual Power Menu dismiss when a fresh assistant window is focused.
      *  - 750 ms for natural rapid 2nd holds (~1.0 s cadence) once Gemini FloatyActivity has
      *    already rendered and a brand-new assistant overlay genuinely holds focus.
@@ -212,7 +181,7 @@ public final class PowerButtonCycleHelper {
 
     /**
      * Evaluates one step of dismissing a native assistant overlay that spawned behind
-     * a BACK-dismissible System Power Menu (AOSP / ColorOS / generic OEM).
+     * a BACK-dismissible System Power Menu.
      *
      * Safety invariant:
      *  - SEND_BACK_ASSISTANT is emitted ONLY when activeIsAssistant == true (max 2).
@@ -268,7 +237,7 @@ public final class PowerButtonCycleHelper {
     /**
      * Post-launch residual sweep for the occluded-by-power-dialog path:
      * sends targeted BACK strictly when the revealed native assistant window takes focus,
-     * eliminating Jovi flashes and preventing false secondHoldWindow Power Menu reopens.
+     * preventing native assistant flashes and false second-hold Power Menu reopens.
      */
     public static boolean shouldSweepResidualAssistant(
             long nowMs,
@@ -287,9 +256,8 @@ public final class PowerButtonCycleHelper {
     }
 
     /**
-     * Detects when OriginOS's native bottom navigation-bar long-press gesture
-     * (system_navigation_wake_up_switch -> ACTION_SYSTEM_BAR_CALL_PANEL -> com.vivo.ai.copilot)
-     * races with KaiAssist's BottomPill overlay so it cannot randomly launch Gemini or Reboot Menu.
+     * Touch-correlation guard preventing a native bottom navigation-bar long-press gesture
+     * from racing with KaiAssist's BottomPill overlay and misfiring Gemini or Power Menu.
      */
     public static boolean isBottomPillAssistantConflict(
             long nowMs,
