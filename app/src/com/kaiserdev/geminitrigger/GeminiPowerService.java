@@ -669,6 +669,11 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
             if (!masterEnabledCache) {
                 return;
             }
+            if (!isScreenInteractiveNow() || isKeyguardLockedNow()) {
+                engine().setLastCtsStatus("cts_screen_locked");
+                notifyStatusChanged();
+                return;
+            }
             OemExecutionEngine eng = engine();
             if (eng.hasCtsSessionSeenGsaEvent() || isGoogleFloatyVisible()) {
                 eng.markCtsSessionSawGsaEvent();
@@ -691,7 +696,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                 } catch (Throwable ignored) {
                 }
                 if (retried) {
-                    handler.postDelayed(this, 520L);
+                    handler.postDelayed(this, 650L);
                     return;
                 }
             }
@@ -709,7 +714,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
             engine().setLastCtsStatus("cts_verified_ok");
             return;
         }
-        handler.postDelayed(ctsVerifyRetryRunnable, 550L);
+        handler.postDelayed(ctsVerifyRetryRunnable, 700L);
     }
 
     public static void triggerCircleToSearch(final Context context) {

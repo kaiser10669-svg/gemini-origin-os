@@ -2,6 +2,7 @@ import com.kaiserdev.geminitrigger.BottomPillContextHelper;
 import com.kaiserdev.geminitrigger.BottomPillOverlayController;
 import com.kaiserdev.geminitrigger.OnlineLogManager;
 import com.kaiserdev.geminitrigger.PowerButtonCycleHelper;
+import com.kaiserdev.geminitrigger.VoiceAssistInvoker;
 import com.kaiserdev.geminitrigger.drivers.ColorOsOplusDriver;
 import com.kaiserdev.geminitrigger.drivers.DeviceFingerprint;
 import com.kaiserdev.geminitrigger.drivers.EventClassification;
@@ -18,6 +19,7 @@ import com.kaiserdev.geminitrigger.drivers.engine.OemExecutionEngineFactory;
 import com.kaiserdev.geminitrigger.drivers.engine.OriginOsExecutionEngine;
 import com.kaiserdev.geminitrigger.drivers.profile.EffectiveDriverConfig;
 import com.kaiserdev.geminitrigger.drivers.profile.ProfileMerger;
+import com.kaiserdev.geminitrigger.drivers.profile.RemoteProfileManager;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
@@ -194,7 +196,7 @@ public final class OemDriversAndProfileTest {
         System.out.println("  [OK] Strict isolation & hardware key guards verified.");
 
         System.out.println("=== 3. Cascading Remote Profile Merge & Override Isolation ===");
-        checkEq("1.0", cfgX300.profileVersion, "Vivo X300 CN profileVersion=1.0");
+        checkEq("1.1", cfgX300.profileVersion, "Vivo X300 CN profileVersion=1.1");
         checkEq("bundled", cfgX300.source, "Vivo X300 CN source=bundled");
         checkEq(0, cfgX300.appliedOverrides.size(), "Vivo X300 CN receives ZERO foreign overrides");
         checkEq(30L, cfgX300.assistantSettleMs, "Vivo X300 CN assistantSettleMs=30");
@@ -273,7 +275,7 @@ public final class OemDriversAndProfileTest {
         OemDriverRegistry.applyProfileConfig(clamped);
         checkEq("1.99-clamp-test", observed.get().profileVersion, "Hot-reload delivered cloud config");
         OemDriverRegistry.applyProfileConfig(cfgX300);
-        checkEq("1.0", observed.get().profileVersion, "Reset-to-bundled hot-reloaded v1.0");
+        checkEq("1.1", observed.get().profileVersion, "Reset-to-bundled hot-reloaded v1.1");
         OemDriverRegistry.removeConfigUpdateListener(listener);
 
         // =========================================================================
@@ -339,28 +341,52 @@ public final class OemDriversAndProfileTest {
         check(!bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "com.google.android.youtube", true, false, false, false, 1050L),
                 "Single transient frame without StatusBar does NOT immediately hide_fs");
         check(bpDeb.hasPendingFullscreenConfirmation(),
-                "Transient missing StatusBar arms 320ms fullscreen confirmation");
-        // StatusBar returns at +140ms -> animation flicker completely ignored
-        check(!bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "com.google.android.youtube", true, true, false, false, 1190L),
-                "StatusBar returning before 320ms cancels pending hide_fs");
+                "Transient missing StatusBar arms 650ms fullscreen confirmation");
+        // StatusBar returns at +450ms (Android 16/17 transition) -> animation flicker completely ignored
+        check(!bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "com.google.android.youtube", true, false, false, false, 1500L),
+                "Transient 450ms animation without StatusBar stays below 650ms threshold");
+        check(!bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "com.google.android.youtube", true, true, false, false, 1520L),
+                "StatusBar returning before 650ms cancels pending hide_fs");
         check(!bpDeb.hasPendingFullscreenConfirmation(),
                 "Pending fullscreen cleared on StatusBar return");
-        // Genuine portrait fullscreen lasting >= 320ms confirms hide_fs, then restores in 0ms
+        // Genuine portrait fullscreen lasting >= 650ms confirms hide_fs
         check(!bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "com.google.android.youtube", true, false, false, false, 2000L),
                 "Genuine fullscreen t=0ms waits for confirmation");
-        check(bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "com.google.android.youtube", true, false, false, false, 2330L),
-                "Genuine fullscreen >= 320ms confirms hide_fs");
-        check(!bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "com.google.android.youtube", true, true, false, false, 2340L),
-                "Exiting fullscreen restores pill in 0ms");
-        // Portrait game (CATEGORY_GAME) hides after 320ms even without ever showing StatusBar
-        check(!bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "com.supercell.clashroyale", true, false, false, true, 3000L),
-                "Portrait game starts 320ms confirmation");
-        check(bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "com.supercell.clashroyale", true, false, false, true, 3340L),
-                "Portrait game confirms hide_fs after 320ms");
+        check(bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "com.google.android.youtube", true, false, false, false, 2660L),
+                "Genuine fullscreen >= 650ms confirms hide_fs");
+        // Brief same-app StatusBar blip (100ms) inside confirmed fullscreen MUST NOT flap ok <-> hide_fs
+        check(bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "com.google.android.youtube", true, true, false, false, 2700L),
+                "Same-app StatusBar blip t=0ms holds hide_fs inside 220ms exit hysteresis");
+        check(bpDeb.hasPendingFullscreenConfirmation(),
+                "Pending exit hysteresis armed for same-app StatusBar return");
+        check(bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "com.google.android.youtube", true, false, false, false, 2800L),
+                "StatusBar disappearing again cancels exit hysteresis without flapping");
+        // Sustained StatusBar >= 220ms cleanly exits hide_fs
+        check(bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "com.google.android.youtube", true, true, false, false, 3000L),
+                "Real exit starts 220ms hysteresis");
+        check(!bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "com.google.android.youtube", true, true, false, false, 3230L),
+                "Sustained StatusBar >= 220ms cleanly exits hide_fs");
+        // Instant 0ms restore on Launcher / app switch even from confirmed hide_fs
+        check(!bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "com.google.android.youtube", true, false, false, false, 4000L),
+                "Re-enter fullscreen t=0");
+        check(bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "com.google.android.youtube", true, false, false, false, 4660L),
+                "Re-enter fullscreen confirmed at 660ms");
+        check(!bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "", false, true, false, false, 4670L),
+                "Returning to Launcher restores pill in 0ms");
+        // Portrait game (CATEGORY_GAME) hides faster after 450ms even without ever showing StatusBar
+        check(!bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "com.supercell.clashroyale", true, false, false, true, 5000L),
+                "Portrait game starts 450ms confirmation");
+        check(!bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "com.supercell.clashroyale", true, false, false, true, 5350L),
+                "Portrait game still waits at 350ms");
+        check(bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "com.supercell.clashroyale", true, false, false, true, 5460L),
+                "Portrait game confirms hide_fs after 450ms");
+        // Instant 0ms restore when IME opens inside portrait game
+        check(!bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "com.supercell.clashroyale", true, false, true, true, 5470L),
+                "IME open restores portrait fullscreen state in 0ms");
         // Non-game edge-to-edge app that never showed StatusBar NEVER false-hides
-        check(!bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "org.telegram.messenger", true, false, false, false, 4000L),
+        check(!bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "org.telegram.messenger", true, false, false, false, 6000L),
                 "Edge-to-edge non-game app never arms hide_fs");
-        check(!bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "org.telegram.messenger", true, false, false, false, 5000L),
+        check(!bpDeb.evaluatePortraitImmersiveFullscreenDebounced(true, "org.telegram.messenger", true, false, false, false, 7000L),
                 "Edge-to-edge non-game app stays visible past 1000ms");
 
         // Non-returnable system overlays (power menu / biometric HUD must never clobber app exclusion)
@@ -695,6 +721,78 @@ public final class OemDriversAndProfileTest {
                 "ColorOS never sends residual wallet BACK while Google Floaty is visible");
         check(!ColorOsExecutionEngine.shouldDismissResidualWallet(22_000L, 21_500L, 0L, false),
                 "ColorOS stops residual wallet cleanup after exit cooldown expires");
+
+        // =========================================================================
+        // 10. Day-2 Production Telemetry Regressions (v6.2.3 / Profile v1.1)
+        // =========================================================================
+        System.out.println("=== 10. Day-2 Telemetry Regressions (Profile v1.1 + Multi-OEM Fixes) ===");
+
+        // 10a. Real live OPPO flagship model codes (PLG110, PMX110, CPH2913) match Snap Key override
+        DeviceFingerprint oppoPlg110 = fp("OPPO", "OPPO", "PLG110", 36, "CN", "", "", "", "V17.0.0", "", "17.82.12", "com.heytap.speechassist");
+        DeviceFingerprint oppoPmx110 = fp("OPPO", "OPPO", "PMX110", 37, "CN", "", "", "", "V17.0.0", "", "17.82.15", "com.heytap.speechassist");
+        DeviceFingerprint oppoCph2913 = fp("OPPO", "OPPO", "CPH2913", 37, "GLOBAL", "", "", "", "V17.0.0", "", "17.82.15", "com.oplus.battery");
+        for (DeviceFingerprint oppoFp : new DeviceFingerprint[]{oppoPlg110, oppoPmx110, oppoCph2913}) {
+            OemDriverRegistry.ResolutionResult rOppo = OemDriverRegistry.resolve(oppoFp);
+            check(rOppo.driver instanceof ColorOsOplusDriver, "OPPO " + oppoFp.model + " -> ColorOsOplusDriver");
+            EffectiveDriverConfig cfgOppo = ProfileMerger.merge(
+                    bundledJson, "bundled", rOppo.driver.getDriverId(), rOppo.driver.getDefaultProfileSection(), oppoFp);
+            check(cfgOppo.appliedOverrides.contains("oppo_find_x9_x10_snap_key"),
+                    "OPPO " + oppoFp.model + " matched oppo_find_x9_x10_snap_key override");
+            checkEq(75L, cfgOppo.assistantSettleMs, "OPPO " + oppoFp.model + " assistantSettleMs=75");
+            checkEq(90L, rOppo.driver.getWalletDismissPolicy(1, true, cfgOppo).settleDelayMs,
+                    "OPPO " + oppoFp.model + " WalletDismissPolicy.settleDelayMs=90");
+        }
+
+        // 10b. Real live Vivo Global V2562 matches vivo_x500_global_originos7 override
+        DeviceFingerprint vivoV2562Global = fp("vivo", "vivo", "V2562", 37, "GLOBAL", "17.0", "OriginOS 7", "yes", "", "", "17.82.12", "com.vivo.ai.copilot");
+        OemDriverRegistry.ResolutionResult rV2562 = OemDriverRegistry.resolve(vivoV2562Global);
+        EffectiveDriverConfig cfgV2562 = ProfileMerger.merge(
+                bundledJson, "bundled", rV2562.driver.getDriverId(), rV2562.driver.getDefaultProfileSection(), vivoV2562Global);
+        check(cfgV2562.appliedOverrides.contains("vivo_x500_global_originos7"),
+                "Vivo Global V2562 matched vivo_x500_global_originos7 override");
+        checkEq(35L, cfgV2562.assistantSettleMs, "Vivo Global V2562 assistantSettleMs=35");
+
+        // 10c. Extended Google App 17.80+ micViewIds loaded in Profile v1.1
+        check(cfgX300.micViewIds.contains("com.google.android.googlequicksearchbox:id/assistant_robin_voice_button"),
+                "Profile v1.1 includes assistant_robin_voice_button");
+        check(cfgX300.micViewIds.contains("com.google.android.googlequicksearchbox:id/assistant_robin_input_voice_button"),
+                "Profile v1.1 includes assistant_robin_input_voice_button");
+        check(cfgX300.micViewIds.contains("com.google.android.googlequicksearchbox:id/assistant_robin_floaty_mic_button"),
+                "Profile v1.1 includes assistant_robin_floaty_mic_button");
+
+        // 10d. OnlineLogManager hide_fs flapping detector (normal hide_fs silent; >=3 in 12s -> flap_fs)
+        OnlineLogManager.resetHideFsFlapTrackerForTest();
+        check(!OnlineLogManager.recordHideFsAndCheckFlapping(10_000L), "1st hide_fs is normal, not flapping");
+        check(!OnlineLogManager.recordHideFsAndCheckFlapping(13_000L), "2nd hide_fs in 3s is not flapping yet");
+        check(OnlineLogManager.recordHideFsAndCheckFlapping(18_000L), "3rd hide_fs inside 12s triggers flap_fs");
+        check(!OnlineLogManager.recordHideFsAndCheckFlapping(35_000L), "hide_fs after 12s window resets cleanly");
+        OnlineLogManager.resetHideFsFlapTrackerForTest();
+
+        // 10e. RemoteProfileManager exponential failure backoff (prevents 10-min retry storms)
+        checkEq(0L, RemoteProfileManager.computeFailureBackoffMs(0), "failStreak=0 -> 0ms backoff");
+        checkEq(15L * 60_000L, RemoteProfileManager.computeFailureBackoffMs(1), "failStreak=1 -> 15m backoff");
+        checkEq(45L * 60_000L, RemoteProfileManager.computeFailureBackoffMs(2), "failStreak=2 -> 45m backoff");
+        checkEq(2L * 60L * 60_000L, RemoteProfileManager.computeFailureBackoffMs(3), "failStreak=3 -> 2h backoff");
+        checkEq(6L * 60L * 60_000L, RemoteProfileManager.computeFailureBackoffMs(4), "failStreak=4 -> 6h backoff");
+        checkEq(6L * 60L * 60_000L, RemoteProfileManager.computeFailureBackoffMs(9), "failStreak=9 caps at 6h backoff");
+
+        // 10f. VoiceAssistInvoker accepts both Google App and standalone Gemini (Bard) VIS values
+        check(VoiceAssistInvoker.isGoogleVoiceInteractionValue(
+                "com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService", ""),
+                "GSA VIS accepted");
+        check(VoiceAssistInvoker.isGoogleVoiceInteractionValue(
+                "com.google.android.apps.bard/.service.BardVoiceInteractionService", ""),
+                "Standalone Gemini (Bard) VIS accepted");
+        check(VoiceAssistInvoker.isGoogleVoiceInteractionValue(
+                "", "com.google.android.apps.bard/.shellapp.BardEntryPointActivity"),
+                "Empty VIS falls back to Bard assistant");
+        check(!VoiceAssistInvoker.isGoogleVoiceInteractionValue(
+                "com.vivo.ai.copilot/.service.CopilotVoiceInteractionService",
+                "com.google.android.googlequicksearchbox/.Assist"),
+                "Active Vivo Copilot VIS rejected even when assistant mentions Google");
+        check(!VoiceAssistInvoker.isGoogleVoiceInteractionValue(
+                "com.heytap.speechassist/.BreenoVoiceService", ""),
+                "Active ColorOS Breeno VIS rejected");
 
         System.out.println("ALL " + passed + " ASSERTIONS PASSED!");
     }

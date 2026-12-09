@@ -131,6 +131,33 @@ public final class OnlineLogManager {
         recordEvent(context, "E", tag, detail, true);
     }
 
+    private static final long HIDE_FS_FLAP_WINDOW_MS = 12_000L;
+    private static final long[] hideFsRecentMs = new long[3];
+    private static int hideFsRecentCursor = 0;
+    private static int hideFsRecentCount = 0;
+
+    /** Pure-JVM detector: true only when hide_fs enters >= 3 times within 12 seconds (oscillation). */
+    public static synchronized boolean recordHideFsAndCheckFlapping(long nowMs) {
+        hideFsRecentMs[hideFsRecentCursor] = nowMs;
+        hideFsRecentCursor = (hideFsRecentCursor + 1) % hideFsRecentMs.length;
+        if (hideFsRecentCount < hideFsRecentMs.length) {
+            hideFsRecentCount++;
+        }
+        if (hideFsRecentCount < hideFsRecentMs.length) {
+            return false;
+        }
+        long oldest = hideFsRecentMs[hideFsRecentCursor];
+        return oldest > 0L && (nowMs - oldest) <= HIDE_FS_FLAP_WINDOW_MS;
+    }
+
+    public static synchronized void resetHideFsFlapTrackerForTest() {
+        hideFsRecentMs[0] = 0L;
+        hideFsRecentMs[1] = 0L;
+        hideFsRecentMs[2] = 0L;
+        hideFsRecentCursor = 0;
+        hideFsRecentCount = 0;
+    }
+
     public static void recordPillStateIfChanged(Context context, String stateCode) {
         if (context == null || stateCode == null || stateCode.isEmpty()) {
             return;
@@ -142,8 +169,12 @@ public final class OnlineLogManager {
         lastRecordedPillState = stateCode;
         if (stateCode.startsWith("wm_err:")) {
             recordEvent(context, "E", "pill", stateCode, true);
-        } else if ("hide_fs".equals(stateCode) || "detached".equals(stateCode)) {
+        } else if ("detached".equals(stateCode)) {
             recordEvent(context, "W", "pill", stateCode, false);
+        } else if ("hide_fs".equals(stateCode)) {
+            if (recordHideFsAndCheckFlapping(android.os.SystemClock.elapsedRealtime())) {
+                recordEvent(context, "W", "pill", "flap_fs", false);
+            }
         } else if ("ok".equals(stateCode) && (!prev.isEmpty() && !"ok".equals(prev))) {
             recordEvent(context, "I", "pill", "restored_from:" + prev, false);
         }

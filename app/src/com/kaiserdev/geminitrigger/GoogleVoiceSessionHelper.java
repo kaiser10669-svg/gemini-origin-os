@@ -210,7 +210,8 @@ final class GoogleVoiceSessionHelper {
 
                 EffectiveDriverConfig cfg = supplier.getProfile();
                 boolean barReady = hasAnyVisibleNodeWithIds(root, cfg.micViewIds)
-                        || hasVisibleNodeWithId(root, ID_TEXT_QUERY);
+                        || hasVisibleNodeWithId(root, ID_TEXT_QUERY)
+                        || (sessionElapsed >= 1200L && hasVisibleMicContentDesc(root, cfg.listeningKeywords));
                 if (!barReady) {
                     handler.postDelayed(this, 160L);
                     return;
@@ -228,8 +229,12 @@ final class GoogleVoiceSessionHelper {
 
                 if (micAttemptCount < cfg.maxMicClickAttempts && !checkIfRecordingActive()) {
                     micAttemptCount++;
-                    if (activateMicButtonNode(root, false)) {
+                    boolean useGesture = micAttemptCount >= 2;
+                    if (activateMicButtonNode(root, useGesture)) {
                         lastPlaybackStatus = "mic_action_click_" + micAttemptCount;
+                    }
+                    if (micAttemptCount < cfg.maxMicClickAttempts && !micConfirmedActive) {
+                        handler.postDelayed(this, 420L);
                     }
                 }
             } finally {
@@ -245,10 +250,31 @@ final class GoogleVoiceSessionHelper {
                 return;
             }
             long elapsed = SystemClock.elapsedRealtime() - voiceSessionStartTime;
+            if (!micConfirmedActive && elapsed >= 5500L && !isGoogleFloatyVisible()) {
+                if (checkIfRecordingActive()) {
+                    micConfirmedActive = true;
+                    lastPlaybackStatus = "mic_listening_confirmed";
+                } else if (lastFloatyAppearMs > 0L) {
+                    // User closed Gemini overlay before mic activated — normal dismissal, no warning
+                    lastPlaybackStatus = "closed_by_user";
+                    voiceSessionStartTime = 0L;
+                    handler.removeCallbacks(micActivationRunnable);
+                    return;
+                } else {
+                    lastPlaybackStatus = "no_window";
+                    OnlineLogManager.recordWarn(service, "mic", "no_win");
+                    voiceSessionStartTime = 0L;
+                    handler.removeCallbacks(micActivationRunnable);
+                    return;
+                }
+            }
             if (elapsed > 35000L) {
                 if (!micConfirmedActive) {
                     lastPlaybackStatus = "timed_out";
-                    OnlineLogManager.recordWarn(service, "mic", "timeout_att_" + micAttemptCount);
+                    String reason = (floatyVisibleSinceTime == 0L)
+                            ? "timeout_no_bar"
+                            : ("timeout_att_" + micAttemptCount);
+                    OnlineLogManager.recordWarn(service, "mic", reason);
                 }
                 voiceSessionStartTime = 0L;
                 return;
@@ -375,10 +401,7 @@ final class GoogleVoiceSessionHelper {
                     }
                 }
             }
-            AccessibilityNodeInfo micDesc = findNodeByExactContentDesc(root, "Микрофон");
-            if (micDesc == null) {
-                micDesc = findNodeByExactContentDesc(root, "Microphone");
-            }
+            AccessibilityNodeInfo micDesc = findVisibleMicByContentDesc(root, cfg.listeningKeywords);
             if (micDesc != null) {
                 Rect bounds = new Rect();
                 micDesc.getBoundsInScreen(bounds);
@@ -393,6 +416,65 @@ final class GoogleVoiceSessionHelper {
         } catch (Throwable ignored) {
         }
         return false;
+    }
+
+    private boolean hasVisibleMicContentDesc(AccessibilityNodeInfo root, List<String> listeningKeywords) {
+        AccessibilityNodeInfo node = findVisibleMicByContentDesc(root, listeningKeywords);
+        if (node != null) {
+            node.recycle();
+            return true;
+        }
+        return false;
+    }
+
+    private AccessibilityNodeInfo findVisibleMicByContentDesc(AccessibilityNodeInfo root, List<String> listeningKeywords) {
+        if (root == null) {
+            return null;
+        }
+        int[] budget = new int[]{120};
+        return findVisibleMicByContentDescBounded(root, listeningKeywords, budget);
+    }
+
+    private AccessibilityNodeInfo findVisibleMicByContentDescBounded(
+            AccessibilityNodeInfo node, List<String> listeningKeywords, int[] budget) {
+        if (node == null || budget[0] <= 0) {
+            return null;
+        }
+        budget[0]--;
+        try {
+            CharSequence cd = node.getContentDescription();
+            if (cd != null && node.isVisibleToUser() && node.isEnabled()) {
+                String lower = cd.toString().trim().toLowerCase(Locale.ROOT);
+                if (!lower.isEmpty() && !matchesListeningKeyword(lower, listeningKeywords)) {
+                    if ("микрофон".equals(lower)
+                            || "microphone".equals(lower)
+                            || "голосовой ввод".equals(lower)
+                            || "voice input".equals(lower)
+                            || "говорить".equals(lower)
+                            || "speak".equals(lower)
+                            || lower.contains("микрофон")
+                            || lower.contains("microphone")) {
+                        return node;
+                    }
+                }
+            }
+            int childCount = node.getChildCount();
+            for (int i = 0; i < childCount && budget[0] > 0; i++) {
+                AccessibilityNodeInfo child = node.getChild(i);
+                if (child != null) {
+                    AccessibilityNodeInfo match = findVisibleMicByContentDescBounded(child, listeningKeywords, budget);
+                    if (match != null) {
+                        if (match != child) {
+                            child.recycle();
+                        }
+                        return match;
+                    }
+                    child.recycle();
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
     }
 
     private boolean hasVisibleNodeWithId(AccessibilityNodeInfo root, String viewId) {
@@ -439,36 +521,6 @@ final class GoogleVoiceSessionHelper {
         } catch (Throwable ignored) {
         }
         return false;
-    }
-
-    private AccessibilityNodeInfo findNodeByExactContentDesc(AccessibilityNodeInfo root, String expected) {
-        if (root == null) {
-            return null;
-        }
-        try {
-            CharSequence cd = root.getContentDescription();
-            if (cd != null && expected.equalsIgnoreCase(cd.toString().trim())) {
-                if (root.isVisibleToUser() && root.isEnabled()) {
-                    return root;
-                }
-            }
-            int childCount = root.getChildCount();
-            for (int i = 0; i < childCount; i++) {
-                AccessibilityNodeInfo child = root.getChild(i);
-                if (child != null) {
-                    AccessibilityNodeInfo match = findNodeByExactContentDesc(child, expected);
-                    if (match != null) {
-                        if (match != child) {
-                            child.recycle();
-                        }
-                        return match;
-                    }
-                    child.recycle();
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        return null;
     }
 
     private boolean tapCoordinates(int x, int y) {

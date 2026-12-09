@@ -21,6 +21,7 @@ public class TriggerActivity extends Activity {
     private static final ExecutorService SETTINGS_EXECUTOR = Executors.newSingleThreadExecutor();
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
     private static volatile long lastA11yRebindMs = 0L;
+    private static volatile long lastRoleRestoreMs = 0L;
 
     private static volatile String lastLaunchState = "not_requested";
     private static volatile boolean lastLaunchLocked = false;
@@ -161,6 +162,12 @@ public class TriggerActivity extends Activity {
             }
             // Isolated per-OEM restoration (Google VIS + allowlisted ROM power-key keys ONLY)
             OemDriverRegistry.getActiveDriver(context).restoreVoiceInteractionAndPowerSettings(context, canWriteSys);
+            if (VoiceAssistInvoker.isGoogleVoiceInteractionActive(context)) {
+                String prevErr = VoiceAssistInvoker.getLastError();
+                if ("vis_not_google".equals(prevErr) || "vis_restore_rejected".equals(prevErr)) {
+                    VoiceAssistInvoker.setLastError("ok");
+                }
+            }
 
             String myService = "com.kaiserdev.geminitrigger/com.kaiserdev.geminitrigger.GeminiPowerService";
             String currentA11y = Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
@@ -235,6 +242,29 @@ public class TriggerActivity extends Activity {
         launchGeminiIntentOnly(context, isLocked, VoiceAssistInvoker.DEFAULT_INVOCATION_TYPE, VoiceAssistInvoker.DEFAULT_FLAGS);
     }
 
+    private static void tryRestoreAssistantRoleViaShizukuAsync() {
+        try {
+            if (!ShizukuHelper.hasPermission()) {
+                return;
+            }
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (lastRoleRestoreMs != 0L && (now - lastRoleRestoreMs) < 60_000L) {
+                return;
+            }
+            lastRoleRestoreMs = now;
+            SETTINGS_EXECUTOR.execute(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        ShizukuHelper.exec("cmd role add-role-holder --user 0 android.app.role.ASSISTANT com.google.android.googlequicksearchbox");
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        } catch (Throwable ignored) {
+        }
+    }
+
     private static boolean restoreGoogleAssistantSettingsIfPermitted(Context context) {
         if (context == null) {
             return false;
@@ -255,10 +285,19 @@ public class TriggerActivity extends Activity {
         // 0. Guard against OEM reset of voice_interaction_service back to Jovi/Breeno (prevents infinite loop!)
         boolean googleVisActive = VoiceAssistInvoker.isGoogleVoiceInteractionActive(context);
         if (!googleVisActive) {
-            if (restoreGoogleAssistantSettingsIfPermitted(context)) {
+            boolean restored = restoreGoogleAssistantSettingsIfPermitted(context);
+            if (restored) {
                 googleVisActive = VoiceAssistInvoker.isGoogleVoiceInteractionActive(context);
-            } else {
-                VoiceAssistInvoker.setLastError("vis_not_google");
+            }
+            if (!googleVisActive) {
+                VoiceAssistInvoker.setLastError(restored ? "vis_restore_rejected" : "vis_not_google");
+                tryRestoreAssistantRoleViaShizukuAsync();
+            }
+        }
+        if (googleVisActive) {
+            String prevErr = VoiceAssistInvoker.getLastError();
+            if ("vis_not_google".equals(prevErr) || "vis_restore_rejected".equals(prevErr)) {
+                VoiceAssistInvoker.setLastError("ok");
             }
         }
 

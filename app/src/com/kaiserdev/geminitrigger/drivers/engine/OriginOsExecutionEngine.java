@@ -438,7 +438,7 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
             h.notifyStatusChanged();
         }
 
-        // Wait 35ms after NoDisplay finish() so top window focus is cleanly back on user's app
+        // Wait 50ms after NoDisplay finish() so top window focus is cleanly back on user's app (cold GSA 17.82+)
         Handler postHandler = h != null ? h.getMainHandler() : new Handler(Looper.getMainLooper());
         postHandler.postDelayed(new Runnable() {
             @Override
@@ -451,7 +451,7 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
                     GeminiPowerService.executeConfiguredTriggerAction(appCtx, configuredAct, "power_direct_zero_flash");
                 }
             }
-        }, 35L);
+        }, 50L);
     }
 
     // ---- BottomPill lifecycle hooks ----

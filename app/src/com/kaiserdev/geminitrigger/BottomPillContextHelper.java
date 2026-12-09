@@ -13,8 +13,14 @@ public final class BottomPillContextHelper {
 
     private static final int MAX_OBSERVED_PKGS = 32;
 
-    /** Continuous absence of full-width StatusBar required before triggering portrait hide_fs. */
-    public static final long FULLSCREEN_CONFIRM_MS = 320L;
+    /** Continuous absence of full-width StatusBar required before triggering portrait hide_fs in normal apps. */
+    public static final long FULLSCREEN_CONFIRM_MS = 650L;
+
+    /** Faster confirmation for genuine portrait games (CATEGORY_GAME). */
+    public static final long GAME_FULLSCREEN_CONFIRM_MS = 450L;
+
+    /** Same-app StatusBar blip hysteresis before exiting confirmed hide_fs (prevents 1s oscillation). */
+    public static final long FULLSCREEN_EXIT_CONFIRM_MS = 220L;
 
     /** Minimum vertical height of a real expanded keyboard window in dp. */
     private static final float MIN_IME_HEIGHT_DP = 72f;
@@ -28,6 +34,8 @@ public final class BottomPillContextHelper {
     private final LinkedHashSet<String> pkgsWithFullWidthStatusBar = new LinkedHashSet<String>();
     private String pendingFsPkg = "";
     private long pendingFsSinceMs = 0L;
+    private long pendingFsExitSinceMs = 0L;
+    private boolean pendingFsIsGame = false;
     private boolean confirmedPortraitFullscreen = false;
 
     public synchronized void reset() {
@@ -42,6 +50,8 @@ public final class BottomPillContextHelper {
     private void clearPendingFullscreenLocked() {
         pendingFsPkg = "";
         pendingFsSinceMs = 0L;
+        pendingFsExitSinceMs = 0L;
+        pendingFsIsGame = false;
         confirmedPortraitFullscreen = false;
     }
 
@@ -142,13 +152,13 @@ public final class BottomPillContextHelper {
 
     /**
      * Production anti-flicker evaluation for portrait immersive fullscreen (hide_fs):
-     *  - Restores in 0 ms the instant StatusBar returns, package changes, IME opens,
+     *  - Restores in 0 ms the instant package changes (Home/app switch), IME opens,
      *    or window stops covering full screen.
-     *  - Requires FULLSCREEN_CONFIRM_MS (320 ms) of continuous StatusBar absence across
-     *    at least two samples before activating hide_fs, eliminating transient animation drops.
-     *  - Supports portrait fullscreen games (CATEGORY_GAME) even on their very first launch
-     *    once this ROM has proven it exposes TYPE_SYSTEM StatusBar in at least one normal app,
-     *    while keeping zero false-hides in non-game edge-to-edge apps.
+     *  - Requires FULLSCREEN_CONFIRM_MS (650 ms; 450 ms for CATEGORY_GAME) of continuous
+     *    StatusBar absence before activating hide_fs, eliminating OriginOS 7 / ColorOS 17
+     *    insets/transition animation drops.
+     *  - Applies FULLSCREEN_EXIT_CONFIRM_MS (220 ms) hysteresis when StatusBar briefly blips
+     *    inside the SAME confirmed fullscreen app, eliminating 1-second hide_fs <-> ok flapping.
      */
     public synchronized boolean evaluatePortraitImmersiveFullscreenDebounced(
             boolean landscapeHideEnabled,
@@ -162,15 +172,29 @@ public final class BottomPillContextHelper {
             clearPendingFullscreenLocked();
             return false;
         }
-        if (fullWidthStatusBarVisible) {
-            recordStatusBarObservedLocked(activeNonLauncherPkg);
-            clearPendingFullscreenLocked();
-            return false;
-        }
         if (imeShown || !activeAppCoversFullScreen) {
             clearPendingFullscreenLocked();
             return false;
         }
+        if (fullWidthStatusBarVisible) {
+            recordStatusBarObservedLocked(activeNonLauncherPkg);
+            if (confirmedPortraitFullscreen && activeNonLauncherPkg.equals(pendingFsPkg)) {
+                if (pendingFsExitSinceMs == 0L) {
+                    pendingFsExitSinceMs = nowMs;
+                    return true;
+                }
+                if ((nowMs - pendingFsExitSinceMs) >= FULLSCREEN_EXIT_CONFIRM_MS) {
+                    clearPendingFullscreenLocked();
+                    return false;
+                }
+                return true;
+            }
+            clearPendingFullscreenLocked();
+            return false;
+        }
+
+        // StatusBar is currently absent -> cancel any pending same-app exit timer
+        pendingFsExitSinceMs = 0L;
 
         boolean eligible = pkgsWithFullWidthStatusBar.contains(activeNonLauncherPkg)
                 || (isGameApp && !pkgsWithFullWidthStatusBar.isEmpty());
@@ -182,14 +206,17 @@ public final class BottomPillContextHelper {
         if (!activeNonLauncherPkg.equals(pendingFsPkg)) {
             pendingFsPkg = activeNonLauncherPkg;
             pendingFsSinceMs = nowMs;
+            pendingFsExitSinceMs = 0L;
+            pendingFsIsGame = isGameApp;
             confirmedPortraitFullscreen = false;
             return false;
         }
         if (confirmedPortraitFullscreen) {
             return true;
         }
+        long requiredMs = isGameApp ? GAME_FULLSCREEN_CONFIRM_MS : FULLSCREEN_CONFIRM_MS;
         long elapsed = nowMs - pendingFsSinceMs;
-        if (elapsed >= FULLSCREEN_CONFIRM_MS) {
+        if (elapsed >= requiredMs) {
             confirmedPortraitFullscreen = true;
             return true;
         }
@@ -197,15 +224,21 @@ public final class BottomPillContextHelper {
     }
 
     public synchronized boolean hasPendingFullscreenConfirmation() {
-        return !pendingFsPkg.isEmpty() && !confirmedPortraitFullscreen;
+        return (!pendingFsPkg.isEmpty() && !confirmedPortraitFullscreen)
+                || (confirmedPortraitFullscreen && pendingFsExitSinceMs > 0L);
     }
 
     public synchronized long getRemainingFullscreenConfirmMs(long nowMs) {
-        if (!hasPendingFullscreenConfirmation()) {
-            return 0L;
+        if (confirmedPortraitFullscreen && pendingFsExitSinceMs > 0L) {
+            long exitElapsed = Math.max(0L, nowMs - pendingFsExitSinceMs);
+            return Math.max(20L, (FULLSCREEN_EXIT_CONFIRM_MS - exitElapsed) + 20L);
         }
-        long elapsed = Math.max(0L, nowMs - pendingFsSinceMs);
-        return Math.max(20L, (FULLSCREEN_CONFIRM_MS - elapsed) + 20L);
+        if (!pendingFsPkg.isEmpty() && !confirmedPortraitFullscreen) {
+            long requiredMs = pendingFsIsGame ? GAME_FULLSCREEN_CONFIRM_MS : FULLSCREEN_CONFIRM_MS;
+            long elapsed = Math.max(0L, nowMs - pendingFsSinceMs);
+            return Math.max(20L, (requiredMs - elapsed) + 20L);
+        }
+        return 0L;
     }
 
     public synchronized int getObservedStatusBarAppCount() {

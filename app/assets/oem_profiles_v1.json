@@ -1,12 +1,15 @@
 {
   "schemaVersion": 1,
-  "profileVersion": "1.0",
-  "updatedAt": "2026-12-08",
+  "profileVersion": "1.1",
+  "updatedAt": "2026-12-09",
   "global": {
     "gemini": {
       "micViewIds": [
         "com.google.android.googlequicksearchbox:id/assistant_robin_mic_button",
         "com.google.android.googlequicksearchbox:id/assistant_robin_input_mic_button",
+        "com.google.android.googlequicksearchbox:id/assistant_robin_voice_button",
+        "com.google.android.googlequicksearchbox:id/assistant_robin_input_voice_button",
+        "com.google.android.googlequicksearchbox:id/assistant_robin_floaty_mic_button",
         "com.google.android.googlequicksearchbox:id/assistant_mic_button",
         "com.google.android.googlequicksearchbox:id/robin_mic_button"
       ],
@@ -284,7 +287,7 @@
       "match": {
         "driverId": "coloros_oplus",
         "brand": "oppo",
-        "modelRegex": "(Find\\s*X(9|10)|PKB110|PLB110|PHZ110)",
+        "modelRegex": "(Find\\s*X(9|10)|PKB110|PLB110|PLG110|PMX110|CPH2913|PHZ110)",
         "apiMin": 35
       },
       "patch": {
@@ -345,7 +348,7 @@
         "driverId": "originos_vivo",
         "brand": "vivo",
         "region": "GLOBAL",
-        "modelRegex": "(X500|V26)",
+        "modelRegex": "(X500|V26|V2562)",
         "apiMin": 36
       },
       "patch": {

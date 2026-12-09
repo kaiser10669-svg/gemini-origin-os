@@ -35,16 +35,40 @@ public final class RemoteProfileManager {
     private static final String PREFS_NAME = "kai_oem_profile_prefs";
     private static final String KEY_ETAG = "profile_etag";
     private static final String KEY_LAST_SYNC_TS = "profile_last_sync_ts";
+    private static final String KEY_LAST_FAIL_TS = "profile_last_fail_ts";
+    private static final String KEY_FAIL_STREAK = "profile_fail_streak";
     private static final String CACHE_FILE_NAME = "oem_profiles_v1.cache.json";
     private static final String CACHE_TMP_NAME = "oem_profiles_v1.cache.tmp";
 
     private static final long SYNC_INTERVAL_MS = 6L * 60L * 60L * 1000L; // 6 hours
-    private static final int CONNECT_TIMEOUT_MS = 4000;
-    private static final int READ_TIMEOUT_MS = 5000;
+    private static final int CONNECT_TIMEOUT_MS = 6500;
+    private static final int READ_TIMEOUT_MS = 8000;
     private static final int MAX_PROFILE_BYTES = 256 * 1024; // 256 KB safety cap
 
+    /**
+     * Pure-JVM exponential backoff after transient offline / timeout errors so background
+     * profile checks never hammer mobile networks every 10 minutes or flood the event ring:
+     * streak 1 -> 15 min, streak 2 -> 45 min, streak 3 -> 2 hours, streak 4+ -> 6 hours.
+     */
+    public static long computeFailureBackoffMs(int failStreak) {
+        if (failStreak <= 0) return 0L;
+        if (failStreak == 1) return 15L * 60L * 1000L;
+        if (failStreak == 2) return 45L * 60L * 1000L;
+        if (failStreak == 3) return 2L * 60L * 60L * 1000L;
+        return SYNC_INTERVAL_MS;
+    }
+
     private static final ExecutorService EXEC = Executors.newSingleThreadExecutor();
-    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static volatile Handler mainHandler;
+
+    private static Handler getMainHandler() {
+        Handler h = mainHandler;
+        if (h == null) {
+            h = new Handler(Looper.getMainLooper());
+            mainHandler = h;
+        }
+        return h;
+    }
 
     public interface SyncCallback {
         void onComplete(boolean updated, EffectiveDriverConfig activeConfig, String statusNote);
@@ -188,6 +212,8 @@ public final class RemoteProfileManager {
                     .edit()
                     .remove(KEY_ETAG)
                     .putLong(KEY_LAST_SYNC_TS, 0L)
+                    .putLong(KEY_LAST_FAIL_TS, 0L)
+                    .putInt(KEY_FAIL_STREAK, 0)
                     .apply();
         } catch (Throwable ignored) {
         }
@@ -225,6 +251,13 @@ public final class RemoteProfileManager {
                     postCallback(callback, false, OemDriverRegistry.getActiveConfig(appCtx), "Кэш актуален");
                     return;
                 }
+                int failStreak = sp.getInt(KEY_FAIL_STREAK, 0);
+                long lastFail = sp.getLong(KEY_LAST_FAIL_TS, 0L);
+                long backoffMs = computeFailureBackoffMs(failStreak);
+                if (!forceManual && failStreak > 0 && lastFail > 0L && (now - lastFail) < backoffMs) {
+                    postCallback(callback, false, OemDriverRegistry.getActiveConfig(appCtx), "Офлайн-пауза · локальный профиль");
+                    return;
+                }
 
                 HttpURLConnection conn = null;
                 try {
@@ -241,7 +274,11 @@ public final class RemoteProfileManager {
                     }
 
                     int code = conn.getResponseCode();
-                    sp.edit().putLong(KEY_LAST_SYNC_TS, now).apply();
+                    sp.edit()
+                            .putLong(KEY_LAST_SYNC_TS, now)
+                            .putLong(KEY_LAST_FAIL_TS, 0L)
+                            .putInt(KEY_FAIL_STREAK, 0)
+                            .apply();
 
                     if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
                         Log.i(TAG, "HTTP 304 Not Modified (ETag=" + etag + ") — cache untouched");
@@ -283,8 +320,15 @@ public final class RemoteProfileManager {
                     OnlineLogManager.recordInfo(appCtx, "prof", "200_v" + hot.profileVersion);
                     postCallback(callback, true, hot, "Профиль обновлён до v" + hot.profileVersion);
                 } catch (Throwable silentOffline) {
-                    // Silent offline fallback (0 Log.e!)
-                    OnlineLogManager.recordWarn(appCtx, "prof", "err:" + silentOffline.getClass().getSimpleName());
+                    // Exponential backoff + warn only on first failure in streak or manual check (0 Log.e!)
+                    int nextStreak = Math.min(10, failStreak + 1);
+                    sp.edit()
+                            .putLong(KEY_LAST_FAIL_TS, now)
+                            .putInt(KEY_FAIL_STREAK, nextStreak)
+                            .apply();
+                    if (forceManual || nextStreak == 1) {
+                        OnlineLogManager.recordWarn(appCtx, "prof", "err:" + silentOffline.getClass().getSimpleName());
+                    }
                     postCallback(callback, false, OemDriverRegistry.getActiveConfig(appCtx), "Офлайн · локальный профиль");
                 } finally {
                     if (conn != null) {
@@ -390,7 +434,7 @@ public final class RemoteProfileManager {
     private static void postCallback(final SyncCallback cb, final boolean updated,
                                      final EffectiveDriverConfig cfg, final String note) {
         if (cb == null) return;
-        MAIN.post(new Runnable() {
+        getMainHandler().post(new Runnable() {
             @Override
             public void run() {
                 cb.onComplete(updated, cfg, note);

@@ -16,9 +16,9 @@ public class VoiceAssistInvoker {
 
     private static final String TAG = "VoiceAssistInvoker";
     private static final String GSA_PUBLIC_AUTHORITY = "com.google.android.googlequicksearchbox.GsaPublicContentProvider";
-    private static final Uri GSA_THAW_URI = Uri.parse(
-            "content://com.google.android.googlequicksearchbox.GsaPublicContentProvider/publicvalue/lens_oem_availability"
-    );
+    private static final String GSA_THAW_URI_STR =
+            "content://com.google.android.googlequicksearchbox.GsaPublicContentProvider/publicvalue/lens_oem_availability";
+    private static volatile Uri cachedThawUri;
 
     // AOSP VoiceInteractionSession SHOW_* flags
     public static final int SHOW_WITH_ASSIST = 1;
@@ -57,7 +57,7 @@ public class VoiceAssistInvoker {
     }
 
     /**
-     * Checks whether Android's active VoiceInteractionService actually points to Google App.
+     * Checks whether Android's active VoiceInteractionService actually points to Google App or Gemini.
      * Calling showSessionFromSession() when OriginOS/ColorOS has reset voice_interaction_service
      * back to Jovi/Breeno would re-launch the Chinese assistant in a loop instead of Gemini!
      */
@@ -68,17 +68,30 @@ public class VoiceAssistInvoker {
         try {
             ContentResolver cr = context.getContentResolver();
             String vis = android.provider.Settings.Secure.getString(cr, "voice_interaction_service");
-            if (vis != null && vis.contains("com.google.android.googlequicksearchbox")) {
-                return true;
-            }
-            if (vis == null || vis.trim().isEmpty()) {
-                String asst = android.provider.Settings.Secure.getString(cr, "assistant");
-                return asst != null && asst.contains("com.google.android.googlequicksearchbox");
-            }
-            return false;
+            String asst = android.provider.Settings.Secure.getString(cr, "assistant");
+            return isGoogleVoiceInteractionValue(vis, asst);
         } catch (Throwable ignored) {
             return true;
         }
+    }
+
+    /** Pure-JVM helper evaluating whether configured VIS/assistant values belong to Google/Gemini. */
+    public static boolean isGoogleVoiceInteractionValue(String vis, String assistant) {
+        if (isGoogleAssistantComponent(vis)) {
+            return true;
+        }
+        if (vis == null || vis.trim().isEmpty()) {
+            return isGoogleAssistantComponent(assistant);
+        }
+        return false;
+    }
+
+    private static boolean isGoogleAssistantComponent(String value) {
+        if (value == null) {
+            return false;
+        }
+        return value.contains("com.google.android.googlequicksearchbox")
+                || value.contains("com.google.android.apps.bard");
     }
 
     public static void warmUp() {
@@ -151,7 +164,12 @@ public class VoiceAssistInvoker {
             client = cr.acquireUnstableContentProviderClient(GSA_PUBLIC_AUTHORITY);
             if (client != null) {
                 try {
-                    client.getType(GSA_THAW_URI);
+                    Uri thawUri = cachedThawUri;
+                    if (thawUri == null) {
+                        thawUri = Uri.parse(GSA_THAW_URI_STR);
+                        cachedThawUri = thawUri;
+                    }
+                    client.getType(thawUri);
                 } catch (Throwable ignored) {
                 }
             }
