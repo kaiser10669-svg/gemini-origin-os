@@ -23,7 +23,7 @@ import java.util.Locale;
  *  - Falls back to tapping the mic button if FloatyActivity stays idle past profile.micWaitMs.
  *  - Optional Auto-TTS playback click once Gemini finishes responding.
  */
-final class GoogleVoiceSessionHelper {
+public final class GoogleVoiceSessionHelper {
 
     static final String GSA_PKG = "com.google.android.googlequicksearchbox";
     private static final String ID_VOICE_WAVE = "com.google.android.googlequicksearchbox:id/assistant_robin_floaty_single_line_voice_wave_view";
@@ -230,11 +230,13 @@ final class GoogleVoiceSessionHelper {
                 if (micAttemptCount < cfg.maxMicClickAttempts && !checkIfRecordingActive()) {
                     micAttemptCount++;
                     boolean useGesture = micAttemptCount >= 2;
-                    if (activateMicButtonNode(root, useGesture)) {
+                    boolean clicked = activateMicButtonNode(root, useGesture);
+                    if (clicked) {
                         lastPlaybackStatus = "mic_action_click_" + micAttemptCount;
                     }
                     if (micAttemptCount < cfg.maxMicClickAttempts && !micConfirmedActive) {
-                        handler.postDelayed(this, 420L);
+                        // Give audio HAL ample time after a real ACTION_CLICK before ever considering a gesture retry
+                        handler.postDelayed(this, clicked ? 700L : 420L);
                     }
                 }
             } finally {
@@ -360,8 +362,100 @@ final class GoogleVoiceSessionHelper {
         return false;
     }
 
+    private boolean isGoogleAppActiveForeground() {
+        try {
+            AccessibilityNodeInfo active = service.getRootInActiveWindow();
+            if (active != null) {
+                CharSequence pkg = active.getPackageName();
+                boolean match = pkg != null && GSA_PKG.equals(pkg.toString());
+                active.recycle();
+                return match;
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    /**
+     * Pure-JVM guard checking whether a button's contentDescription represents an idle
+     * microphone trigger (never an active Stop / Listening / Mute / Pause state or long banner).
+     */
+    public static boolean isSafeMicButtonContentDesc(String rawDesc, List<String> listeningKeywords) {
+        if (rawDesc == null) {
+            return false;
+        }
+        String lower = rawDesc.trim().toLowerCase(Locale.ROOT);
+        if (lower.isEmpty() || lower.length() > 36) {
+            return false;
+        }
+        if (isListeningOrMuteDesc(lower, listeningKeywords)) {
+            return false;
+        }
+        return "микрофон".equals(lower)
+                || "microphone".equals(lower)
+                || "голосовой ввод".equals(lower)
+                || "voice input".equals(lower)
+                || "голосовой поиск".equals(lower)
+                || "voice search".equals(lower)
+                || "говорить".equals(lower)
+                || "speak".equals(lower)
+                || lower.contains("микрофон")
+                || lower.contains("microphone");
+    }
+
+    public static boolean isListeningOrMuteDesc(String descLower, List<String> keywords) {
+        if (descLower == null || descLower.isEmpty()) {
+            return false;
+        }
+        if (matchesListeningKeyword(descLower, keywords)) {
+            return true;
+        }
+        return descLower.contains("stop")
+                || descLower.contains("listening")
+                || descLower.contains("mute")
+                || descLower.contains("pause")
+                || descLower.contains("disable")
+                || descLower.contains("recording")
+                || descLower.contains("останов")
+                || descLower.contains("слуша")
+                || descLower.contains("выключ")
+                || descLower.contains("отключ")
+                || descLower.contains("пауз")
+                || descLower.contains("запис");
+    }
+
+    private boolean canDispatchSafeMicGesture(AccessibilityNodeInfo root, AccessibilityNodeInfo node, List<String> listeningKeywords) {
+        if (micConfirmedActive || checkIfRecordingActive() || !isGoogleAppActiveForeground()) {
+            return false;
+        }
+        if (root != null && hasVisibleNodeWithId(root, ID_VOICE_WAVE)) {
+            micConfirmedActive = true;
+            lastPlaybackStatus = "mic_listening_wave";
+            return false;
+        }
+        try {
+            if (!node.refresh() || !node.isVisibleToUser() || !node.isEnabled()) {
+                return false;
+            }
+            CharSequence freshCd = node.getContentDescription();
+            if (freshCd != null && isListeningOrMuteDesc(freshCd.toString().trim().toLowerCase(Locale.ROOT), listeningKeywords)) {
+                micConfirmedActive = true;
+                lastPlaybackStatus = "mic_already_listening";
+                return false;
+            }
+        } catch (Throwable ignored) {
+            return false;
+        }
+        return true;
+    }
+
     private boolean activateMicButtonNode(AccessibilityNodeInfo root, boolean dispatchGestureAtBounds) {
-        if (checkIfRecordingActive()) {
+        if (micConfirmedActive || checkIfRecordingActive()) {
+            return false;
+        }
+        if (hasVisibleNodeWithId(root, ID_VOICE_WAVE)) {
+            micConfirmedActive = true;
+            lastPlaybackStatus = "mic_listening_wave";
             return false;
         }
         EffectiveDriverConfig cfg = supplier.getProfile();
@@ -376,8 +470,8 @@ final class GoogleVoiceSessionHelper {
                         if (n != null) {
                             if (n.isVisibleToUser() && n.isEnabled()) {
                                 CharSequence cd = n.getContentDescription();
-                                if (cd != null && matchesListeningKeyword(
-                                        cd.toString().toLowerCase(Locale.ROOT), cfg.listeningKeywords)) {
+                                if (cd != null && isListeningOrMuteDesc(
+                                        cd.toString().trim().toLowerCase(Locale.ROOT), cfg.listeningKeywords)) {
                                     micConfirmedActive = true;
                                     lastPlaybackStatus = "mic_already_listening";
                                     n.recycle();
@@ -387,9 +481,15 @@ final class GoogleVoiceSessionHelper {
                                 n.getBoundsInScreen(bounds);
                                 boolean validBounds = bounds.width() >= 60 && bounds.height() >= 60
                                         && bounds.centerX() > 0 && bounds.centerY() > 0;
-                                boolean result = (dispatchGestureAtBounds && validBounds)
-                                        ? tapCoordinates(bounds.centerX(), bounds.centerY())
-                                        : n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                                boolean result = false;
+                                if (dispatchGestureAtBounds && validBounds) {
+                                    if (canDispatchSafeMicGesture(root, n, cfg.listeningKeywords)) {
+                                        n.getBoundsInScreen(bounds);
+                                        result = tapCoordinates(bounds.centerX(), bounds.centerY());
+                                    }
+                                } else {
+                                    result = n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                                }
                                 n.recycle();
                                 if (result) {
                                     return true;
@@ -407,9 +507,15 @@ final class GoogleVoiceSessionHelper {
                 micDesc.getBoundsInScreen(bounds);
                 boolean validBounds = bounds.width() >= 60 && bounds.height() >= 60
                         && bounds.centerX() > 0 && bounds.centerY() > 0;
-                boolean result = (dispatchGestureAtBounds && validBounds)
-                        ? tapCoordinates(bounds.centerX(), bounds.centerY())
-                        : micDesc.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                boolean result = false;
+                if (dispatchGestureAtBounds && validBounds) {
+                    if (canDispatchSafeMicGesture(root, micDesc, cfg.listeningKeywords)) {
+                        micDesc.getBoundsInScreen(bounds);
+                        result = tapCoordinates(bounds.centerX(), bounds.centerY());
+                    }
+                } else {
+                    result = micDesc.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                }
                 micDesc.recycle();
                 return result;
             }
@@ -435,6 +541,25 @@ final class GoogleVoiceSessionHelper {
         return findVisibleMicByContentDescBounded(root, listeningKeywords, budget);
     }
 
+    private boolean isClickableNodeOrParent(AccessibilityNodeInfo node) {
+        if (node == null) return false;
+        if (node.isClickable()) return true;
+        AccessibilityNodeInfo parent = null;
+        try {
+            parent = node.getParent();
+            return parent != null && parent.isClickable();
+        } catch (Throwable ignored) {
+            return false;
+        } finally {
+            if (parent != null) {
+                try {
+                    parent.recycle();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
     private AccessibilityNodeInfo findVisibleMicByContentDescBounded(
             AccessibilityNodeInfo node, List<String> listeningKeywords, int[] budget) {
         if (node == null || budget[0] <= 0) {
@@ -443,19 +568,9 @@ final class GoogleVoiceSessionHelper {
         budget[0]--;
         try {
             CharSequence cd = node.getContentDescription();
-            if (cd != null && node.isVisibleToUser() && node.isEnabled()) {
-                String lower = cd.toString().trim().toLowerCase(Locale.ROOT);
-                if (!lower.isEmpty() && !matchesListeningKeyword(lower, listeningKeywords)) {
-                    if ("микрофон".equals(lower)
-                            || "microphone".equals(lower)
-                            || "голосовой ввод".equals(lower)
-                            || "voice input".equals(lower)
-                            || "говорить".equals(lower)
-                            || "speak".equals(lower)
-                            || lower.contains("микрофон")
-                            || lower.contains("microphone")) {
-                        return node;
-                    }
+            if (cd != null && node.isVisibleToUser() && node.isEnabled() && isClickableNodeOrParent(node)) {
+                if (isSafeMicButtonContentDesc(cd.toString(), listeningKeywords)) {
+                    return node;
                 }
             }
             int childCount = node.getChildCount();

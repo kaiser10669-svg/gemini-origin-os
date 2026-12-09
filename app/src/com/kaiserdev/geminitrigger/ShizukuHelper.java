@@ -402,6 +402,7 @@ public class ShizukuHelper {
                     postProgress(callback, "Назначение Google / Gemini ассистентом...");
                     String gsaVis = "com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService";
                     String gsaRec = "com.google.android.googlequicksearchbox/com.google.android.voicesearch.serviceapi.GoogleRecognitionService";
+                    exec(appCtx, "cmd role add-role-holder --user 0 android.app.role.ASSISTANT com.google.android.googlequicksearchbox");
                     exec(appCtx, "settings put secure assistant " + gsaVis);
                     exec(appCtx, "settings put secure voice_interaction_service " + gsaVis);
                     exec(appCtx, "settings put secure voice_recognition_service " + gsaRec);

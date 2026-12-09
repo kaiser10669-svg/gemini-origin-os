@@ -1279,6 +1279,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                             if (!pkg.isEmpty() && !drv.isNonReturnableSystemPackage(pkg, cfg)) {
                                 boolean covers = appRect.left <= 8
                                         && appRect.top <= 8
+                                        && (displayW <= 0 || appRect.right >= displayW - 8)
                                         && (displayH <= 0 || appRect.bottom >= displayH - 8);
                                 if (w.isActive() || w.isFocused()) {
                                     if (drv.isLauncherPackage(pkg) || drv.isRecentsPackage(pkg)) {

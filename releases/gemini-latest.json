@@ -4,7 +4,7 @@
     "shortVersion":  "6.2.3",
     "apkUrl":  "https://kaistudio.ru/dl/Gemini_by_kaiser_v6.2.3.apk",
     "apkSizeBytes":  9665548,
-    "sha256":  "0e07d6cadce9732244e27627cde94cd599c9bbbc3b0d941128ace934e1ee1494",
+    "sha256":  "068d3ec6078ec811a995a59be71b29de339b5394ded59869dcd94dbe6ed09ea4",
     "releasedAt":  "2026-12-09",
     "changelog":  [
                       "Нижняя планка: устранён дребезг полноэкранного режима на Vivo, iQOO и OPPO — увеличена выдержка подтверждения и добавлена защита от мгновенных морганий строки состояния без задержек возврата на рабочий стол",

@@ -58,6 +58,35 @@ public final class RemoteProfileManager {
         return SYNC_INTERVAL_MS;
     }
 
+    /**
+     * Pure-JVM sync gate: manual UI checks ALWAYS bypass both the 6-hour interval and
+     * transient failure backoff so the user can force an immediate network refresh.
+     */
+    public static boolean shouldSkipSync(boolean forceManual, long nowMs, long lastSyncMs, long lastFailMs, int failStreak) {
+        if (forceManual) {
+            return false;
+        }
+        if (lastSyncMs > 0L && (nowMs - lastSyncMs) < SYNC_INTERVAL_MS) {
+            return true;
+        }
+        long backoffMs = computeFailureBackoffMs(failStreak);
+        return failStreak > 0 && lastFailMs > 0L && (nowMs - lastFailMs) < backoffMs;
+    }
+
+    /**
+     * Pure-JVM precedence check: prefer validated cloud cache only if its profileVersion is
+     * >= the APK's bundled asset version (prevents stale v1.0 cache from shadowing bundled v1.1 after APK upgrade).
+     */
+    public static boolean shouldPreferCachedOverBundled(String cachedVersion, String bundledVersion) {
+        if (cachedVersion == null || cachedVersion.trim().isEmpty()) {
+            return false;
+        }
+        if (bundledVersion == null || bundledVersion.trim().isEmpty()) {
+            return true;
+        }
+        return ProfileMerger.compareVersionStrings(cachedVersion, bundledVersion) >= 0;
+    }
+
     private static final ExecutorService EXEC = Executors.newSingleThreadExecutor();
     private static volatile Handler mainHandler;
 
@@ -100,14 +129,15 @@ public final class RemoteProfileManager {
         }
         Context appCtx = context.getApplicationContext();
 
-        // 1. Try validated cloud cache
+        // 1. Parse validated cloud cache if present
+        EffectiveDriverConfig cachedCfg = null;
         File cache = getCacheFile(appCtx);
         if (cache.exists() && cache.length() > 0L && cache.length() <= MAX_PROFILE_BYTES) {
             String cachedJson = readFileUtf8(cache);
             if (cachedJson != null) {
                 try {
                     ProfileMerger.parseAndValidateRoot(cachedJson);
-                    return ProfileMerger.merge(
+                    cachedCfg = ProfileMerger.merge(
                             cachedJson, "cloud", driver.getDriverId(),
                             driver.getDefaultProfileSection(), fp
                     );
@@ -120,17 +150,26 @@ public final class RemoteProfileManager {
             }
         }
 
-        // 2. Fallback to bundled asset inside APK
+        // 2. Parse bundled asset inside APK and compare profileVersion so APK upgrades never regress to stale cache
+        EffectiveDriverConfig bundledCfg = null;
         String bundled = readBundledAssetUtf8(appCtx);
         if (bundled != null) {
             try {
                 ProfileMerger.parseAndValidateRoot(bundled);
-                return ProfileMerger.merge(
+                bundledCfg = ProfileMerger.merge(
                         bundled, "bundled", driver.getDriverId(),
                         driver.getDefaultProfileSection(), fp
                 );
             } catch (Throwable ignored) {
             }
+        }
+
+        if (cachedCfg != null && (bundledCfg == null
+                || shouldPreferCachedOverBundled(cachedCfg.profileVersion, bundledCfg.profileVersion))) {
+            return cachedCfg;
+        }
+        if (bundledCfg != null) {
+            return bundledCfg;
         }
 
         // 3. Final hardcoded driver defaults
@@ -247,15 +286,13 @@ public final class RemoteProfileManager {
                 SharedPreferences sp = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
                 long now = System.currentTimeMillis();
                 long lastSync = sp.getLong(KEY_LAST_SYNC_TS, 0L);
-                if (!forceManual && (now - lastSync) < SYNC_INTERVAL_MS) {
-                    postCallback(callback, false, OemDriverRegistry.getActiveConfig(appCtx), "Кэш актуален");
-                    return;
-                }
                 int failStreak = sp.getInt(KEY_FAIL_STREAK, 0);
                 long lastFail = sp.getLong(KEY_LAST_FAIL_TS, 0L);
-                long backoffMs = computeFailureBackoffMs(failStreak);
-                if (!forceManual && failStreak > 0 && lastFail > 0L && (now - lastFail) < backoffMs) {
-                    postCallback(callback, false, OemDriverRegistry.getActiveConfig(appCtx), "Офлайн-пауза · локальный профиль");
+                if (shouldSkipSync(forceManual, now, lastSync, lastFail, failStreak)) {
+                    String note = (lastSync > 0L && (now - lastSync) < SYNC_INTERVAL_MS)
+                            ? "Кэш актуален"
+                            : "Офлайн-пауза · локальный профиль";
+                    postCallback(callback, false, OemDriverRegistry.getActiveConfig(appCtx), note);
                     return;
                 }
 

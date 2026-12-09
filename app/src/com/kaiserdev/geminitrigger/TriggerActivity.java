@@ -242,7 +242,7 @@ public class TriggerActivity extends Activity {
         launchGeminiIntentOnly(context, isLocked, VoiceAssistInvoker.DEFAULT_INVOCATION_TYPE, VoiceAssistInvoker.DEFAULT_FLAGS);
     }
 
-    private static void tryRestoreAssistantRoleViaShizukuAsync() {
+    private static void tryRestoreAssistantRoleViaShizukuAsync(Context context) {
         try {
             if (!ShizukuHelper.hasPermission()) {
                 return;
@@ -252,11 +252,17 @@ public class TriggerActivity extends Activity {
                 return;
             }
             lastRoleRestoreMs = now;
+            final Context appCtx = context != null && context.getApplicationContext() != null
+                    ? context.getApplicationContext()
+                    : context;
             SETTINGS_EXECUTOR.execute(new Runnable() {
                 @Override
                 public void run() {
                     try {
-                        ShizukuHelper.exec("cmd role add-role-holder --user 0 android.app.role.ASSISTANT com.google.android.googlequicksearchbox");
+                        String gsaVis = "com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService";
+                        ShizukuHelper.exec(appCtx, "cmd role add-role-holder --user 0 android.app.role.ASSISTANT com.google.android.googlequicksearchbox");
+                        ShizukuHelper.exec(appCtx, "settings put secure voice_interaction_service " + gsaVis);
+                        ShizukuHelper.exec(appCtx, "settings put secure assistant " + gsaVis);
                     } catch (Throwable ignored) {
                     }
                 }
@@ -291,7 +297,7 @@ public class TriggerActivity extends Activity {
             }
             if (!googleVisActive) {
                 VoiceAssistInvoker.setLastError(restored ? "vis_restore_rejected" : "vis_not_google");
-                tryRestoreAssistantRoleViaShizukuAsync();
+                tryRestoreAssistantRoleViaShizukuAsync(context);
             }
         }
         if (googleVisActive) {

@@ -1,5 +1,6 @@
 import com.kaiserdev.geminitrigger.BottomPillContextHelper;
 import com.kaiserdev.geminitrigger.BottomPillOverlayController;
+import com.kaiserdev.geminitrigger.GoogleVoiceSessionHelper;
 import com.kaiserdev.geminitrigger.OnlineLogManager;
 import com.kaiserdev.geminitrigger.PowerButtonCycleHelper;
 import com.kaiserdev.geminitrigger.VoiceAssistInvoker;
@@ -776,16 +777,19 @@ public final class OemDriversAndProfileTest {
         checkEq(6L * 60L * 60_000L, RemoteProfileManager.computeFailureBackoffMs(4), "failStreak=4 -> 6h backoff");
         checkEq(6L * 60L * 60_000L, RemoteProfileManager.computeFailureBackoffMs(9), "failStreak=9 caps at 6h backoff");
 
-        // 10f. VoiceAssistInvoker accepts both Google App and standalone Gemini (Bard) VIS values
+        // 10f. VoiceAssistInvoker VIS guards (GSA accepted; empty VIS + bard activity rejected so GSA VIS restores)
         check(VoiceAssistInvoker.isGoogleVoiceInteractionValue(
                 "com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService", ""),
                 "GSA VIS accepted");
         check(VoiceAssistInvoker.isGoogleVoiceInteractionValue(
                 "com.google.android.apps.bard/.service.BardVoiceInteractionService", ""),
-                "Standalone Gemini (Bard) VIS accepted");
-        check(VoiceAssistInvoker.isGoogleVoiceInteractionValue(
+                "Explicit Bard VoiceInteractionService accepted");
+        check(!VoiceAssistInvoker.isGoogleVoiceInteractionValue(
                 "", "com.google.android.apps.bard/.shellapp.BardEntryPointActivity"),
-                "Empty VIS falls back to Bard assistant");
+                "Empty VIS with Bard Activity rejected so TriggerActivity restores GsaVoiceInteractionService");
+        check(VoiceAssistInvoker.isGoogleVoiceInteractionValue(
+                "", "com.google.android.googlequicksearchbox/.VoiceSearchActivity"),
+                "Empty VIS with GSA assistant accepted");
         check(!VoiceAssistInvoker.isGoogleVoiceInteractionValue(
                 "com.vivo.ai.copilot/.service.CopilotVoiceInteractionService",
                 "com.google.android.googlequicksearchbox/.Assist"),
@@ -793,6 +797,56 @@ public final class OemDriversAndProfileTest {
         check(!VoiceAssistInvoker.isGoogleVoiceInteractionValue(
                 "com.heytap.speechassist/.BreenoVoiceService", ""),
                 "Active ColorOS Breeno VIS rejected");
+
+        // 10g. Pre-release audit regressions: safe mic contentDescription guard, manual sync bypass, cache precedence, strict modelRegex
+        check(GoogleVoiceSessionHelper.isSafeMicButtonContentDesc("Микрофон", cfgX300.listeningKeywords),
+                "Idle Russian 'Микрофон' accepted");
+        check(GoogleVoiceSessionHelper.isSafeMicButtonContentDesc("Microphone", cfgX300.listeningKeywords),
+                "Idle English 'Microphone' accepted");
+        check(GoogleVoiceSessionHelper.isSafeMicButtonContentDesc("Голосовой ввод", cfgX300.listeningKeywords),
+                "Idle 'Голосовой ввод' accepted");
+        check(!GoogleVoiceSessionHelper.isSafeMicButtonContentDesc("Отключить микрофон", cfgX300.listeningKeywords),
+                "Active 'Отключить микрофон' rejected so mic is never toggled off");
+        check(!GoogleVoiceSessionHelper.isSafeMicButtonContentDesc("Mute microphone", cfgX300.listeningKeywords),
+                "Active 'Mute microphone' rejected");
+        check(!GoogleVoiceSessionHelper.isSafeMicButtonContentDesc("Остановить запись", cfgX300.listeningKeywords),
+                "Active 'Остановить запись' rejected");
+        check(!GoogleVoiceSessionHelper.isSafeMicButtonContentDesc("Listening", cfgX300.listeningKeywords),
+                "Active 'Listening' rejected");
+        check(!GoogleVoiceSessionHelper.isSafeMicButtonContentDesc("Нажмите на микрофон чтобы начать диктовку длинной подсказки", cfgX300.listeningKeywords),
+                "Long instructional banner rejected");
+
+        long nowT = 1_800_000_000_000L;
+        check(RemoteProfileManager.shouldSkipSync(false, nowT, nowT - 60_000L, 0L, 0),
+                "Background sync skipped inside 6h cache window");
+        check(!RemoteProfileManager.shouldSkipSync(true, nowT, nowT - 60_000L, 0L, 0),
+                "Manual UI sync ALWAYS bypasses 6h cache window");
+        check(RemoteProfileManager.shouldSkipSync(false, nowT, 0L, nowT - 5L * 60_000L, 2),
+                "Background sync respects 45m failure backoff on streak=2");
+        check(!RemoteProfileManager.shouldSkipSync(true, nowT, 0L, nowT - 5L * 60_000L, 4),
+                "Manual UI sync ALWAYS bypasses 6h failure backoff");
+        check(!RemoteProfileManager.shouldSkipSync(false, nowT, 0L, nowT - 16L * 60_000L, 1),
+                "Background sync resumes once 15m streak=1 backoff expires");
+        check(!RemoteProfileManager.shouldPreferCachedOverBundled("1.0", "1.1"),
+                "Bundled v1.1 supersedes stale v1.0 cloud cache after APK upgrade");
+        check(RemoteProfileManager.shouldPreferCachedOverBundled("1.1", "1.1"),
+                "Matching cloud v1.1 takes precedence over bundled v1.1");
+        check(RemoteProfileManager.shouldPreferCachedOverBundled("1.2", "1.1"),
+                "Newer cloud v1.2 takes precedence over bundled v1.1");
+
+        // Strict modelRegex negative checks (no false matches on unrelated model codes)
+        DeviceFingerprint oppoFindX90Fake = fp("OPPO", "OPPO", "Find X90", 37, "CN", "", "", "", "V17.0.0", "", "17.82.15");
+        DeviceFingerprint oppoPmx1100Fake = fp("OPPO", "OPPO", "PMX1100", 37, "CN", "", "", "", "V17.0.0", "", "17.82.15");
+        DeviceFingerprint vivoV25620Fake = fp("vivo", "vivo", "V25620", 37, "GLOBAL", "17.0", "OriginOS 7", "yes", "", "", "17.82.15");
+        check(!ProfileMerger.merge(bundledJson, "bundled", "coloros_oplus",
+                r4a.driver.getDefaultProfileSection(), oppoFindX90Fake).appliedOverrides.contains("oppo_find_x9_x10_snap_key"),
+                "OPPO Find X90 does NOT falsely match Find X9/X10 Snap Key regex");
+        check(!ProfileMerger.merge(bundledJson, "bundled", "coloros_oplus",
+                r4a.driver.getDefaultProfileSection(), oppoPmx1100Fake).appliedOverrides.contains("oppo_find_x9_x10_snap_key"),
+                "OPPO PMX1100 does NOT falsely match PMX110 Snap Key regex");
+        check(!ProfileMerger.merge(bundledJson, "bundled", "originos_vivo",
+                r2a.driver.getDefaultProfileSection(), vivoV25620Fake).appliedOverrides.contains("vivo_x500_global_originos7"),
+                "Vivo V25620 does NOT falsely match V2562 regex");
 
         System.out.println("ALL " + passed + " ASSERTIONS PASSED!");
     }

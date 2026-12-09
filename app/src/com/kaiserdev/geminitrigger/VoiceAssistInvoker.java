@@ -75,23 +75,21 @@ public class VoiceAssistInvoker {
         }
     }
 
-    /** Pure-JVM helper evaluating whether configured VIS/assistant values belong to Google/Gemini. */
+    /**
+     * Pure-JVM helper evaluating whether configured VIS/assistant values can actually back
+     * IVoiceInteractionManagerService.showSessionFromSession().
+     * Note: standalone com.google.android.apps.bard does NOT export a VoiceInteractionService on
+     * Android 14-17; empty vis + assistant=bard must return false so TriggerActivity restores GSA VIS.
+     */
     public static boolean isGoogleVoiceInteractionValue(String vis, String assistant) {
-        if (isGoogleAssistantComponent(vis)) {
-            return true;
+        if (vis != null && !vis.trim().isEmpty()) {
+            if (vis.contains("com.google.android.googlequicksearchbox")) {
+                return true;
+            }
+            // Future-proof: accept Bard ONLY if explicitly registered as a VoiceInteractionService
+            return vis.contains("com.google.android.apps.bard") && vis.contains("VoiceInteraction");
         }
-        if (vis == null || vis.trim().isEmpty()) {
-            return isGoogleAssistantComponent(assistant);
-        }
-        return false;
-    }
-
-    private static boolean isGoogleAssistantComponent(String value) {
-        if (value == null) {
-            return false;
-        }
-        return value.contains("com.google.android.googlequicksearchbox")
-                || value.contains("com.google.android.apps.bard");
+        return assistant != null && assistant.contains("com.google.android.googlequicksearchbox");
     }
 
     public static void warmUp() {

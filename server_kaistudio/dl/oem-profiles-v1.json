@@ -287,7 +287,7 @@
       "match": {
         "driverId": "coloros_oplus",
         "brand": "oppo",
-        "modelRegex": "(Find\\s*X(9|10)|PKB110|PLB110|PLG110|PMX110|CPH2913|PHZ110)",
+        "modelRegex": "(\\bFind\\s*X(9|10)\\b|\\b(PKB110|PLB110|PLG110|PMX110|CPH2913|PHZ110)\\b)",
         "apiMin": 35
       },
       "patch": {
@@ -348,7 +348,7 @@
         "driverId": "originos_vivo",
         "brand": "vivo",
         "region": "GLOBAL",
-        "modelRegex": "(X500|V26|V2562)",
+        "modelRegex": "(\\bX500\\b|\\bV26\\d{2}[A-Z]{0,2}\\b|\\bV2562[A-Z]{0,2}\\b)",
         "apiMin": 36
       },
       "patch": {
