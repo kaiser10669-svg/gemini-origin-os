@@ -7,6 +7,7 @@ import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
@@ -34,66 +35,29 @@ public final class InfoModalsHelper {
         }
     }
 
-    /**
-     * High-visibility Quiet Luxury Obsidian-Sapphire CTA banner inviting users to join https://t.me/kaiStudi.
-     */
-    public static LinearLayout createTelegramCommunityBanner(final Activity activity, float dp) {
-        LinearLayout box = new LinearLayout(activity);
-        box.setOrientation(LinearLayout.HORIZONTAL);
-        box.setGravity(Gravity.CENTER_VERTICAL);
-        box.setPadding(dpInt(dp, 13), dpInt(dp, 11), dpInt(dp, 12), dpInt(dp, 11));
-        box.setBackground(new EliteUiComponents.MachinedGlassDrawable(
-                dp, 16f,
-                0xCC0E1C2D, 0xCC0A1320,
-                0x6638BDF8, 0x2638BDF8, 0x1038BDF8
-        ));
-        box.setClickable(true);
-        EliteUiComponents.attachPressPhysics(box, 0.965f);
-        box.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                HapticEngine.playClick(activity, v);
-                openTelegramChannel(activity);
-            }
-        });
+    static String shortActionName(int action) {
+        switch (action) {
+            case GeminiPowerService.ACTION_GEMINI: return "Gemini";
+            case GeminiPowerService.ACTION_CHATGPT: return "ChatGPT";
+            case GeminiPowerService.ACTION_CTS: return "Поиск по экрану";
+            case GeminiPowerService.ACTION_SCREEN_TRANSLATE: return "Перевод экрана";
+            case GeminiPowerService.ACTION_FLASHLIGHT: return "Фонарик";
+            case GeminiPowerService.ACTION_SCREENSHOT: return "Снимок экрана";
+            case GeminiPowerService.ACTION_SPLIT_SCREEN: return "Два окна";
+            default: return GeminiPowerService.getTriggerActionLabel(action);
+        }
+    }
 
-        LinearLayout txtCol = new LinearLayout(activity);
-        txtCol.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        tLp.setMargins(0, 0, dpInt(dp, 10), 0);
-        txtCol.setLayoutParams(tLp);
+    static String powerLabel(Activity activity, int action) {
+        if (action == GeminiPowerService.ACTION_CHATGPT) {
+            return GeminiPowerService.chatGptVoiceInApp(activity)
+                    ? "ChatGPT · голосовой чат" : "ChatGPT · панель";
+        }
+        return shortActionName(action);
+    }
 
-        TextView tvTitle = new TextView(activity);
-        tvTitle.setText("Telegram-канал KAI Studio");
-        tvTitle.setTextSize(13f);
-        tvTitle.setTypeface(AppTypography.semiBold(activity));
-        tvTitle.setTextColor(0xFFF4F9FF);
-        txtCol.addView(tvTitle);
-
-        TextView tvLink = new TextView(activity);
-        tvLink.setText("t.me/kaiStudi · Обновления, фишки и поддержка");
-        tvLink.setTextSize(11f);
-        tvLink.setTypeface(AppTypography.regular(activity));
-        tvLink.setTextColor(0xFF7DD3FC);
-        tvLink.setPadding(0, dpInt(dp, 2), 0, 0);
-        txtCol.addView(tvLink);
-        box.addView(txtCol);
-
-        TextView btnJoin = new TextView(activity);
-        btnJoin.setText("Вступить ↗");
-        btnJoin.setTextSize(11.5f);
-        btnJoin.setTypeface(AppTypography.semiBold(activity));
-        btnJoin.setTextColor(0xFFFFFFFF);
-        btnJoin.setSingleLine(true);
-        btnJoin.setPadding(dpInt(dp, 12), dpInt(dp, 7), dpInt(dp, 12), dpInt(dp, 7));
-        GradientDrawable jBg = new GradientDrawable();
-        jBg.setShape(GradientDrawable.RECTANGLE);
-        jBg.setCornerRadius(999f);
-        jBg.setColor(0xFF229ED9);
-        btnJoin.setBackground(jBg);
-        box.addView(btnJoin);
-
-        return box;
+    private static boolean isVoiceAction(int action) {
+        return GeminiPowerService.voiceShortcutAction(action) == action;
     }
 
     public static LinearLayout createTriggerActionPickerRow(
@@ -123,7 +87,9 @@ public final class InfoModalsHelper {
 
         int saved = GeminiPowerService.getPrefInt(activity, prefKey, defaultAction);
         final TextView tvVal = new TextView(activity);
-        tvVal.setText(GeminiPowerService.getTriggerActionLabel(saved) + "  ›");
+        tvVal.setText((GeminiPowerService.PREF_POWER_HOLD_ACTION.equals(prefKey) ? powerLabel(activity, saved)
+                : EliteUiComponents.isModernShellActive() ? shortActionName(saved)
+                : GeminiPowerService.getTriggerActionLabel(saved)) + "  ›");
         tvVal.setTextSize(12f);
         if (EliteUiComponents.isModernShellActive()) {
             tvVal.setTypeface(AppTypography.semiBold(activity));
@@ -194,13 +160,23 @@ public final class InfoModalsHelper {
 
         int current = GeminiPowerService.getPrefInt(activity, prefKey, defaultAction);
         String[] labels = GeminiPowerService.TRIGGER_ACTION_LABELS;
-        for (int i = 0; i < labels.length; i++) {
-            final int idx = i;
-            boolean selected = (i == current);
+        boolean power = GeminiPowerService.PREF_POWER_HOLD_ACTION.equals(prefKey);
+        boolean groupAssistants = modern && power;
+        boolean inApp = GeminiPowerService.chatGptVoiceInApp(activity);
+        LinearLayout others = new LinearLayout(activity);
+        others.setOrientation(LinearLayout.VERTICAL);
+        // The two power choices share the established ChatGPT action ID. Other
+        // gestures still open the app directly and keep their original assignments.
+        for (int pos = 0; pos < labels.length + (power ? 1 : 0); pos++) {
+            final int idx = power && pos > GeminiPowerService.ACTION_CHATGPT ? pos - 1 : pos;
+            final boolean chat = power && idx == GeminiPowerService.ACTION_CHATGPT;
+            final boolean appVoice = chat && pos != idx;
+            boolean selected = idx == current && (!chat || appVoice == inApp);
             LinearLayout item = new LinearLayout(activity);
             item.setOrientation(LinearLayout.HORIZONTAL);
             item.setGravity(Gravity.CENTER_VERTICAL);
             item.setPadding(dpInt(dp, 12), dpInt(dp, 11), dpInt(dp, 12), dpInt(dp, 11));
+            item.setMinimumHeight(dpInt(dp, 48));
             LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             );
@@ -214,12 +190,31 @@ public final class InfoModalsHelper {
                     0x10FFFFFF, 0x06FFFFFF
             ));
             TextView tvOpt = new TextView(activity);
-            tvOpt.setText(labels[i]);
-            tvOpt.setTextSize(13.5f);
+            tvOpt.setText(chat ? (appVoice ? "ChatGPT · голосовой чат" : "ChatGPT · панель")
+                    : modern ? shortActionName(idx) : labels[idx]);
+            tvOpt.setTextSize(modern ? 15f : 13.5f);
             tvOpt.setTypeface(selected ? AppTypography.semiBold(activity) : AppTypography.medium(activity));
             tvOpt.setTextColor(selected ? EliteUiComponents.COL_INK : EliteUiComponents.COL_PLATINUM);
             tvOpt.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            item.addView(tvOpt);
+            if (chat || (power && idx == GeminiPowerService.ACTION_GEMINI)) {
+                LinearLayout caption = new LinearLayout(activity);
+                caption.setOrientation(LinearLayout.VERTICAL);
+                caption.addView(tvOpt, new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+                TextView detail = new TextView(activity);
+                detail.setText(chat ? (appVoice ? "Разговор в приложении с поддержкой фона"
+                        : "Быстрый разговор и вложения поверх экрана") : "Звонки, таймеры и другие команды");
+                detail.setTextSize(12.5f);
+                detail.setTypeface(AppTypography.medium(activity));
+                detail.setTextColor(EliteUiComponents.COL_SECONDARY);
+                detail.setPadding(0, dpInt(dp, 3), dpInt(dp, 6), 0);
+                caption.addView(detail);
+                item.addView(caption, new LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            } else {
+                item.addView(tvOpt);
+            }
+            item.setSelected(selected);
 
             if (selected) {
                 TextView chk = new TextView(activity);
@@ -233,16 +228,70 @@ public final class InfoModalsHelper {
             item.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    GeminiPowerService.setPrefInt(activity, prefKey, idx);
+                    if (chat) {
+                        GeminiPowerService.getPrefs(activity).edit().putInt(prefKey, idx)
+                                .putBoolean(GeminiPowerService.PREF_CHATGPT_VOICE_APP, appVoice).apply();
+                    } else {
+                        GeminiPowerService.setPrefInt(activity, prefKey, idx);
+                    }
                     GeminiPowerService.performHaptic(activity);
                     GeminiPowerService.reloadTriggerConfigs();
                     if (targetLabel != null) {
-                        targetLabel.setText(GeminiPowerService.getTriggerActionLabel(idx) + "  ›");
+                        targetLabel.setText((power ? powerLabel(activity, idx) : modern ? shortActionName(idx)
+                                : GeminiPowerService.getTriggerActionLabel(idx)) + "  ›");
                     }
+                    if (activity instanceof InfoActivity) ((InfoActivity) activity).refreshActionLabels();
                     dialog.dismiss();
                 }
             });
-            optList.addView(item);
+            if (groupAssistants && !isVoiceAction(idx)) others.addView(item);
+            else optList.addView(item);
+        }
+        if (power && (current == GeminiPowerService.ACTION_CHATGPT
+                || ChatGptPowerSession.isChatGptService(activity))) {
+            TextView lockVoice = new TextView(activity);
+            lockVoice.setText(ChatGptLockedVoice.isChatGptSelectedForAssistKey(activity)
+                    ? "Без разблокировки · ChatGPT выбран в Android  ›"
+                    : "Без разблокировки · выбрать ChatGPT в Android  ›");
+            lockVoice.setTextSize(13.5f);
+            lockVoice.setTypeface(AppTypography.medium(activity));
+            lockVoice.setTextColor(EliteUiComponents.COL_CYAN_ICE);
+            lockVoice.setMinHeight(dpInt(dp, 48));
+            lockVoice.setGravity(Gravity.CENTER);
+            lockVoice.setOnClickListener(v -> {
+                try {
+                    activity.startActivity(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS));
+                } catch (Throwable e) {
+                    try {
+                        activity.startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
+                    } catch (Throwable fallback) {
+                        try {
+                            activity.startActivity(new Intent(Settings.ACTION_SETTINGS));
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
+                dialog.dismiss();
+            });
+            optList.addView(lockVoice);
+        }
+        if (groupAssistants) {
+            TextView more = new TextView(activity);
+            more.setTypeface(AppTypography.medium(activity));
+            more.setTextSize(14.5f);
+            more.setTextColor(EliteUiComponents.COL_CYAN_ICE);
+            more.setMinHeight(dpInt(dp, 48));
+            more.setGravity(Gravity.CENTER);
+            boolean expanded = !isVoiceAction(current);
+            more.setText(expanded ? "Скрыть другие действия  −" : "Другие действия  +");
+            others.setVisibility(expanded ? View.VISIBLE : View.GONE);
+            more.setOnClickListener(v -> {
+                boolean show = others.getVisibility() != View.VISIBLE;
+                others.setVisibility(show ? View.VISIBLE : View.GONE);
+                more.setText(show ? "Скрыть другие действия  −" : "Другие действия  +");
+            });
+            optList.addView(more);
+            optList.addView(others);
         }
         optScroll.addView(optList);
         card.addView(optScroll);
@@ -252,7 +301,7 @@ public final class InfoModalsHelper {
         if (dialog.getWindow() != null) {
             dialog.getWindow().setLayout(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         }
-        dialog.show();
+        L10n.show(dialog);
     }
 
     public static void showWhatsNewDialog(final Activity activity) {
@@ -312,50 +361,71 @@ public final class InfoModalsHelper {
         EliteUiComponents.TiltLightController.registerView(card);
 
         TextView tvTitle = new TextView(activity);
-        tvTitle.setText("KaiAssist v" + AppUpdateManager.getShortCurrentVersion(activity));
+        tvTitle.setText((BuildFlavor.IS_LITE ? "KaiAssist Lite v" : "KaiAssist v")
+                + AppUpdateManager.getShortCurrentVersion(activity));
         AppTypography.applyModalTitle(tvTitle);
         tvTitle.setPadding(0, 0, 0, dpInt(dp, 12));
         card.addView(tvTitle);
 
-        card.addView(createPillarRow(
-                activity, dp,
-                EliteUiComponents.ICON_DOWNLOAD_UPDATE,
-                EliteUiComponents.PAL_INDIGO,
-                "OTA-движок 2.0: мгновенные уведомления об обновлениях",
-                "Живая проверка при возврате в приложение (90 сек TTL + обход кэша), Doze-устойчивые пуши на Android 14–16, точка-индикатор в доке и диагностика заблокированных уведомлений."
-        ));
-        card.addView(createPillarRow(
-                activity, dp,
-                EliteUiComponents.ICON_SPEED_120,
-                EliteUiComponents.PAL_CYAN,
-                "OPPO / ColorOS: ускоренный в 5× перехват 2× питания",
-                "Вспышка кошелька сжата до едва заметного блика. Совет: в «Жесты → Двойное нажатие питания» можно переключить скорость на «Быстро», а для 0 мс всегда работают Нижняя планка и Двойной тап по спинке."
-        ));
-        card.addView(createPillarRow(
-                activity, dp,
-                EliteUiComponents.ICON_READINESS_SHIELD,
-                EliteUiComponents.PAL_EMERALD,
-                "Доктор Gemini + Журнал срабатываний",
-                "6-шаговая живая проверка (Google App, VIS, Accessibility, Shizuku, DNS/443, OTA-пуши), авто-ремонт в 1 тап и история последних вызовов."
-        ));
-        card.addView(createPillarRow(
-                activity, dp,
-                EliteUiComponents.ICON_PALETTE_GLASS,
-                EliteUiComponents.PAL_AMETHYST,
-                "Виджет 4×1 Obsidian + Quiet Luxury дизайн",
-                "Нативный стеклянный виджет на рабочий стол OriginOS / ColorOS (Голос, Поиск, Студия, Пауза), оболочки OriginOS 7 и ColorOS 17 + полное сохранение классики v5.7.0."
-        ));
-
-        LinearLayout tgBanner = createTelegramCommunityBanner(activity, dp);
+        // Warm post-update community gratitude card (shown right on entry after updating)
+        LinearLayout thanksCard = new LinearLayout(activity);
+        thanksCard.setOrientation(LinearLayout.VERTICAL);
+        thanksCard.setPadding(dpInt(dp, 14), dpInt(dp, 12), dpInt(dp, 14), dpInt(dp, 12));
+        GradientDrawable thBg = new GradientDrawable();
+        thBg.setCornerRadius(dpInt(dp, 16));
+        thBg.setColor(0x22F43F5E);
+        thBg.setStroke(dpInt(dp, 1), 0x48FB7185);
+        thanksCard.setBackground(thBg);
         LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         );
-        thLp.setMargins(0, dpInt(dp, 8), 0, dpInt(dp, 14));
-        tgBanner.setLayoutParams(thLp);
-        card.addView(tgBanner);
+        thLp.setMargins(0, 0, 0, dpInt(dp, 12));
+        thanksCard.setLayoutParams(thLp);
+
+        TextView tvThTitle = new TextView(activity);
+        tvThTitle.setText("Спасибо за вашу поддержку и донаты (~3 000 ₽)");
+        tvThTitle.setTextSize(13.8f);
+        tvThTitle.setTypeface(AppTypography.bold(activity));
+        tvThTitle.setTextColor(0xFFFFD6DF);
+        thanksCard.addView(tvThTitle);
+
+        TextView tvThBody = new TextView(activity);
+        tvThBody.setText("Огромное спасибо всем, кто поддержал проект! Все деньги пойдут исключительно на нужды приложений: содержание OTA-сервера, доменов и дальнейшее обслуживание. Ещё раз всем большое спасибо, но это было совсем необязательно — все наши приложения полностью бесплатны.");
+        tvThBody.setTextSize(12f);
+        tvThBody.setTypeface(AppTypography.regular(activity));
+        tvThBody.setLineSpacing(dpInt(dp, 2), 1f);
+        tvThBody.setTextColor(EliteUiComponents.COL_PLATINUM);
+        tvThBody.setPadding(0, dpInt(dp, 4), 0, 0);
+        thanksCard.addView(tvThBody);
+        card.addView(thanksCard);
+
+        int[] icons = {
+                EliteUiComponents.ICON_BELL_BOOST,
+                EliteUiComponents.ICON_PROMPT_SPARK,
+                EliteUiComponents.ICON_RADIO_5G,
+                EliteUiComponents.ICON_VOICE_WAVE,
+                EliteUiComponents.ICON_DOWNLOAD_UPDATE
+        };
+        int[][] colors = {
+                EliteUiComponents.PAL_AMBER,
+                EliteUiComponents.PAL_EMERALD,
+                EliteUiComponents.PAL_CYAN,
+                EliteUiComponents.PAL_INDIGO,
+                EliteUiComponents.PAL_SAPPHIRE
+        };
+        String[] notes = activity.getResources().getStringArray(R.array.release_notes);
+        int startIdx = (notes.length > 1 && notes[0].startsWith("Спасибо за донаты")) ? 1 : 0;
+        for (int i = startIdx; i < notes.length; i++) {
+            int rowIdx = i - startIdx;
+            int split = notes[i].indexOf(". ");
+            String title = split > 0 ? notes[i].substring(0, split) : notes[i];
+            String detail = split > 0 ? notes[i].substring(split + 2) : "";
+            card.addView(createPillarRow(activity, dp, icons[rowIdx % icons.length], colors[rowIdx % colors.length],
+                    title, detail));
+        }
 
         TextView btnOk = new TextView(activity);
-        btnOk.setText("Отлично");
+        btnOk.setText("Закрыть");
         btnOk.setGravity(Gravity.CENTER);
         btnOk.setTextSize(14f);
         btnOk.setTypeface(AppTypography.semiBold(activity));
@@ -386,7 +456,7 @@ public final class InfoModalsHelper {
         if (dialog.getWindow() != null) {
             dialog.getWindow().setLayout(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         }
-        dialog.show();
+        L10n.show(dialog);
     }
 
     private static LinearLayout createPillarRow(Activity activity, float dp, int iconType, int[] palette, String title, String desc) {

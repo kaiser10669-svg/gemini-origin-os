@@ -258,7 +258,7 @@ public final class ProCelebrationDialog {
 
         // 7. Secondary Shortcut: Open AI Studio directly (when shown from InfoActivity)
         TextView btnOpenStudio = null;
-        if (!(activity instanceof AiEraserActivity)) {
+        if (!BuildFlavor.IS_LITE && !(activity instanceof AiEraserActivity)) {
             btnOpenStudio = new TextView(activity);
             btnOpenStudio.setText("Открыть AI-Студию Pro →");
             btnOpenStudio.setGravity(Gravity.CENTER);
@@ -317,7 +317,7 @@ public final class ProCelebrationDialog {
         });
 
         try {
-            dialog.show();
+            L10n.show(dialog);
         } catch (Throwable ignored) {
             SHOWING.set(false);
             return;

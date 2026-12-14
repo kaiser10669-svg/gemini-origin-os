@@ -38,7 +38,6 @@
         "com.vivo.ai.copilot",
         "com.vivo.agent",
         "com.vivo.ai.base.copilot",
-        "com.vivo.ai.gptagent",
         "com.vivo.ai.copilot.shortcut.component"
       ],
       "nativeAssistantClassHints": [
@@ -96,7 +95,6 @@
         "com.vivo.ai.copilot",
         "com.vivo.agent",
         "com.vivo.ai.base.copilot",
-        "com.vivo.ai.gptagent",
         "com.vivo.ai.copilot.shortcut.component"
       ],
       "nativeAssistantClassHints": [

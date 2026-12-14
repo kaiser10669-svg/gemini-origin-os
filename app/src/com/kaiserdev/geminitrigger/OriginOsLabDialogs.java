@@ -76,7 +76,7 @@ public final class OriginOsLabDialogs {
                     LinearLayout.LayoutParams.WRAP_CONTENT
             );
         }
-        dialog.show();
+        L10n.show(dialog);
     }
 
     private static LinearLayout createModalCard(Activity a, String title, String subtitle) {
@@ -242,8 +242,8 @@ public final class OriginOsLabDialogs {
 
         LinearLayout card = createModalCard(
                 a,
-                "Живой монитор зарядки и железа",
-                "Вход USB-C (Shizuku/sysfs) · клеммы АКБ · телеметрия"
+                "Зарядка и батарея",
+                "Текущая мощность и график за сеанс"
         );
 
         // --- CARD 1: HERO PRECISION POWER ARC GAUGE (Porsche Taycan / Lucid Air Telemetry) ---
@@ -302,7 +302,6 @@ public final class OriginOsLabDialogs {
         tvDiagNote.setTextColor(EliteUiComponents.COL_TERTIARY);
         tvDiagNote.setGravity(Gravity.CENTER);
         tvDiagNote.setPadding(0, dp(a, 2), 0, 0);
-        arcCard.addView(tvDiagNote);
 
         card.addView(arcCard);
 
@@ -374,14 +373,14 @@ public final class OriginOsLabDialogs {
         calTitleCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView tvCalTitle = new TextView(a);
-        tvCalTitle.setText("Оценка от розетки / Калибровка под тестер");
+        tvCalTitle.setText("Оценка мощности от розетки");
         tvCalTitle.setTextSize(12.2f);
         tvCalTitle.setTypeface(AppTypography.semiBold());
         tvCalTitle.setTextColor(EliteUiComponents.COL_INK);
         calTitleCol.addView(tvCalTitle);
 
         TextView tvCalSub = new TextView(a);
-        tvCalSub.setText("Для режима без USB-датчика (только при активной зарядке)");
+        tvCalSub.setText("Для зарядки без датчика USB");
         tvCalSub.setTextSize(10.5f);
         tvCalSub.setTextColor(EliteUiComponents.COL_TERTIARY);
         calTitleCol.addView(tvCalSub);
@@ -486,7 +485,9 @@ public final class OriginOsLabDialogs {
 
         calToggleContainer.addView(calControlsBox);
         calCard.addView(calToggleContainer);
-        card.addView(calCard);
+        DetailSection calibration = new DetailSection(a, "Калибровка мощности");
+        calibration.addDetail(calCard);
+        calibration.addDetail(tvDiagNote);
 
         // --- CARD 4: HARDWARE TELEMETRY TABLE ---
         LinearLayout box = createWellBox(a);
@@ -507,7 +508,7 @@ public final class OriginOsLabDialogs {
 
         box.addView(createMetricRow(a, "Температура АКБ", tvTemp));
         box.addView(createThinDivider(a));
-        box.addView(createMetricRow(a, "CPU и термо SoC", tvCpuSoc));
+        box.addView(createMetricRow(a, "Процессор", tvCpuSoc));
         box.addView(createThinDivider(a));
         box.addView(createMetricRow(a, "Циклы и АКБ", tvCycles));
         box.addView(createThinDivider(a));
@@ -520,7 +521,10 @@ public final class OriginOsLabDialogs {
         box.addView(createMetricRow(a, "Экран", tvDisp));
         box.addView(createThinDivider(a));
         box.addView(createMetricRow(a, "Устройство", tvOs));
-        card.addView(box);
+        DetailSection hardware = new DetailSection(a, "Батарея и устройство");
+        hardware.addDetail(box);
+        card.addView(hardware);
+        card.addView(calibration);
 
         // --- BOTTOM BAR ---
         LinearLayout btnBar = new LinearLayout(a);
@@ -605,7 +609,7 @@ public final class OriginOsLabDialogs {
                             tvUsbLiveHint.setVisibility(s.cablePlugged && s.usbOnline ? View.VISIBLE : View.GONE);
                             calToggleContainer.setVisibility(s.cablePlugged && s.usbOnline ? View.GONE : View.VISIBLE);
                         } else if (s.estimateActive) {
-                            tvPrimarySourceTitle.setText("Оценка от розетки (калибровка)");
+                            tvPrimarySourceTitle.setText("Оценка от розетки");
                             tvPrimarySourceTitle.setTextColor(EliteUiComponents.COL_LED_AMBER);
                             tvPrimaryBadge.setText(s.estimateLabel);
                             tvPrimaryBadge.setTextColor(EliteUiComponents.COL_SECONDARY);
@@ -616,7 +620,7 @@ public final class OriginOsLabDialogs {
                                     String.format(Locale.US, "~%.2f В  ·  ~%.2f А  ·  %d%%",
                                             s.estVoltageV, s.estCurrentA, s.batteryLevel)
                             );
-                            tvUsbExtra.setText("Расчётная оценка под USB-тестер (не аппаратный датчик входа)");
+                            tvUsbExtra.setText("Расчёт по данным батареи");
                             tvUsbExtra.setVisibility(View.VISIBLE);
                             batSecondaryCard.setVisibility(View.VISIBLE);
                             tvSecMetrics.setText(batConciseLine);
@@ -642,7 +646,7 @@ public final class OriginOsLabDialogs {
                         }
 
                         if (s.cablePlugged && (s.adapterRatedPowerW > 0 || s.adapterMaxVoltageV >= 4.5f)) {
-                            StringBuilder ab = new StringBuilder("Адаптер (dumpsys): ");
+                            StringBuilder ab = new StringBuilder("Адаптер · ");
                             if (s.adapterRatedPowerW > 0) {
                                 ab.append("до ").append(s.adapterRatedPowerW).append(" Вт");
                             }
@@ -720,7 +724,7 @@ public final class OriginOsLabDialogs {
                 calState.manualMode = true;
                 ChargingMonitorEngine.saveCalibration(a, calState);
                 session.forceRefreshNow();
-                Toast.makeText(a, String.format(Locale.US,
+                L10n.makeToast(a, String.format(Locale.US,
                         "Калибровка применена: ×%.2f Вт, /%.2f А",
                         calState.powerMultiplier, calState.currentDivisor), Toast.LENGTH_SHORT).show();
             }
@@ -743,7 +747,7 @@ public final class OriginOsLabDialogs {
                 manualBox.setVisibility(View.GONE);
                 btnCalApply.setVisibility(View.GONE);
                 session.forceRefreshNow();
-                Toast.makeText(a, "Калибровка сброшена (выкл., ×1.20 / 1.00)", Toast.LENGTH_SHORT).show();
+                L10n.makeToast(a, "Калибровка сброшена (выкл., ×1.20 / 1.00)", Toast.LENGTH_SHORT).show();
             }
         });
 
@@ -759,7 +763,7 @@ public final class OriginOsLabDialogs {
             public void onClick(View v) {
                 GeminiPowerService.performHaptic(a);
                 session.resetSessionStats();
-                Toast.makeText(a, "Пик и график сессии сброшены", Toast.LENGTH_SHORT).show();
+                L10n.makeToast(a, "Пик и график сессии сброшены", Toast.LENGTH_SHORT).show();
             }
         });
 
@@ -932,6 +936,10 @@ public final class OriginOsLabDialogs {
         );
 
         LinearLayout box = createWellBox(a);
+        addMenuItem(a, box, "Переключалка 3G / 4G (Мобильная сеть)",
+                "Быстрый переход в выбор режима сети 3G / 4G / 5G и SIM",
+                OriginOsTweaksEngine.MENU_MOBILE_NETWORK_3G_4G, dialog);
+        box.addView(createThinDivider(a));
         addMenuItem(a, box, "Выбор сетей 4G / 5G (RadioInfo)",
                 "Принудительно LTE Only, NR Only, VoLTE и статистика модема",
                 OriginOsTweaksEngine.MENU_RADIO_5G, dialog);
@@ -952,6 +960,35 @@ public final class OriginOsLabDialogs {
         addMenuItem(a, box, "Приложения по умолчанию",
                 "Ассистент, браузер, звонилка и обработчики ссылок",
                 OriginOsTweaksEngine.MENU_DEFAULT_APPS, dialog);
+        if (!isColorOs) {
+            box.addView(createThinDivider(a));
+            addCustomMenuItem(a, box, "Большие модели ИИ Vivo (офлайн)",
+                    "Пауза перехвата 2 мин · скачивание офлайн-ластика без VPN",
+                    dialog, new Runnable() {
+                        @Override
+                        public void run() {
+                            VivoNativeAiHelper.openVivoOfflineModelsScreen(a);
+                        }
+                    });
+            box.addView(createThinDivider(a));
+            addCustomMenuItem(a, box, "Ластик Vivo (родной NPU · без VPN)",
+                    "Открыть Галерею Vivo для локального ИИ-ластика",
+                    dialog, new Runnable() {
+                        @Override
+                        public void run() {
+                            VivoNativeAiHelper.launchVivoNativeEraser(a, null);
+                        }
+                    });
+            box.addView(createThinDivider(a));
+            addCustomMenuItem(a, box, "BlueLM · Кнопка питания (X300 Pro / X500 Pro Max)",
+                    "Авто-включение «Using the power button» для телефонов с кнопкой слева",
+                    dialog, new Runnable() {
+                        @Override
+                        public void run() {
+                            BlueLmPowerWakeupEngine.startAutoEnable(a, null);
+                        }
+                    });
+        }
         card.addView(box);
 
         LinearLayout btnBar = new LinearLayout(a);
@@ -972,6 +1009,16 @@ public final class OriginOsLabDialogs {
 
     private static void addMenuItem(final Activity a, LinearLayout parent, String title, String sub,
                                     final int menuId, final Dialog dialog) {
+        addCustomMenuItem(a, parent, title, sub, dialog, new Runnable() {
+            @Override
+            public void run() {
+                OriginOsTweaksEngine.launchHiddenMenu(a, menuId);
+            }
+        });
+    }
+
+    private static void addCustomMenuItem(final Activity a, LinearLayout parent, String title, String sub,
+                                          final Dialog dialog, final Runnable action) {
         LinearLayout row = new LinearLayout(a);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -983,7 +1030,7 @@ public final class OriginOsLabDialogs {
             public void onClick(View v) {
                 GeminiPowerService.performHaptic(a);
                 dialog.dismiss();
-                OriginOsTweaksEngine.launchHiddenMenu(a, menuId);
+                if (action != null) action.run();
             }
         });
 
@@ -1022,21 +1069,19 @@ public final class OriginOsLabDialogs {
         String oem = RomProfile.getOsShortLabel(a);
         LinearLayout card = createModalCard(
                 a,
-                "Тюнер экрана, 120 Гц и приватность",
-                "Скорость анимаций " + oem + ", герцовка, таймаут экрана, DPI и системная анти-реклама"
+                "Экран и анимации", null
         );
 
         // 1) Animation speed
         TextView lblAnim = new TextView(a);
-        lblAnim.setText("СКОРОСТЬ АНИМАЦИЙ " + oem.toUpperCase(Locale.US));
-        lblAnim.setTextSize(10f);
-        lblAnim.setLetterSpacing(0.14f);
-        lblAnim.setTextColor(EliteUiComponents.COL_GOLD);
+        lblAnim.setText("Скорость анимаций");
+        AppTypography.applyBody(lblAnim);
+        lblAnim.setPadding(0, dp(a, 14), 0, 0);
         card.addView(lblAnim);
 
         EliteUiComponents.SegmentedChoiceView animBar = new EliteUiComponents.SegmentedChoiceView(
                 a,
-                new String[]{"0.5x Молния", "0.75x Флагман", "1.0x Штатно"},
+                new String[]{"0,5×", "0,75×", "1×"},
                 OriginOsTweaksEngine.getCurrentAnimationPreset(a)
         );
         LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(a, 36));
@@ -1046,7 +1091,7 @@ public final class OriginOsLabDialogs {
             public void onChoiceSelected(int index) {
                 GeminiPowerService.performHaptic(a);
                 if (!OriginOsTweaksEngine.applyAnimationPreset(a, index)) {
-                    Toast.makeText(a, "Нужно право WRITE_SECURE_SETTINGS или Shizuku", Toast.LENGTH_LONG).show();
+                    L10n.makeToast(a, "Нужно право WRITE_SECURE_SETTINGS или Shizuku", Toast.LENGTH_LONG).show();
                 }
             }
         });
@@ -1056,15 +1101,15 @@ public final class OriginOsLabDialogs {
         LinearLayout swBox = createWellBox(a);
         swBox.addView(createSwitchItem(
                 a,
-                "Приоритет 120 Гц во всех приложениях",
-                "min_refresh_rate = 120 Гц (выкл = штатный LTPO)",
+                "Приоритет 120 Гц",
+                "Во всех приложениях",
                 OriginOsTweaksEngine.isForced120HzEnabled(a),
                 new EliteUiComponents.PrecisionSwitchView.OnToggleListener() {
                     @Override
                     public void onToggle(boolean checked) {
                         GeminiPowerService.performHaptic(a);
                         if (!OriginOsTweaksEngine.setForced120Hz(a, checked)) {
-                            Toast.makeText(a, "Разрешите «Изменение системных настроек» или запустите Shizuku", Toast.LENGTH_LONG).show();
+                            L10n.makeToast(a, "Разрешите «Изменение системных настроек» или запустите Shizuku", Toast.LENGTH_LONG).show();
                         }
                     }
                 }
@@ -1072,15 +1117,15 @@ public final class OriginOsLabDialogs {
         swBox.addView(createThinDivider(a));
         swBox.addView(createSwitchItem(
                 a,
-                "Не гасить экран на зарядке",
-                "Stay Awake по USB / AC / беспроводной (удобно в авто)",
+                "Не гасить экран",
+                "Пока телефон заряжается",
                 OriginOsTweaksEngine.isStayAwakeEnabled(a),
                 new EliteUiComponents.PrecisionSwitchView.OnToggleListener() {
                     @Override
                     public void onToggle(boolean checked) {
                         GeminiPowerService.performHaptic(a);
                         if (!OriginOsTweaksEngine.setStayAwake(a, checked)) {
-                            Toast.makeText(a, "Нужно право WRITE_SECURE_SETTINGS или Shizuku", Toast.LENGTH_LONG).show();
+                            L10n.makeToast(a, "Нужно право WRITE_SECURE_SETTINGS или Shizuku", Toast.LENGTH_LONG).show();
                         }
                     }
                 }
@@ -1088,15 +1133,31 @@ public final class OriginOsLabDialogs {
         swBox.addView(createThinDivider(a));
         swBox.addView(createSwitchItem(
                 a,
-                "Анти-реклама и приватность прошивки",
-                "Отключает системную персонализацию рекламы " + oem + " (100% обратимо)",
+                "Секунды на часах в шторке",
+                "Формат ЧЧ:ММ:СС в строке состояния (clock_seconds)",
+                OriginOsTweaksEngine.isClockSecondsEnabled(a),
+                new EliteUiComponents.PrecisionSwitchView.OnToggleListener() {
+                    @Override
+                    public void onToggle(boolean checked) {
+                        GeminiPowerService.performHaptic(a);
+                        if (!OriginOsTweaksEngine.setClockSecondsEnabled(a, checked)) {
+                            L10n.makeToast(a, "Нужно право WRITE_SECURE_SETTINGS или Shizuku", Toast.LENGTH_LONG).show();
+                        }
+                    }
+                }
+        ));
+        swBox.addView(createThinDivider(a));
+        swBox.addView(createSwitchItem(
+                a,
+                "Отключить персонализацию рекламы",
+                "В системных сервисах " + oem,
                 OriginOsTweaksEngine.isSystemPrivacyHardened(a),
                 new EliteUiComponents.PrecisionSwitchView.OnToggleListener() {
                     @Override
                     public void onToggle(boolean checked) {
                         GeminiPowerService.performHaptic(a);
                         if (!OriginOsTweaksEngine.applySystemPrivacyHardening(a, checked)) {
-                            Toast.makeText(a, "Нужно право WRITE_SECURE_SETTINGS или Shizuku", Toast.LENGTH_LONG).show();
+                            L10n.makeToast(a, "Нужно право WRITE_SECURE_SETTINGS или Shizuku", Toast.LENGTH_LONG).show();
                         }
                     }
                 }
@@ -1105,10 +1166,8 @@ public final class OriginOsLabDialogs {
 
         // 3) Screen timeout selector
         TextView lblTo = new TextView(a);
-        lblTo.setText("ТАЙМАУТ ПОГАСАНИЯ ЭКРАНА");
-        lblTo.setTextSize(10f);
-        lblTo.setLetterSpacing(0.14f);
-        lblTo.setTextColor(EliteUiComponents.COL_GOLD);
+        lblTo.setText("Отключать экран через");
+        AppTypography.applyBody(lblTo);
         lblTo.setPadding(0, dp(a, 14), 0, 0);
         card.addView(lblTo);
 
@@ -1133,7 +1192,7 @@ public final class OriginOsLabDialogs {
             public void onChoiceSelected(int index) {
                 GeminiPowerService.performHaptic(a);
                 if (!OriginOsTweaksEngine.setScreenTimeoutMs(a, timeoutVals[index])) {
-                    Toast.makeText(a, "Разрешите «Изменение системных настроек» или Shizuku", Toast.LENGTH_LONG).show();
+                    L10n.makeToast(a, "Разрешите «Изменение системных настроек» или Shizuku", Toast.LENGTH_LONG).show();
                 }
             }
         });
@@ -1141,21 +1200,15 @@ public final class OriginOsLabDialogs {
 
         // 4) DPI Scaler (via Shizuku wm density)
         final int curDpi = a.getResources().getDisplayMetrics().densityDpi;
-        final int curSw = a.getResources().getConfiguration().smallestScreenWidthDp;
-        TextView lblDpi = new TextView(a);
-        lblDpi.setText("МАСШТАБ DPI (СЕЙЧАС: " + curDpi + " DPI · " + curSw + "dp · SHIZUKU)");
-        lblDpi.setTextSize(10f);
-        lblDpi.setLetterSpacing(0.10f);
-        lblDpi.setTextColor(EliteUiComponents.COL_GOLD);
-        lblDpi.setPadding(0, dp(a, 4), 0, dp(a, 6));
-        card.addView(lblDpi);
+        DetailSection scale = new DetailSection(a, "Масштаб интерфейса",
+                curDpi + " DPI", EliteUiComponents.COL_SECONDARY, false);
 
         final TextView tvDpiStatus = new TextView(a);
-        tvDpiStatus.setText("Уменьшение DPI делает интерфейс OriginOS компактнее и вмещает больше контента. Сброс всегда возвращает заводской масштаб.");
+        tvDpiStatus.setText("Для изменения нужен Shizuku. Меньшее значение уменьшает элементы интерфейса. Сброс вернёт исходный масштаб.");
         tvDpiStatus.setTextSize(11f);
         tvDpiStatus.setTextColor(EliteUiComponents.COL_SECONDARY);
         tvDpiStatus.setPadding(0, 0, 0, dp(a, 8));
-        card.addView(tvDpiStatus);
+        scale.addDetail(tvDpiStatus);
 
         LinearLayout dpiRow = new LinearLayout(a);
         dpiRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1163,9 +1216,10 @@ public final class OriginOsLabDialogs {
         int ultraDpi = Math.max(300, Math.round(curDpi * 0.82f));
 
         addDpiChip(a, dpiRow, "Сброс", 0, tvDpiStatus, 0);
-        addDpiChip(a, dpiRow, "Компакт (" + compactDpi + ")", compactDpi, tvDpiStatus, dp(a, 6));
-        addDpiChip(a, dpiRow, "Ультра (" + ultraDpi + ")", ultraDpi, tvDpiStatus, dp(a, 6));
-        card.addView(dpiRow);
+        addDpiChip(a, dpiRow, compactDpi + " DPI", compactDpi, tvDpiStatus, dp(a, 6));
+        addDpiChip(a, dpiRow, ultraDpi + " DPI", ultraDpi, tvDpiStatus, dp(a, 6));
+        scale.addDetail(dpiRow);
+        card.addView(scale);
 
         LinearLayout btnBar = new LinearLayout(a);
         btnBar.setGravity(Gravity.END);
@@ -1360,7 +1414,7 @@ public final class OriginOsLabDialogs {
                 w.setAttributes(wlp);
             }
         }
-        dialog.show();
+        L10n.show(dialog);
         if (w != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             WindowInsetsController ctrl = w.getInsetsController();
             if (ctrl != null) {
@@ -1377,12 +1431,12 @@ public final class OriginOsLabDialogs {
         final Dialog dialog = createBaseDialog(a);
         LinearLayout card = createModalCard(
                 a,
-                "Очистка кэша, ART и Приватность",
-                "Безопасное обслуживание OriginOS без удаления данных, фото и логинов"
+                "Очистка и оптимизация",
+                "Для очистки кэша и оптимизации приложений нужен Shizuku."
         );
 
         final TextView tvLog = new TextView(a);
-        tvLog.setText("Выберите операцию ниже. Очистка кэша и ART-оптимизация работают через Shizuku; очистка буфера обмена работает мгновенно без прав.");
+        tvLog.setText("Выберите действие");
         tvLog.setTextSize(11.6f);
         tvLog.setLineSpacing(dp(a, 2), 1f);
         tvLog.setTextColor(EliteUiComponents.COL_PLATINUM);
@@ -1525,8 +1579,8 @@ public final class OriginOsLabDialogs {
         final Dialog dialog = createBaseDialog(a);
         LinearLayout card = createModalCard(
                 a,
-                "Студия вибромотора X-Axis",
-                "Нажмите на любой профиль, чтобы протестировать чёткость линейного вибромотора Vivo"
+                "Проверка вибрации",
+                "Нажмите на вариант, чтобы почувствовать отклик."
         );
 
         String[] names = new String[]{
@@ -1583,84 +1637,13 @@ public final class OriginOsLabDialogs {
         finalizeDialog(dialog, wrapOuter(a, card));
     }
 
-    // ==================== 8. PUSH BOOSTER DIALOG ====================
+    // ==================== 8. PUSH & PERMISSIONS UNLOCKER ====================
 
     public static void showPushBoosterDialog(final Activity a) {
-        final List<OriginOsTweaksEngine.InstalledPushApp> apps = OriginOsTweaksEngine.scanInstalledPushApps(a);
-        final Dialog dialog = createBaseDialog(a);
-        LinearLayout card = createModalCard(
-                a,
-                "Ускоритель пушей OriginOS",
-                "Добавляет установленные мессенджеры, почту и банки в Doze Whitelist, разрешает RUN_IN_BACKGROUND и переводит в Active Bucket (Shizuku)."
-        );
-
-        StringBuilder names = new StringBuilder();
-        for (int i = 0; i < apps.size(); i++) {
-            if (i > 0) names.append("  ·  ");
-            names.append(apps.get(i).label);
-        }
-
-        final TextView tvBox = new TextView(a);
-        tvBox.setText(apps.isEmpty()
-                ? "Поддерживаемые мессенджеры/банки не обнаружены."
-                : ("Найдено для ускорения (" + apps.size() + "):\n" + names));
-        tvBox.setTextSize(11.8f);
-        tvBox.setLineSpacing(dp(a, 3), 1f);
-        tvBox.setTextColor(EliteUiComponents.COL_PLATINUM);
-        tvBox.setPadding(dp(a, 12), dp(a, 10), dp(a, 12), dp(a, 10));
-        tvBox.setBackground(new EliteUiComponents.MachinedGlassDrawable(
-                density(a), 12f, EliteUiComponents.COL_WELL, 0xD40A0D16,
-                0x28FFFFFF, 0x10FFFFFF, 0x06FFFFFF
-        ));
-        card.addView(tvBox);
-
-        LinearLayout btnBar = new LinearLayout(a);
-        btnBar.setOrientation(LinearLayout.HORIZONTAL);
-        btnBar.setGravity(Gravity.END);
-        btnBar.setPadding(0, dp(a, 14), 0, 0);
-
-        TextView btnClose = createPillBtn(a, "Закрыть", false);
-        btnClose.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                dialog.dismiss();
-            }
-        });
-        btnBar.addView(btnClose);
-
-        final TextView btnBoost = createPillBtn(a, "Ускорить пуши", true);
-        LinearLayout.LayoutParams upLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        );
-        upLp.setMargins(dp(a, 8), 0, 0, 0);
-        btnBoost.setLayoutParams(upLp);
-        btnBoost.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                btnBoost.setEnabled(false);
-                OriginOsTweaksEngine.boostPushNotifications(apps, new OriginOsTweaksEngine.PushBoostCallback() {
-                    @Override
-                    public void onProgress(String msg) {
-                        if (!a.isFinishing() && !a.isDestroyed()) {
-                            tvBox.setTextColor(EliteUiComponents.COL_GOLD);
-                            tvBox.setText(msg);
-                        }
-                    }
-
-                    @Override
-                    public void onComplete(boolean ok, int boostedCount, String summary) {
-                        if (a.isFinishing() || a.isDestroyed()) return;
-                        btnBoost.setEnabled(true);
-                        tvBox.setTextColor(ok ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_LED_AMBER);
-                        tvBox.setText(summary);
-                    }
-                });
-            }
-        });
-        btnBar.addView(btnBoost);
-        card.addView(btnBar);
-
-        finalizeDialog(dialog, wrapOuter(a, card));
+        if (a == null || a.isFinishing() || a.isDestroyed()) return;
+        try {
+            a.startActivity(new Intent(a, PushPermissionsActivity.class));
+        } catch (Throwable ignored) {}
     }
 
     // ==================== 9. A-GPS PRECISION MODULE (BASIC + ADVANCED SUPL/NTP) ====================
@@ -1669,19 +1652,11 @@ public final class OriginOsLabDialogs {
         final Dialog dialog = createBaseDialog(a);
         LinearLayout card = createModalCard(
                 a,
-                "Улучшение GPS и A-GPS",
-                "Обновление альманахов XTRA, живой монитор спутников и настройка SUPL / NTP для китайских прошивок"
+                "Спутники и GPS",
+                "Проверьте сигнал и обновите данные A-GPS."
         );
 
         // --- TIER 1: BASIC MODE (NO SHIZUKU, NO ROOT) ---
-        TextView lblBasic = new TextView(a);
-        lblBasic.setText("БАЗОВЫЙ РЕЖИМ · БЕЗ SHIZUKU И ROOT");
-        lblBasic.setTextSize(10f);
-        lblBasic.setTypeface(AppTypography.semiBold());
-        lblBasic.setLetterSpacing(0.14f);
-        lblBasic.setTextColor(EliteUiComponents.COL_LED_GREEN);
-        lblBasic.setPadding(0, 0, 0, dp(a, 6));
-        card.addView(lblBasic);
 
         LinearLayout gnssBox = createWellBox(a);
         final TextView tvSats = new TextView(a);
@@ -1779,8 +1754,8 @@ public final class OriginOsLabDialogs {
             clearBox.setLayoutParams(cbLp);
             clearBox.addView(createSwitchItem(
                     a,
-                    "Сбросить устаревшие данные (delete_aiding_data)",
-                    "Очищает битые/старые альманахи перед загрузкой свежих XTRA",
+                "Сбросить старые данные",
+                "Очистить данные A-GPS перед обновлением",
                     true,
                     new EliteUiComponents.PrecisionSwitchView.OnToggleListener() {
                         @Override
@@ -1815,32 +1790,9 @@ public final class OriginOsLabDialogs {
         // --- TIER 2: ADVANCED SUPL / NTP (SHIZUKU OR ADB, ALWAYS VISIBLE!) ---
         final AgpsManager.AgpsSystemConfig sysCfg = AgpsManager.readSystemConfig(a);
 
-        LinearLayout advHead = new LinearLayout(a);
-        advHead.setOrientation(LinearLayout.HORIZONTAL);
-        advHead.setGravity(Gravity.CENTER_VERTICAL);
-        advHead.setPadding(0, dp(a, 16), 0, dp(a, 6));
-
-        TextView lblAdv = new TextView(a);
-        lblAdv.setText("РАСШИРЕННЫЙ РЕЖИМ · SUPL И NTP");
-        lblAdv.setTextSize(10f);
-        lblAdv.setTypeface(AppTypography.semiBold());
-        lblAdv.setLetterSpacing(0.12f);
-        lblAdv.setTextColor(EliteUiComponents.COL_GOLD);
-        lblAdv.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        advHead.addView(lblAdv);
-
-        TextView tvPrivBadge = new TextView(a);
-        tvPrivBadge.setText(sysCfg.canWriteAdvanced ? "Готово" : "Нужен Shizuku / ADB");
-        tvPrivBadge.setTextSize(9.8f);
-        tvPrivBadge.setTypeface(AppTypography.semiBold());
-        tvPrivBadge.setTextColor(sysCfg.canWriteAdvanced ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_LED_AMBER);
-        tvPrivBadge.setPadding(dp(a, 8), dp(a, 3), dp(a, 8), dp(a, 3));
-        tvPrivBadge.setBackground(new EliteUiComponents.MachinedGlassDrawable(
-                density(a), 999f, EliteUiComponents.COL_WELL, 0xD40A0D16,
-                sysCfg.canWriteAdvanced ? 0x552ECC71 : 0x66F0B442, 0x14FFFFFF, 0x06FFFFFF
-        ));
-        advHead.addView(tvPrivBadge);
-        card.addView(advHead);
+        DetailSection advanced = new DetailSection(a, "Серверы SUPL и NTP",
+                sysCfg.canWriteAdvanced ? "Доступно" : "Shizuku / ADB",
+                EliteUiComponents.COL_SECONDARY, false);
 
         LinearLayout curCfgBox = createWellBox(a);
         final TextView tvCurSupl = new TextView(a);
@@ -1854,7 +1806,7 @@ public final class OriginOsLabDialogs {
         curCfgBox.addView(createMetricRow(a, "SUPL-сервер", tvCurSupl));
         curCfgBox.addView(createThinDivider(a));
         curCfgBox.addView(createMetricRow(a, "NTP-сервер времени", tvCurNtp));
-        card.addView(curCfgBox);
+        advanced.addDetail(curCfgBox);
 
         final TextView tvAdvLog = new TextView(a);
         tvAdvLog.setTextSize(11.3f);
@@ -1864,7 +1816,7 @@ public final class OriginOsLabDialogs {
                 ? ("Источник прав: " + sysCfg.privilegeSource + ". Перед записью проверяется TCP-доступность хоста.")
                 : "Требуется Shizuku или ADB (WRITE_SECURE_SETTINGS). Базовое обновление XTRA и монитор спутников выше работают и без них.");
         tvAdvLog.setPadding(0, dp(a, 8), 0, dp(a, 8));
-        card.addView(tvAdvLog);
+        advanced.addDetail(tvAdvLog);
 
         // Custom / Selected SUPL input + Preset quick-fill buttons
         final EditText etSupl = new EditText(a);
@@ -1880,7 +1832,7 @@ public final class OriginOsLabDialogs {
                 density(a), 12f, EliteUiComponents.COL_WELL, 0xD40A0D16,
                 0x36FFFFFF, 0x14FFFFFF, 0x08FFFFFF
         ));
-        card.addView(etSupl);
+        advanced.addDetail(etSupl);
 
         // 3 SUPL Preset chips
         LinearLayout suplChipRow = new LinearLayout(a);
@@ -1904,7 +1856,7 @@ public final class OriginOsLabDialogs {
             });
             suplChipRow.addView(chip);
         }
-        card.addView(suplChipRow);
+        advanced.addDetail(suplChipRow);
 
         // NTP selector
         final int[] selectedNtp = new int[]{0};
@@ -1920,7 +1872,8 @@ public final class OriginOsLabDialogs {
                 GeminiPowerService.performHaptic(a);
             }
         });
-        card.addView(ntpBar, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(a, 34)));
+        ntpBar.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(a, 36)));
+        advanced.addDetail(ntpBar);
 
         LinearLayout advBtns = new LinearLayout(a);
         advBtns.setOrientation(LinearLayout.HORIZONTAL);
@@ -2010,7 +1963,8 @@ public final class OriginOsLabDialogs {
 
         advBtns.addView(btnApplySupl);
         advBtns.addView(btnResetSupl);
-        card.addView(advBtns);
+        advanced.addDetail(advBtns);
+        card.addView(advanced);
 
         LinearLayout foot = new LinearLayout(a);
         foot.setGravity(Gravity.END);
@@ -2048,8 +2002,8 @@ public final class OriginOsLabDialogs {
         final Dialog dialog = createBaseDialog(a);
         final LinearLayout card = createModalCard(
                 a,
-                "Диагностика сети и ИИ-сервисов",
-                "Проверка локальных настроек, системного DNS, TLS-соединения и ответа серверов Google"
+                "Диагностика сети",
+                "Проверка соединения с сервисами Google"
         );
 
         final TextView tvVerdictTitle = new TextView(a);
@@ -2070,6 +2024,9 @@ public final class OriginOsLabDialogs {
         verdictBox.addView(tvVerdictTitle);
         verdictBox.addView(tvVerdictBody);
         card.addView(verdictBox);
+        DetailSection networkDetails = new DetailSection(a, "Результаты проверок");
+        LinearLayout.LayoutParams networkLp = (LinearLayout.LayoutParams) networkDetails.getLayoutParams();
+        networkLp.topMargin = dp(a, 12);
 
         final LinearLayout detailsBox = createWellBox(a);
         LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
@@ -2077,13 +2034,14 @@ public final class OriginOsLabDialogs {
         );
         dLp.setMargins(0, dp(a, 10), 0, 0);
         detailsBox.setLayoutParams(dLp);
-        card.addView(detailsBox);
+        networkDetails.addDetail(detailsBox);
+        card.addView(networkDetails);
 
         LinearLayout dnsBtnBar = new LinearLayout(a);
         dnsBtnBar.setOrientation(LinearLayout.HORIZONTAL);
         dnsBtnBar.setPadding(0, dp(a, 12), 0, 0);
 
-        final TextView btnDnsCustom = createPillBtn(a, "Свой DoT...", false);
+        final TextView btnDnsCustom = createPillBtn(a, "Свой DNS", false);
         final TextView btnDnsAuto = createPillBtn(a, "DNS → Авто", false);
         btnDnsCustom.setTextSize(11.5f);
         btnDnsAuto.setTextSize(11.5f);
@@ -2220,10 +2178,10 @@ public final class OriginOsLabDialogs {
                 GeminiPowerService.performHaptic(a);
                 boolean ok = OriginOsTweaksEngine.applyPrivateDnsPreset(a, OriginOsTweaksEngine.DNS_AUTO);
                 if (!ok) {
-                    Toast.makeText(a, "Нужен Shizuku или WRITE_SECURE_SETTINGS", Toast.LENGTH_SHORT).show();
+                    L10n.makeToast(a, "Нужен Shizuku или WRITE_SECURE_SETTINGS", Toast.LENGTH_SHORT).show();
                     return;
                 }
-                Toast.makeText(a, "Частный DNS переведён в «Авто» — перепроверка...", Toast.LENGTH_SHORT).show();
+                L10n.makeToast(a, "Частный DNS переведён в «Авто» — перепроверка...", Toast.LENGTH_SHORT).show();
                 if (onDnsChanged != null) {
                     onDnsChanged.run();
                 }
@@ -2262,8 +2220,8 @@ public final class OriginOsLabDialogs {
         final Dialog dialog = createBaseDialog(a);
         LinearLayout card = createModalCard(
                 a,
-                "Исключения приложений (Авто-пауза)",
-                "Внутри выбранных программ автоматически ставятся на паузу все перехваты, сенсоры Back Tap и нижний оверлей — ноль помех для оффлайн-моделей и игр"
+                "Исключения приложений",
+                "В выбранных приложениях KaiAssist приостановит жесты, датчики и нижнюю планку."
         );
 
         final Set<String> selected = GeminiPowerService.getExcludedPackages(a);
@@ -2410,7 +2368,7 @@ public final class OriginOsLabDialogs {
             public void onClick(View v) {
                 String p = etPkg.getText() != null ? etPkg.getText().toString().trim() : "";
                 if (p.length() < 3 || !p.contains(".")) {
-                    Toast.makeText(a, "Введите имя пакета вида com.app.name", Toast.LENGTH_SHORT).show();
+                    L10n.makeToast(a, "Введите имя пакета вида com.app.name", Toast.LENGTH_SHORT).show();
                     return;
                 }
                 GeminiPowerService.performHaptic(a);
@@ -2436,7 +2394,7 @@ public final class OriginOsLabDialogs {
                 GeminiPowerService.setExcludedPackages(a, selected);
                 renderListRef[0].run();
                 if (onUpdated != null) onUpdated.run();
-                Toast.makeText(a, added > 0 ? ("Добавлено ИИ-приложений: " + added) : "Установленные ИИ уже в списке", Toast.LENGTH_SHORT).show();
+                L10n.makeToast(a, added > 0 ? ("Добавлено ИИ-приложений: " + added) : "Установленные ИИ уже в списке", Toast.LENGTH_SHORT).show();
             }
         });
         chipGames.setOnClickListener(new View.OnClickListener() {
@@ -2450,7 +2408,7 @@ public final class OriginOsLabDialogs {
                 GeminiPowerService.setExcludedPackages(a, selected);
                 renderListRef[0].run();
                 if (onUpdated != null) onUpdated.run();
-                Toast.makeText(a, added > 0 ? ("Добавлено игр/бенчей: " + added) : "Установленные игры уже в списке", Toast.LENGTH_SHORT).show();
+                L10n.makeToast(a, added > 0 ? ("Добавлено игр/бенчей: " + added) : "Установленные игры уже в списке", Toast.LENGTH_SHORT).show();
             }
         });
 
@@ -2496,8 +2454,8 @@ public final class OriginOsLabDialogs {
         final Dialog dialog = createBaseDialog(a);
         LinearLayout card = createModalCard(
                 a,
-                "Свой Private DNS (DoT)",
-                "Укажите домен системного DoT-сервера без https:// (например, common.dot.dns.yandex.net)"
+                "Частный DNS",
+                "Введите имя сервера без https://, например common.dot.dns.yandex.net"
         );
 
         TextView tvCur = new TextView(a);
@@ -2574,14 +2532,14 @@ public final class OriginOsLabDialogs {
             public void onClick(View v) {
                 GeminiPowerService.performHaptic(a);
                 if (OriginOsTweaksEngine.applyPrivateDnsPreset(a, OriginOsTweaksEngine.DNS_AUTO)) {
-                    Toast.makeText(a, "Private DNS переключён на Авто", Toast.LENGTH_SHORT).show();
+                    L10n.makeToast(a, "Private DNS переключён на Авто", Toast.LENGTH_SHORT).show();
                     if (onApplied != null) {
                         onApplied.run();
                         new Handler(Looper.getMainLooper()).postDelayed(onApplied, 500L);
                     }
                     dialog.dismiss();
                 } else {
-                    Toast.makeText(a, "Нужен Shizuku или WRITE_SECURE_SETTINGS", Toast.LENGTH_SHORT).show();
+                    L10n.makeToast(a, "Нужен Shizuku или WRITE_SECURE_SETTINGS", Toast.LENGTH_SHORT).show();
                 }
             }
         });
@@ -2599,18 +2557,18 @@ public final class OriginOsLabDialogs {
                 GeminiPowerService.performHaptic(a);
                 String raw = etHost.getText() != null ? etHost.getText().toString().trim() : "";
                 if (raw.isEmpty() || !raw.contains(".")) {
-                    Toast.makeText(a, "Введите корректный DoT-домен (с точкой)", Toast.LENGTH_SHORT).show();
+                    L10n.makeToast(a, "Введите корректный DoT-домен (с точкой)", Toast.LENGTH_SHORT).show();
                     return;
                 }
                 if (OriginOsTweaksEngine.applyCustomPrivateDns(a, raw)) {
-                    Toast.makeText(a, "Применён Private DNS: " + raw, Toast.LENGTH_SHORT).show();
+                    L10n.makeToast(a, "Применён Private DNS: " + raw, Toast.LENGTH_SHORT).show();
                     if (onApplied != null) {
                         onApplied.run();
                         new Handler(Looper.getMainLooper()).postDelayed(onApplied, 500L);
                     }
                     dialog.dismiss();
                 } else {
-                    Toast.makeText(a, "Нужен Shizuku или WRITE_SECURE_SETTINGS", Toast.LENGTH_SHORT).show();
+                    L10n.makeToast(a, "Нужен Shizuku или WRITE_SECURE_SETTINGS", Toast.LENGTH_SHORT).show();
                 }
             }
         });
@@ -2625,10 +2583,12 @@ public final class OriginOsLabDialogs {
         final Dialog dialog = createBaseDialog(a);
         LinearLayout card = createModalCard(
                 a,
-                "Отчёт 4PDA и профиль",
-                "Копирование обезличенной сводки для 4PDA или бэкап всех жестов и настроек в буфер (JSON)"
+                "Резервная копия",
+                "Скопируйте настройки в формате JSON и сохраните их в файле. Для восстановления скопируйте содержимое файла в буфер обмена."
         );
 
+        DetailSection diagnostics = new DetailSection(a, "Отчёт для поддержки");
+        diagnostics.addText("В отчёте указаны код поддержки и сведения об устройстве. Проверьте текст перед отправкой.");
         final String report = SettingsBackupHelper.buildDiagnosticsReport(a);
         LinearLayout reportWell = createWellBox(a);
         ScrollView rScroll = new ScrollView(a);
@@ -2643,20 +2603,20 @@ public final class OriginOsLabDialogs {
         tvReport.setPadding(dp(a, 12), dp(a, 10), dp(a, 12), dp(a, 10));
         rScroll.addView(tvReport);
         reportWell.addView(rScroll);
-        card.addView(reportWell);
+        diagnostics.addDetail(reportWell);
 
         LinearLayout row1 = new LinearLayout(a);
         row1.setOrientation(LinearLayout.HORIZONTAL);
         row1.setPadding(0, dp(a, 10), 0, dp(a, 6));
 
-        TextView btnCopyRep = createPillBtn(a, "Копировать отчёт", true);
+        TextView btnCopyRep = createPillBtn(a, "Копировать", false);
         btnCopyRep.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         btnCopyRep.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 GeminiPowerService.performHaptic(a);
                 boolean ok = SettingsBackupHelper.copyToClipboard(a, "Gemini Diagnostics", report);
-                Toast.makeText(a, ok ? "Отчёт для 4PDA скопирован в буфер" : "Не удалось скопировать", Toast.LENGTH_SHORT).show();
+                L10n.makeToast(a, ok ? "Отчёт скопирован" : "Не удалось скопировать", Toast.LENGTH_SHORT).show();
             }
         });
         row1.addView(btnCopyRep);
@@ -2678,20 +2638,13 @@ public final class OriginOsLabDialogs {
             }
         });
         row1.addView(btnShareRep);
-        card.addView(row1);
-
-        TextView tvBackupLbl = new TextView(a);
-        tvBackupLbl.setText("Профиль настроек (JSON через буфер обмена):");
-        tvBackupLbl.setTextSize(11.5f);
-        tvBackupLbl.setTypeface(AppTypography.semiBold(a));
-        tvBackupLbl.setTextColor(EliteUiComponents.COL_SECONDARY);
-        tvBackupLbl.setPadding(0, dp(a, 8), 0, dp(a, 6));
-        card.addView(tvBackupLbl);
+        diagnostics.addDetail(row1);
 
         LinearLayout row2 = new LinearLayout(a);
         row2.setOrientation(LinearLayout.HORIZONTAL);
 
-        TextView btnExport = createPillBtn(a, "Экспорт JSON", false);
+        row2.setPadding(0, dp(a, 4), 0, dp(a, 18));
+        TextView btnExport = createPillBtn(a, "Копировать", true);
         btnExport.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         btnExport.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -2700,18 +2653,18 @@ public final class OriginOsLabDialogs {
                 try {
                     String json = SettingsBackupHelper.exportProfileJson(a);
                     if (SettingsBackupHelper.copyToClipboard(a, "Gemini Profile JSON", json)) {
-                        Toast.makeText(a, "JSON профиля скопирован в буфер", Toast.LENGTH_SHORT).show();
+                        L10n.makeToast(a, "JSON профиля скопирован в буфер", Toast.LENGTH_SHORT).show();
                     } else {
-                        Toast.makeText(a, "Ошибка записи в буфер обмена", Toast.LENGTH_SHORT).show();
+                        L10n.makeToast(a, "Ошибка записи в буфер обмена", Toast.LENGTH_SHORT).show();
                     }
                 } catch (Throwable t) {
-                    Toast.makeText(a, "Ошибка экспорта: " + t.getMessage(), Toast.LENGTH_SHORT).show();
+                    L10n.makeToast(a, "Ошибка экспорта: " + t.getMessage(), Toast.LENGTH_SHORT).show();
                 }
             }
         });
         row2.addView(btnExport);
 
-        TextView btnImport = createPillBtn(a, "Импорт из буфера", false);
+        TextView btnImport = createPillBtn(a, "Восстановить", false);
         LinearLayout.LayoutParams imLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         imLp.setMargins(dp(a, 8), 0, 0, 0);
         btnImport.setLayoutParams(imLp);
@@ -2722,24 +2675,25 @@ public final class OriginOsLabDialogs {
                 try {
                     String clip = SettingsBackupHelper.readFromClipboard(a);
                     String msg = SettingsBackupHelper.importProfileJson(a, clip);
-                    Toast.makeText(a, msg, Toast.LENGTH_SHORT).show();
+                    L10n.makeToast(a, msg, Toast.LENGTH_SHORT).show();
                     if (onRestored != null) {
                         onRestored.run();
                     }
                 } catch (Throwable t) {
-                    Toast.makeText(a, "Импорт: " + t.getMessage(), Toast.LENGTH_LONG).show();
+                    L10n.makeToast(a, "Импорт: " + t.getMessage(), Toast.LENGTH_LONG).show();
                 }
             }
         });
         row2.addView(btnImport);
         card.addView(row2);
+        card.addView(diagnostics);
 
         LinearLayout btnBar = new LinearLayout(a);
         btnBar.setOrientation(LinearLayout.HORIZONTAL);
         btnBar.setGravity(Gravity.END);
         btnBar.setPadding(0, dp(a, 14), 0, 0);
 
-        TextView btnClose = createPillBtn(a, "Готово", true);
+        TextView btnClose = createPillBtn(a, "Закрыть", false);
         btnClose.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -2823,7 +2777,7 @@ public final class OriginOsLabDialogs {
                 GeminiPowerService.performHaptic(a);
                 String clip = SettingsBackupHelper.readFromClipboard(a);
                 if (clip.isEmpty()) {
-                    Toast.makeText(a, "Буфер обмена пуст", Toast.LENGTH_SHORT).show();
+                    L10n.makeToast(a, "Буфер обмена пуст", Toast.LENGTH_SHORT).show();
                     return;
                 }
                 String cur = etPrompt.getText() != null ? etPrompt.getText().toString() : "";
@@ -2891,19 +2845,27 @@ public final class OriginOsLabDialogs {
 
         LinearLayout card = createModalCard(
                 a,
-                "Готовность " + audit.romLabel + ": " + audit.scorePercent + "%",
-                "Пройдено проверок: " + audit.passedCount + " из " + audit.items.size()
-                        + ". Все критические разрешения и перехваты проверены в реальном времени."
+                "Проверка работы",
+                "Пройдено " + audit.passedCount + " из " + audit.items.size()
+                        + ". После настройки Shizuku нужен только для отдельных инструментов."
         );
 
         LinearLayout listWell = createWellBox(a);
+        TextView hold = new TextView(a);
+        hold.setText(InfoModalsHelper.shortActionName(GeminiPowerService.getPrefInt(a,
+                GeminiPowerService.PREF_POWER_HOLD_ACTION, GeminiPowerService.ACTION_GEMINI)));
+        listWell.addView(createMetricRow(a, "Удержание питания", hold));
+        hold.setTypeface(AppTypography.medium(a));
+        hold.setSingleLine(false);
         for (int i = 0; i < audit.items.size(); i++) {
-            if (i > 0) listWell.addView(createThinDivider(a));
+            listWell.addView(createThinDivider(a));
             OriginOsTweaksEngine.ReadinessItem item = audit.items.get(i);
             TextView tvState = new TextView(a);
-            tvState.setText(item.passed ? "ОК" : item.detail);
-            tvState.setTextColor(item.passed ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_LED_AMBER);
+            tvState.setText(item.detail);
             listWell.addView(createMetricRow(a, item.title, tvState));
+            tvState.setTypeface(AppTypography.medium(a));
+            tvState.setTextColor(item.passed ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_SECONDARY);
+            tvState.setSingleLine(false);
         }
         card.addView(listWell);
 
@@ -2912,7 +2874,7 @@ public final class OriginOsLabDialogs {
         btnBar.setGravity(Gravity.END);
         btnBar.setPadding(0, dp(a, 14), 0, 0);
 
-        TextView btnDoctor = createPillBtn(a, "Доктор Gemini", false);
+        TextView btnDoctor = createPillBtn(a, "Диагностика", false);
         btnDoctor.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {

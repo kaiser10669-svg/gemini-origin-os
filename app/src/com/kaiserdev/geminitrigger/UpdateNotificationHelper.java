@@ -244,11 +244,11 @@ public final class UpdateNotificationHelper {
                     : new Notification.Builder(appCtx);
             b.setSmallIcon(R.drawable.ic_qs_gemini)
                     .setColor(0xFF5B95FF)
-                    .setContentTitle("Уведомления обновлений работают ✓")
-                    .setContentText("Как только выйдет новая версия KaiAssist, вы сразу получите такое уведомление.")
+                    .setContentTitle(L10n.tr("Уведомления обновлений работают ✓"))
+                    .setContentText(L10n.tr("Как только выйдет новая версия KaiAssist, вы сразу получите такое уведомление."))
                     .setStyle(new Notification.BigTextStyle().bigText(
-                            "Фоновая проверка включена (JobScheduler каждые 30 мин + при разблокировке экрана). "
-                                    + "Как только на kaistudio.ru выйдет обновление, телефон сам сообщит вам об этом."))
+                            L10n.tr("Фоновая проверка включена (JobScheduler каждые 30 мин + при разблокировке экрана). "
+                                    + "Как только на kaistudio.ru выйдет обновление, телефон сам сообщит вам об этом.")))
                     .setContentIntent(pi)
                     .setAutoCancel(true)
                     .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -335,9 +335,9 @@ public final class UpdateNotificationHelper {
             // (OriginOS silently collapses setOngoing(true) notifications into a hidden background tray!)
             b.setSmallIcon(R.drawable.ic_qs_gemini)
                     .setColor(0xFF5B95FF)
-                    .setContentTitle(title)
-                    .setContentText(shortBody)
-                    .setStyle(new Notification.BigTextStyle().bigText(fullBody).setBigContentTitle(title))
+                    .setContentTitle(L10n.tr(title))
+                    .setContentText(L10n.tr(shortBody))
+                    .setStyle(new Notification.BigTextStyle().bigText(L10n.tr(fullBody)).setBigContentTitle(L10n.tr(title)))
                     .setContentIntent(contentPi)
                     .setOngoing(false)
                     .setAutoCancel(true)
@@ -351,7 +351,7 @@ public final class UpdateNotificationHelper {
 
             Notification.Action updateAction = new Notification.Action.Builder(
                     R.drawable.ic_qs_gemini,
-                    "Обновить сейчас",
+                    L10n.tr("Обновить сейчас"),
                     contentPi
             ).build();
             b.addAction(updateAction);

@@ -8,15 +8,15 @@ import android.os.UserManager;
 
 public class BootReceiver extends BroadcastReceiver {
 
-    private static boolean isUserStorageUnlocked(Context context) {
+    public static boolean isUserStorageUnlocked(Context context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
             return true;
         }
         try {
             UserManager um = (UserManager) context.getSystemService(Context.USER_SERVICE);
-            return um == null || um.isUserUnlocked();
+            return um != null && um.isUserUnlocked();
         } catch (Throwable ignored) {
-            return true;
+            return false;
         }
     }
 

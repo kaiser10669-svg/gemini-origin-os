@@ -1,0 +1,51 @@
+#version 450
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=0,std430) readonly buffer Source { uint data[]; };
+layout(binding=1,std430) writeonly buffer Output { uint tile[]; };
+const vec3 hue[6]=vec3[](vec3(.11,.42,.99),vec3(.015,.72,.53),vec3(.94,.13,.34),
+    vec3(.51,.21,1.),vec3(1.,.36,.055),vec3(.28,.43,.65));
+const vec3 fire[6]=vec3[](vec3(.09,.94,1.),vec3(.44,1.,.82),vec3(1.,.66,.57),
+    vec3(1.,.49,.92),vec3(1.,.90,.35),vec3(.63,.91,1.));
+float mask(ivec2 d) {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy)+d;
+    if(any(lessThan(p,ivec2(0)))||any(greaterThan(p,ivec2(255)))) return 0.;
+    uint k=uint(p.x+p.y*256);
+    return dot(unpackUnorm4x8(data[gl_GlobalInvocationID.z*65537+1+k]),vec4(.25));
+}
+float sq(float a){return a*a;}
+float size4(vec2 p){vec2 t=p*p;return sqrt(sqrt(dot(t,t)));}
+float gauss(float d,float w){return exp(-sq(d/w));}
+void main() {
+    uint i=gl_GlobalInvocationID.z, j=gl_GlobalInvocationID.x+256*gl_GlobalInvocationID.y;
+    uint c=data[i*65537];
+    vec2 p=(vec2(gl_GlobalInvocationID.xy)+.5-128.)/126.;
+    float r=size4(p);
+    float edge=1.-smoothstep(.995,1.005,r);
+    if(edge==0.){tile[i*65536+j]=0;return;}
+    float rot=.17*sin(float(i)*2.39996);
+    vec2 q=mat2(cos(rot),sin(rot),-sin(rot),cos(rot))*p;
+    vec3 base=hue[c], glow=fire[c];
+    float tilt=dot(q,vec2(.33,.86));
+    vec3 rgb=mix(base*.28+vec3(.027,.026,.067),base,.53-.39*tilt);
+    rgb=mix(rgb,glow,.63*exp(-2.2*dot(q+vec2(.54,.77),q+vec2(.54,.77))));
+    float wave=q.y-.33+.29*q.x+.33*q.x*q.x;
+    float arc=length((q-vec2(.22,-.92))*vec2(.65,1.))-1.58;
+    rgb+=glow*(.16*gauss(wave,.31)+.23*gauss(arc,.105))*.93;
+    rgb+=vec3(.06,.063,.078)*(1.-smoothstep(-.73,-.69,q.y+.12*q.x+.19*q.x*q.x));
+    rgb+=glow*(.18*gauss(wave-.12,.06)+.32*gauss(r-.9,.049));
+    rgb*=1.-.64*smoothstep(.87,.981,r);
+    vec2 n=normalize(p*p*p+vec2(.0001));
+    float spec=pow(abs(dot(n,normalize(vec2(.62,.85)))),5.);
+    rgb+=mix(base,vec3(1.),.66)*gauss(r-.966,.016)*(.38+.5*spec);
+    rgb+=vec3(1.)*gauss(r-.986,.006)*(.52+.3*spec);
+    rgb+=glow*gauss(r-.81,.09)*smoothstep(.03,.87,tilt)*.49;
+    rgb+=vec3(.34)*gauss(r-.913,.025)*exp(-sq((q.x+.38)/.39))*smoothstep(.46,1.,-q.y);
+    float shadow=0.;
+    for(int y=-2;y<=2;y++) for(int x=-2;x<=2;x++) shadow+=mask(ivec2(x*2,y*2-5));
+    rgb*=1.-.42*shadow/25.;
+    float bevel=mask(ivec2(1,2))-mask(ivec2(-1,-2));
+    vec3 enamel=mix(vec3(.995,1.,1.),mix(vec3(.94,.97,.99),glow,.23),smoothstep(-.44,.52,p.y));
+    enamel+=vec3(.16,.15,.13)*bevel;
+    rgb=mix(rgb,enamel,mask(ivec2(0)));
+    tile[i*65536+j]=packUnorm4x8(vec4(clamp(rgb,0.,1.),edge));
+}

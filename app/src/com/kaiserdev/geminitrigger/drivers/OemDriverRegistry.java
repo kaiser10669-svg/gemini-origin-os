@@ -183,29 +183,34 @@ public final class OemDriverRegistry {
             return res;
         }
         boolean onMain = isOnMainThreadSafe();
-        synchronized (LOCK) {
-            if (cachedResolution == null) {
-                if (onMain) {
-                    DeviceFingerprint fastFp = DeviceFingerprint.fromAndroidFast(context);
-                    ResolutionResult resolved = resolve(fastFp);
+        if (!onMain) {
+            // Compute full fingerprint & local profile OUTSIDE LOCK so UI Main Thread never blocks on background hydration.
+            DeviceFingerprint fullFp = DeviceFingerprint.fromAndroidFull(context);
+            ResolutionResult resolved = resolve(fullFp);
+            EffectiveDriverConfig cfg = RemoteProfileManager.loadBestLocalConfig(context, resolved.driver, fullFp);
+            synchronized (LOCK) {
+                if (!localHydrated) {
                     cachedResolution = resolved;
-                    cachedConfig = EffectiveDriverConfig.fromDefaultsOnly(
-                            resolved.driver.getDriverId(),
-                            resolved.driver.getDefaultProfileSection()
-                    );
-                    if (context != null && !hydrationDispatched) {
-                        hydrationDispatched = true;
-                        RemoteProfileManager.hydrateLocalConfigAsync(context);
-                    }
-                } else {
-                    DeviceFingerprint fullFp = DeviceFingerprint.fromAndroidFull(context);
-                    ResolutionResult resolved = resolve(fullFp);
-                    cachedResolution = resolved;
-                    EffectiveDriverConfig cfg = RemoteProfileManager.loadBestLocalConfig(context, resolved.driver, fullFp);
                     cachedConfig = cfg;
                     localHydrated = true;
                     hydrationDispatched = true;
                     logActiveDriverOnce(resolved, cfg);
+                }
+                return cachedResolution;
+            }
+        }
+        synchronized (LOCK) {
+            if (cachedResolution == null) {
+                DeviceFingerprint fastFp = DeviceFingerprint.fromAndroidFast(context);
+                ResolutionResult resolved = resolve(fastFp);
+                cachedResolution = resolved;
+                cachedConfig = EffectiveDriverConfig.fromDefaultsOnly(
+                        resolved.driver.getDriverId(),
+                        resolved.driver.getDefaultProfileSection()
+                );
+                if (context != null && !hydrationDispatched) {
+                    hydrationDispatched = true;
+                    RemoteProfileManager.hydrateLocalConfigAsync(context);
                 }
             }
             return cachedResolution;

@@ -42,7 +42,7 @@ public class DnsToggleTileService extends TileService {
             new Handler(Looper.getMainLooper()).post(new Runnable() {
                 @Override
                 public void run() {
-                    Toast.makeText(getApplicationContext(),
+                    L10n.makeToast(getApplicationContext(),
                             "Для смены DNS нужен Shizuku или WRITE_SECURE_SETTINGS",
                             Toast.LENGTH_SHORT).show();
                 }
@@ -64,12 +64,12 @@ public class DnsToggleTileService extends TileService {
         }
         boolean isCustomOrPreset = (preset != OriginOsTweaksEngine.DNS_AUTO && preset != OriginOsTweaksEngine.DNS_OFF);
         tile.setState(isCustomOrPreset ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
-        tile.setLabel("Частный DNS");
+        tile.setLabel(L10n.tr("Частный DNS"));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             String sub = (preset == OriginOsTweaksEngine.DNS_CUSTOM)
                     ? OriginOsTweaksEngine.getCurrentPrivateDnsLabel(this)
                     : OriginOsTweaksEngine.getPrivateDnsLabelForPreset(preset);
-            tile.setSubtitle(sub);
+            tile.setSubtitle(L10n.tr(sub));
         }
         try {
             tile.updateTile();

@@ -306,6 +306,7 @@ public final class EliteUiComponents {
     public static final int ICON_CHART_CURVE = 48;
     public static final int ICON_PROMPT_SPARK = 49;
     public static final int ICON_READINESS_SHIELD = 50;
+    public static final int ICON_HEART = 51;
 
     /**
      * Tactile spring press physics (scale down to minScale on press -> overshoot spring rebound on release).
@@ -2100,18 +2101,18 @@ public final class EliteUiComponents {
 
             // Center JetBrains Mono readout
             String sign = (isUsbSource || isCharging) ? "+" : "-";
-            String wText = String.format(java.util.Locale.US, "%s%.1f Вт",
-                    displayWatts > 0.04f ? sign : "", displayWatts);
+            String wText = L10n.tr(String.format(java.util.Locale.US, "%s%.1f Вт",
+                    displayWatts > 0.04f ? sign : "", displayWatts));
             valuePaint.setColor(displayWatts > 0.04f
                     ? (isCharging || isUsbSource ? COL_INK : COL_PLATINUM)
                     : COL_TERTIARY);
             canvas.drawText(wText, cx, cy + 4f * dp, valuePaint);
 
-            String unitLbl = isUsbSource ? "Вход USB-C" : (isCharging ? "Клеммы АКБ" : "Разряд батареи");
+            String unitLbl = L10n.tr(isUsbSource ? "Вход USB-C" : (isCharging ? "Клеммы АКБ" : "Разряд батареи"));
             canvas.drawText(unitLbl, cx, cy + 20f * dp, unitPaint);
 
             // Live V · A metrics tucked cleanly beneath the arc opening
-            canvas.drawText(metricsSubtext, cx, h - 8f * dp, subPaint);
+            canvas.drawText(L10n.tr(metricsSubtext), cx, h - 8f * dp, subPaint);
         }
     }
 
@@ -2158,7 +2159,7 @@ public final class EliteUiComponents {
             super(context);
             this.dp = context.getResources().getDisplayMetrics().density;
             this.labels = isModernShellActive()
-                    ? new String[]{"Главная", "Жесты", "Лаб", "Система"}
+                    ? new String[]{"Главная", "Жесты", "Ещё", "Система"}
                     : new String[]{"Пульт", "Жесты", "Лаб", "Система"};
 
             shellFill.setStyle(Paint.Style.FILL);
@@ -2426,7 +2427,7 @@ public final class EliteUiComponents {
                     badgePaint.setColor(modern ? (isColorOsSkinActive() ? 0xFF34D399 : 0xFF60A5FA) : COL_GOLD);
                     canvas.drawCircle(bx, by, 2.8f * dp, badgePaint);
                 }
-                canvas.drawText(labels[i], segCenter, textCy + textBaselineOffset, textPaint);
+                canvas.drawText(L10n.tr(labels[i]), segCenter, textCy + textBaselineOffset, textPaint);
             }
         }
 
@@ -2589,8 +2590,8 @@ public final class EliteUiComponents {
             // Measure single-line text and scale down gracefully at large font_scale if needed
             float maxTextW = Math.max(20f, w - padX * 2f - iconR * 2f - gap);
             float origSize = textPaint.getTextSize();
-            float tw = textPaint.measureText(label);
-            String drawTxt = label;
+            String drawTxt = L10n.tr(label);
+            float tw = textPaint.measureText(drawTxt);
             if (tw > maxTextW) {
                 float factor = Math.max(0.82f, maxTextW / tw);
                 textPaint.setTextSize(origSize * factor);
@@ -2670,6 +2671,13 @@ public final class EliteUiComponents {
                     }
                 }
             });
+        }
+
+        @Override public void onInitializeAccessibilityNodeInfo(android.view.accessibility.AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(info);
+            info.setClassName("android.widget.Switch");
+            info.setCheckable(true);
+            info.setChecked(checked);
         }
 
         public void setOnToggleListener(OnToggleListener l) {
@@ -2891,11 +2899,13 @@ public final class EliteUiComponents {
                 canvas.drawRoundRect(pillRect, pillR, pillR, activeRim);
             }
 
+            boolean skipTr = L10n.isSkipped(this);
             float maxAllowedW = Math.max(24f * dp, segW - 6f * dp);
             float fitSize = baseTextSize;
             textPaint.setTextSize(fitSize);
             for (int i = 0; i < labels.length; i++) {
-                float tw = textPaint.measureText(labels[i]);
+                String lbl = skipTr ? labels[i] : L10n.tr(labels[i]);
+                float tw = textPaint.measureText(lbl);
                 if (tw > maxAllowedW && tw > 0f) {
                     fitSize = Math.min(fitSize, baseTextSize * (maxAllowedW / tw));
                 }
@@ -2907,7 +2917,8 @@ public final class EliteUiComponents {
             for (int i = 0; i < labels.length; i++) {
                 boolean active = indicatorPos >= -0.45f && Math.abs(indicatorPos - i) < 0.45f;
                 textPaint.setColor(active ? COL_INK : COL_SECONDARY);
-                canvas.drawText(labels[i], pad + segW * (i + 0.5f), baselineY, textPaint);
+                String lbl = skipTr ? labels[i] : L10n.tr(labels[i]);
+                canvas.drawText(lbl, pad + segW * (i + 0.5f), baselineY, textPaint);
             }
         }
     }
@@ -3610,6 +3621,17 @@ public final class EliteUiComponents {
                 canvas.drawCircle(cx, cy, s * 0.14f, fillPaint);
                 break;
             }
+            case ICON_HEART: {
+                path.reset();
+                path.moveTo(cx, cy + s * 0.85f);
+                path.cubicTo(cx - s * 0.30f, cy + s * 0.54f, cx - s * 0.90f, cy + s * 0.10f, cx - s * 0.90f, cy - s * 0.32f);
+                path.cubicTo(cx - s * 0.90f, cy - s * 0.90f, cx - s * 0.28f, cy - s * 1.03f, cx, cy - s * 0.51f);
+                path.cubicTo(cx + s * 0.28f, cy - s * 1.03f, cx + s * 0.90f, cy - s * 0.90f, cx + s * 0.90f, cy - s * 0.32f);
+                path.cubicTo(cx + s * 0.90f, cy + s * 0.10f, cx + s * 0.30f, cy + s * 0.54f, cx, cy + s * 0.85f);
+                path.close();
+                canvas.drawPath(path, strokePaint);
+                break;
+            }
             case ICON_READINESS_SHIELD: {
                 path.reset();
                 path.moveTo(cx, cy - s * 0.92f);
@@ -3757,9 +3779,9 @@ public final class EliteUiComponents {
 
             labelPaint.setTextAlign(Paint.Align.LEFT);
             labelPaint.setColor(COL_SECONDARY);
-            String leftLbl = peakPowerW > 0.1f
+            String leftLbl = L10n.tr(peakPowerW > 0.1f
                     ? String.format(java.util.Locale.US, "ПИК %.1f Вт", peakPowerW)
-                    : "ГРАФИК СЕССИИ";
+                    : "ГРАФИК СЕССИИ");
             canvas.drawText(leftLbl, padL, 14f * dp, labelPaint);
 
             labelPaint.setTextAlign(Paint.Align.RIGHT);
@@ -3774,7 +3796,7 @@ public final class EliteUiComponents {
             if (points.size() < 2) {
                 labelPaint.setTextAlign(Paint.Align.CENTER);
                 labelPaint.setColor(COL_TERTIARY);
-                canvas.drawText("Сбор точек кривой зарядки...", w * 0.5f, padT + chartH * 0.55f, labelPaint);
+                canvas.drawText(L10n.tr("Сбор точек кривой зарядки..."), w * 0.5f, padT + chartH * 0.55f, labelPaint);
                 return;
             }
 

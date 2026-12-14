@@ -1,5 +1,6 @@
 package com.kaiserdev.geminitrigger;
 
+import android.content.ComponentName;
 import android.content.ContentProviderClient;
 import android.content.ContentResolver;
 import android.content.Context;
@@ -8,6 +9,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.SystemClock;
+import android.service.voice.VoiceInteractionService;
 import android.util.Log;
 import java.lang.reflect.Method;
 import org.lsposed.hiddenapibypass.HiddenApiBypass;
@@ -32,6 +34,7 @@ public class VoiceAssistInvoker {
     public static final int INVOCATION_TYPE_GESTURE = 1;
     public static final int INVOCATION_TYPE_HOME_BUTTON_LONG_PRESS = 5;
     public static final int INVOCATION_TYPE_POWER_BUTTON_LONG_PRESS = 6;
+    private static final int INVOCATION_TYPE_ASSIST_BUTTON = 7;
 
     // Default: Power button long press with assist + screenshot + gesture source
     public static final int DEFAULT_INVOCATION_TYPE = INVOCATION_TYPE_POWER_BUTTON_LONG_PRESS;
@@ -90,6 +93,18 @@ public class VoiceAssistInvoker {
             return vis.contains("com.google.android.apps.bard") && vis.contains("VoiceInteraction");
         }
         return assistant != null && assistant.contains("com.google.android.googlequicksearchbox");
+    }
+
+    /** Only borrow a configured Google service. An assistant activity alone cannot be restored as a VIS. */
+    public static boolean canTemporarilyReplaceGoogleService(String service) {
+        return service != null && (service.startsWith("com.google.android.googlequicksearchbox/")
+                || service.startsWith("com.google.android.apps.bard/"))
+                && isGoogleVoiceInteractionValue(service, null);
+    }
+
+    public static boolean isChatGptVoiceInteractionValue(String service) {
+        String prefix = ChatGptPowerSession.PACKAGE + "/";
+        return service != null && service.startsWith(prefix) && service.length() > prefix.length();
     }
 
     public static void warmUp() {
@@ -187,6 +202,8 @@ public class VoiceAssistInvoker {
     }
 
     public static boolean invokeGeminiOverlay(Context context, boolean isLocked, int invocationType, int flags) {
+        // A delayed Google retry must never pass screen context to ChatGPT.
+        if (ChatGptPowerSession.isChatGptService(context)) return false;
         thawGoogleAssistant(context);
         Bundle args = new Bundle();
         args.putLong("invocation_time_ms", SystemClock.elapsedRealtime());
@@ -199,11 +216,28 @@ public class VoiceAssistInvoker {
         return callShowSessionFromSession(args, flags);
     }
 
+    static boolean invokeChatGptVoice(Context context, ComponentName target, boolean locked) {
+        try {
+            if (target == null || !ChatGptPowerSession.PACKAGE.equals(target.getPackageName())
+                    || !VoiceInteractionService.isActiveService(context, target)) return false;
+            Bundle args = new Bundle();
+            args.putLong("invocation_time_ms", SystemClock.elapsedRealtime());
+            args.putInt("invocation_type", locked ? INVOCATION_TYPE_ASSIST_BUTTON
+                    : INVOCATION_TYPE_POWER_BUTTON_LONG_PRESS);
+            if (locked) args.putInt("invocation_phone_state", 4);
+            // A voice-only invocation must not request the screen or the view hierarchy.
+            return callShowSessionFromSession(args, SHOW_SOURCE_ASSIST_GESTURE);
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
     public static boolean invokeCircleToSearch(Context context) {
         return invokeCircleToSearch(context, false);
     }
 
     public static boolean invokeCircleToSearch(Context context, boolean alternateFlags) {
+        if (ChatGptPowerSession.isChatGptService(context)) return false;
         thawGoogleAssistant(context);
         Bundle args = new Bundle();
         args.putLong("invocation_time_ms", SystemClock.elapsedRealtime());

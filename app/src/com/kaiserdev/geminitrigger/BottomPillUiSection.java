@@ -20,8 +20,6 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
-import com.kaiserdev.geminitrigger.drivers.OemDriverRegistry;
-import com.kaiserdev.geminitrigger.drivers.OemInterceptionDriver;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -56,7 +54,7 @@ public final class BottomPillUiSection {
         final LinearLayout configPanel = new LinearLayout(activity);
         configPanel.setOrientation(LinearLayout.VERTICAL);
         configPanel.setPadding(dpInt(dp, 16), dpInt(dp, 2), dpInt(dp, 16), dpInt(dp, 6));
-        configPanel.setAlpha(initialEnabled ? 1.0f : 0.48f);
+        configPanel.setAlpha(initialEnabled ? 1.0f : 0.80f);
 
         LinearLayout row = new LinearLayout(activity);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -83,9 +81,11 @@ public final class BottomPillUiSection {
         col.addView(tvT);
 
         TextView tvS = new TextView(activity);
-        tvS.setText(modern
-                ? "Жест поверх навигации"
-                : "Сенсорная зона поверх навигации · свайпы домой сохраняются");
+        if (modern && activity instanceof InfoActivity) {
+            ((InfoActivity) activity).registerGestureAction(GeminiPowerService.PREF_BOTTOM_PILL_ACTION, tvS);
+        } else {
+            tvS.setText("Сенсорная зона поверх навигации · свайпы домой сохраняются");
+        }
         AppTypography.applyBody(tvS);
         tvS.setPadding(0, dpInt(dp, 2), 0, 0);
         col.addView(tvS);
@@ -99,7 +99,7 @@ public final class BottomPillUiSection {
                 boolean checked = sw.isChecked();
                 GeminiPowerService.setPrefEnabled(activity, GeminiPowerService.PREF_BOTTOM_PILL_CTS, checked);
                 GeminiPowerService.performHaptic(activity);
-                configPanel.animate().alpha(checked ? 1.0f : 0.48f).setDuration(180L).start();
+                configPanel.animate().alpha(checked ? 1.0f : 0.80f).setDuration(180L).start();
                 if (checked) {
                     configPanel.setVisibility(View.VISIBLE);
                     if (subToggleRef[0] != null) {
@@ -111,7 +111,7 @@ public final class BottomPillUiSection {
                 }
                 GeminiPowerService.reloadTriggerConfigs();
                 if (checked && GeminiPowerService.instance == null) {
-                    Toast.makeText(activity, "Включите службу в «Система» для работы оверлея планки", Toast.LENGTH_SHORT).show();
+                    L10n.makeToast(activity, "Включите службу в «Система» для работы оверлея планки", Toast.LENGTH_SHORT).show();
                 }
             }
         };
@@ -136,31 +136,31 @@ public final class BottomPillUiSection {
         // Action picker (15 actions incl. ChatGPT / Perplexity / Alice)
         configPanel.addView(InfoModalsHelper.createTriggerActionPickerRow(
                 activity,
-                "Действие планки",
+                "Действие",
                 GeminiPowerService.PREF_BOTTOM_PILL_ACTION,
                 GeminiPowerService.ACTION_CTS
         ));
 
-        // Keyboard-aware auto-hide toggle
-        configPanel.addView(createCompactSwitchRow(
+        DetailSection hide = new DetailSection(activity, "Когда скрывать планку");
+        hide.addDetail(createCompactSwitchRow(
                 activity, dp,
-                "Автоскрытие при клавиатуре",
-                "Отключает зону планки, когда открыт ввод текста",
+                "При вводе текста",
+                "Когда видна клавиатура",
                 GeminiPowerService.PREF_BOTTOM_PILL_IME_HIDE,
                 true
         ));
 
         // Landscape & Fullscreen Games/Video auto-hide toggle
-        configPanel.addView(createCompactSwitchRow(
+        hide.addDetail(createCompactSwitchRow(
                 activity, dp,
-                "Скрывать в играх и горизонтальном видео",
-                "Автопауза планки в альбомном и полноэкранном режиме (YouTube, игры)",
+                "В играх и видео",
+                "В альбомном или полноэкранном режиме",
                 GeminiPowerService.PREF_BOTTOM_PILL_LANDSCAPE_HIDE,
                 true
         ));
 
         // Dedicated Bottom-Pill-only App Blacklist row
-        configPanel.addView(createPillBlacklistRow(activity, dp));
+        hide.addDetail(createPillBlacklistRow(activity, dp));
 
         // Hold delay slider (300 - 500 ms)
         int curHold = GeminiPowerService.getPrefInt(
@@ -177,10 +177,10 @@ public final class BottomPillUiSection {
                 false
         ));
 
-        // Zone width slider (64 - 220 dp)
+        DetailSection size = new DetailSection(activity, "Размер и положение");
         int curW = GeminiPowerService.getPrefInt(
                 activity, GeminiPowerService.PREF_BOTTOM_PILL_WIDTH_DP, BottomPillOverlayController.DEFAULT_WIDTH_DP);
-        configPanel.addView(createSliderRow(
+        size.addDetail(createSliderRow(
                 activity, dp,
                 "Ширина зоны",
                 " dp",
@@ -195,7 +195,7 @@ public final class BottomPillUiSection {
         // Zone height slider (14 - 52 dp)
         int curH = GeminiPowerService.getPrefInt(
                 activity, GeminiPowerService.PREF_BOTTOM_PILL_HEIGHT_DP, BottomPillOverlayController.DEFAULT_HEIGHT_DP);
-        configPanel.addView(createSliderRow(
+        size.addDetail(createSliderRow(
                 activity, dp,
                 "Высота зоны",
                 " dp",
@@ -211,21 +211,23 @@ public final class BottomPillUiSection {
         int curOffsetY = GeminiPowerService.getPrefInt(
                 activity, GeminiPowerService.PREF_BOTTOM_PILL_OFFSET_Y_DP, BottomPillOverlayController.DEFAULT_OFFSET_Y_DP);
         final int gestureBarHintDp = BottomPillOverlayController.getRecommendedAboveGestureInsetDp(activity);
-        configPanel.addView(createVerticalOffsetWithPresetsRow(activity, dp, curOffsetY, gestureBarHintDp));
+        size.addDetail(createVerticalOffsetWithPresetsRow(activity, dp, curOffsetY, gestureBarHintDp));
 
         // Horizontal X-offset slider (-140 .. +140 dp)
         int curOffsetX = GeminiPowerService.getPrefInt(
                 activity, GeminiPowerService.PREF_BOTTOM_PILL_OFFSET_X_DP, BottomPillOverlayController.DEFAULT_OFFSET_X_DP);
-        configPanel.addView(createHorizontalOffsetSliderRow(activity, dp, curOffsetX));
+        size.addDetail(createHorizontalOffsetSliderRow(activity, dp, curOffsetX));
 
         // Visual highlight preview toggle while calibrating
-        configPanel.addView(createCompactSwitchRow(
+        size.addDetail(createCompactSwitchRow(
                 activity, dp,
-                "Подсветить зону на время настройки",
-                "Показывает контур зоны касания (при сдвиге ползунков виден автоматически)",
+                "Показать границы",
+                "При перемещении контура он виден автоматически",
                 GeminiPowerService.PREF_BOTTOM_PILL_HIGHLIGHT,
                 false
         ));
+        configPanel.addView(size);
+        configPanel.addView(hide);
 
         // Optional System VoiceInteractionService assistant link
         if (host != null) {
@@ -255,21 +257,14 @@ public final class BottomPillUiSection {
         sysTxt.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView tvSysT = new TextView(activity);
-        tvSysT.setText("Системный ассистент (VoiceInteraction)");
+        tvSysT.setText("Ассистент Android");
         tvSysT.setTextSize(13f);
         tvSysT.setTypeface(AppTypography.medium());
         tvSysT.setTextColor(EliteUiComponents.COL_PLATINUM);
         sysTxt.addView(tvSysT);
 
         TextView tvSysS = new TextView(activity);
-        OemDriverRegistry.ResolutionResult drvRes = OemDriverRegistry.ensureInitialized(activity);
-        String drvId = drvRes.driver.getDriverId();
-        String romLabel = drvRes.driver.getDisplayRomName(drvRes.fingerprint);
-        if (OemInterceptionDriver.DRIVER_GENERIC.equals(drvId)) {
-            tvSysS.setText("Для AOSP / Pixel можно назначить системным ассистентом или оставить Google + оверлей выше");
-        } else {
-            tvSysS.setText("Для AOSP-прошивок · на " + romLabel + " лучше оставить Google + оверлей выше");
-        }
+        tvSysS.setText("Открыть системные настройки");
         AppTypography.applyBody(tvSysS);
         tvSysS.setTextSize(11.5f);
         tvSysS.setPadding(0, dpInt(dp, 2), 0, 0);
@@ -373,14 +368,14 @@ public final class BottomPillUiSection {
         col.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView tvLbl = new TextView(activity);
-        tvLbl.setText("Исключения только для планки");
+        tvLbl.setText("В отдельных приложениях");
         tvLbl.setTextSize(12f);
         tvLbl.setTypeface(AppTypography.medium());
         tvLbl.setTextColor(EliteUiComponents.COL_PLATINUM);
         col.addView(tvLbl);
 
         TextView tvSub = new TextView(activity);
-        tvSub.setText("Скрыть планку в выбранных играх / мессенджерах (кнопка питания остаётся)");
+        tvSub.setText("Кнопка питания продолжит работать");
         tvSub.setTextSize(10.5f);
         tvSub.setTextColor(EliteUiComponents.COL_SECONDARY);
         col.addView(tvSub);
@@ -921,7 +916,7 @@ public final class BottomPillUiSection {
         if (dialog.getWindow() != null) {
             dialog.getWindow().setLayout(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         }
-        dialog.show();
+        L10n.show(dialog);
 
         // Load installed launcher packages off the UI thread to keep 120 Hz opening completely jank-free
         new Thread(new Runnable() {

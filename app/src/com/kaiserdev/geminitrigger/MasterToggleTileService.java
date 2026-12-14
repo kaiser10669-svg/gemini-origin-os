@@ -55,9 +55,9 @@ public class MasterToggleTileService extends TileService {
         }
         boolean active = GeminiPowerService.isMasterEnabled(this);
         tile.setState(active ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
-        tile.setLabel(active ? "KaiAssist: Вкл" : "KaiAssist: Пауза");
+        tile.setLabel(L10n.tr(active ? "KaiAssist: Вкл" : "KaiAssist: Пауза"));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            tile.setSubtitle(active ? "Активно" : "Всё остановлено");
+            tile.setSubtitle(L10n.tr(active ? "Активно" : "Всё остановлено"));
         }
         try {
             tile.updateTile();

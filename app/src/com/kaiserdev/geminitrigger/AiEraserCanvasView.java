@@ -897,18 +897,18 @@ public class AiEraserCanvasView extends View {
             // Crisp "ДО" / "ПОСЛЕ" badges inside image bounds
             float tagY = clampedTop + 14f * dp;
             float tagH = 24f * dp;
-            float tagW = 54f * dp;
+            float tagW = (L10n.isEnglish() ? 66f : 54f) * dp;
             if (splitX - imgRect.left > tagW + 14f * dp) {
                 float lx = Math.max(10f * dp, imgRect.left + 10f * dp);
                 canvas.drawRoundRect(new RectF(lx, tagY, lx + tagW, tagY + tagH), 99f * dp, 99f * dp, compareTagBgPaint);
                 compareTagTxtPaint.setColor(0xFFE2E8F0);
-                canvas.drawText("ДО", lx + tagW * 0.5f, tagY + 16f * dp, compareTagTxtPaint);
+                canvas.drawText(L10n.tr("ДО"), lx + tagW * 0.5f, tagY + 16f * dp, compareTagTxtPaint);
             }
             if (imgRect.right - splitX > tagW + 14f * dp) {
                 float rx = Math.min(getWidth() - tagW - 10f * dp, imgRect.right - tagW - 10f * dp);
                 canvas.drawRoundRect(new RectF(rx, tagY, rx + tagW, tagY + tagH), 99f * dp, 99f * dp, compareTagBgPaint);
                 compareTagTxtPaint.setColor(EliteUiComponents.COL_CYAN_ICE);
-                canvas.drawText("ПОСЛЕ", rx + tagW * 0.5f, tagY + 16f * dp, compareTagTxtPaint);
+                canvas.drawText(L10n.tr("ПОСЛЕ"), rx + tagW * 0.5f, tagY + 16f * dp, compareTagTxtPaint);
             }
             return;
         }
@@ -1086,7 +1086,7 @@ public class AiEraserCanvasView extends View {
             float left = (getWidth() - pillW) * 0.5f;
             float top = 16f * dp;
             canvas.drawRoundRect(new RectF(left, top, left + pillW, top + pillH), 99f * dp, 99f * dp, compareTagBgPaint);
-            canvas.drawText("ОРИГИНАЛ", getWidth() * 0.5f, top + 18.5f * dp, compareTagTxtPaint);
+            canvas.drawText(L10n.tr("ОРИГИНАЛ"), getWidth() * 0.5f, top + 18.5f * dp, compareTagTxtPaint);
         }
 
         if (needAnimFrame) {

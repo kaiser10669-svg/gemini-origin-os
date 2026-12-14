@@ -106,14 +106,48 @@ public class ShizukuHelper {
         }
     }
 
+    private static volatile long lastBinderRequestElapsedMs = 0L;
+    private static volatile boolean binderRequestedInProcess = false;
+
     public static void tryRequestBinderSync(Context context) {
         if (context == null || isBinderAlive()) {
+            binderRequestedInProcess = false;
             return;
         }
+        if (binderRequestedInProcess) {
+            return;
+        }
+        binderRequestedInProcess = true;
         try {
             ShizukuProvider.requestBinderForNonProviderProcess(context.getApplicationContext());
         } catch (Throwable ignored) {
         }
+    }
+
+    /**
+     * Non-blocking binder request safe for UI lifecycle (onCreate/onResume).
+     * Never blocks the main thread on cross-process ContentResolver.call() if Shizuku is frozen after reboot/force-stop,
+     * and prevents leaking repeated BroadcastReceivers inside ShizukuProvider.
+     */
+    public static void requestBinderAsync(Context context) {
+        if (context == null || isBinderAlive()) {
+            binderRequestedInProcess = false;
+            return;
+        }
+        if (binderRequestedInProcess) {
+            return;
+        }
+        long now = android.os.SystemClock.elapsedRealtime();
+        if ((now - lastBinderRequestElapsedMs) < 2500L) {
+            return;
+        }
+        lastBinderRequestElapsedMs = now;
+        final Context appCtx = context.getApplicationContext();
+        EXECUTOR.execute(() -> {
+            if (!isBinderAlive()) {
+                tryRequestBinderSync(appCtx);
+            }
+        });
     }
 
     public static boolean hasPermission() {
@@ -399,15 +433,23 @@ public class ShizukuHelper {
                     exec(appCtx, "am set-standby-bucket com.google.android.googlequicksearchbox active");
                     exec(appCtx, "am set-standby-bucket com.google.android.apps.bard active");
 
-                    postProgress(callback, "Назначение Google / Gemini ассистентом...");
-                    String gsaVis = "com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService";
-                    String gsaRec = "com.google.android.googlequicksearchbox/com.google.android.voicesearch.serviceapi.GoogleRecognitionService";
-                    exec(appCtx, "cmd role add-role-holder --user 0 android.app.role.ASSISTANT com.google.android.googlequicksearchbox");
-                    exec(appCtx, "settings put secure assistant " + gsaVis);
-                    exec(appCtx, "settings put secure voice_interaction_service " + gsaVis);
-                    exec(appCtx, "settings put secure voice_recognition_service " + gsaRec);
-                    exec(appCtx, "settings put secure assist_structure_enabled 1");
-                    exec(appCtx, "settings put secure assist_screenshot_enabled 1");
+                    if (!ChatGptPowerSession.isChatGptService(appCtx)) {
+                        postProgress(callback, "Назначение Google / Gemini ассистентом...");
+                        String gsaVis = "com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService";
+                        String gsaRec = "com.google.android.googlequicksearchbox/com.google.android.voicesearch.serviceapi.GoogleRecognitionService";
+                        exec(appCtx, "cmd role add-role-holder --user 0 android.app.role.ASSISTANT com.google.android.googlequicksearchbox");
+                        exec(appCtx, "settings put secure assistant " + gsaVis);
+                        exec(appCtx, "settings put secure voice_interaction_service " + gsaVis);
+                        exec(appCtx, "settings put secure voice_recognition_service " + gsaRec);
+                        exec(appCtx, "settings put secure assist_structure_enabled 1");
+                        exec(appCtx, "settings put secure assist_screenshot_enabled 1");
+                    } else {
+                        postProgress(callback, "Сохранение службы ChatGPT и защита от сна...");
+                        exec(appCtx, "dumpsys deviceidle whitelist +" + ChatGptPowerSession.PACKAGE);
+                        exec(appCtx, "cmd appops set " + ChatGptPowerSession.PACKAGE + " RUN_IN_BACKGROUND allow");
+                        exec(appCtx, "cmd appops set " + ChatGptPowerSession.PACKAGE + " RUN_ANY_IN_BACKGROUND allow");
+                        exec(appCtx, "am set-standby-bucket " + ChatGptPowerSession.PACKAGE + " active");
+                    }
 
                     postProgress(callback, "Автоактивация службы Спец. возможностей...");
                     String fullComponent = pkg + "/" + GeminiPowerService.class.getName();

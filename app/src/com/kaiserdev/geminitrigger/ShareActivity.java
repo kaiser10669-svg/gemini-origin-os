@@ -56,7 +56,7 @@ public class ShareActivity extends Activity {
                             try {
                                 startActivity(lensIntent);
                             } catch (Throwable t2) {
-                                Toast.makeText(this, "Установите приложение Google или Gemini для анализа фото", Toast.LENGTH_LONG).show();
+                                L10n.makeToast(this, "Установите приложение Google или Gemini для анализа фото", Toast.LENGTH_LONG).show();
                             }
                         }
                     }
@@ -67,7 +67,7 @@ public class ShareActivity extends Activity {
                         if (cm != null) {
                             cm.setPrimaryClip(ClipData.newPlainText("Gemini Query", sharedText));
                         }
-                        Toast.makeText(this, "Текст скопирован для Gemini", Toast.LENGTH_SHORT).show();
+                        L10n.makeToast(this, "Текст скопирован для Gemini", Toast.LENGTH_SHORT).show();
                         GeminiPowerService.performHaptic(this);
                         shouldLaunchGemini = true;
                     }

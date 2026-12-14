@@ -129,6 +129,11 @@ public final class ProLicenseManager {
         if (drmProbed) {
             return cachedRawDrmHex != null ? cachedRawDrmHex : "";
         }
+        // Never block the UI main thread on Widevine TEE HAL cold boot (can stall seconds after reboot/force-stop).
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            EXECUTOR.execute(ProLicenseManager::getRawWidevineIdHex);
+            return cachedRawDrmHex != null ? cachedRawDrmHex : "";
+        }
         MediaDrm drm = null;
         try {
             drm = new MediaDrm(WIDEVINE_UUID);

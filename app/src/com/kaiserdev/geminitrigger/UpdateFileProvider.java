@@ -37,6 +37,16 @@ public class UpdateFileProvider extends ContentProvider {
                 .build();
     }
 
+    private File resolve(Context c, Uri uri) {
+        if (uri == null) return null;
+        if (!BuildFlavor.IS_LITE) {
+            for (IconPack pack : IconPack.values()) if (pack.uri().equals(uri)) return pack.local(c);
+            File animePack = AnimeChibiPack.resolveInstallUri(c, uri);
+            if (animePack != null) return animePack;
+        }
+        return getUpdateUri().equals(uri) ? getUpdateFile(c) : null;
+    }
+
     @Override
     public boolean onCreate() {
         return true;
@@ -45,13 +55,13 @@ public class UpdateFileProvider extends ContentProvider {
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         Context ctx = getContext();
-        if (ctx == null || uri == null || !FILE_SEGMENT.equals(uri.getLastPathSegment())) {
+        if (ctx == null || resolve(ctx,uri) == null) {
             throw new FileNotFoundException("Invalid update URI");
         }
         if (mode != null && !mode.startsWith("r")) {
             throw new SecurityException("Read-only provider");
         }
-        File file = getUpdateFile(ctx);
+        File file = resolve(ctx,uri);
         if (!file.exists() || !file.isFile()) {
             throw new FileNotFoundException("Update APK not found");
         }
@@ -69,7 +79,8 @@ public class UpdateFileProvider extends ContentProvider {
         if (ctx == null) {
             return null;
         }
-        File file = getUpdateFile(ctx);
+        File file = resolve(ctx,uri);
+        if (file == null) return null;
         String[] cols = (projection != null && projection.length > 0)
                 ? projection
                 : new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE};
@@ -77,7 +88,7 @@ public class UpdateFileProvider extends ContentProvider {
         Object[] row = new Object[cols.length];
         for (int i = 0; i < cols.length; i++) {
             if (OpenableColumns.DISPLAY_NAME.equals(cols[i])) {
-                row[i] = "KaiAssist_update.apk";
+                row[i] = getUpdateUri().equals(uri) ? "KaiAssist_update.apk" : file.getName();
             } else if (OpenableColumns.SIZE.equals(cols[i])) {
                 row[i] = file.exists() ? file.length() : 0L;
             }

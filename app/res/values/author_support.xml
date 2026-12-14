@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Set only the owner's public recipient link after checking the page and privacy.
+         No account, phone, card details, Support ID or device identifier belongs here.
+         Leave empty until the owner's recipient page has been created and checked. -->
+    <string name="author_support_url" translatable="false">https://pay.cloudtips.ru/p/3865c42d</string>
+    <string name="author_support_title">Поблагодарить автора</string>
+    <string name="author_support_summary">Некоммерческий проект · по желанию</string>
+    <string name="author_support_modal_title">KaiAssist · KAI Studio</string>
+    <string name="author_support_body">KaiAssist — некоммерческий проект: все функции открыты сразу, без рекламы и подписок. Если приложение оказалось полезным, можно оставить отзыв в Telegram или поддержать разработку по желанию.</string>
+    <string name="author_support_terms">Перевод полностью добровольный и не открывает дополнительных функций.</string>
+    <string name="author_support_open">Поблагодарить через CloudTips ↗</string>
+    <string name="author_support_telegram">Написать в Telegram @kaiStudi</string>
+    <string name="author_support_methods">СБП или карта · Сумму выбираете вы</string>
+    <string name="author_support_browser_missing">Для страницы благодарности нужен браузер. Установите или включите браузер и попробуйте снова.</string>
+</resources>

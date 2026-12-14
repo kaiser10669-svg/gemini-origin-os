@@ -200,8 +200,8 @@ public class KeepAliveShieldService extends Service {
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
         b.setSmallIcon(R.drawable.ic_qs_gemini)
-                .setContentTitle("KaiAssist активен")
-                .setContentText(text)
+                .setContentTitle(L10n.tr("KaiAssist активен"))
+                .setContentText(L10n.tr(text))
                 .setContentIntent(contentPi)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)

@@ -57,7 +57,7 @@ public final class SetupGuideDialog {
         public boolean hasWriteSecure;
         public boolean a11yRunning;
         public boolean a11yListed;
-        public boolean googleIsAssistant;
+        public boolean voiceServiceConfigured;
         public boolean shizukuInstalled;
         public boolean shizukuRunning;
         public boolean shizukuPerm;
@@ -68,7 +68,7 @@ public final class SetupGuideDialog {
         }
 
         public boolean isShizukuStepDone() {
-            return hasWriteSecure && isAccessibilityConfigured() && (googleIsAssistant || autoConfigPrefDone);
+            return hasWriteSecure && isAccessibilityConfigured() && (voiceServiceConfigured || autoConfigPrefDone);
         }
 
         public int getReadyCount() {
@@ -76,7 +76,7 @@ public final class SetupGuideDialog {
             if (googleInstalled) c++;
             if (hasWriteSecure) c++;
             if (isAccessibilityConfigured()) c++;
-            if (googleIsAssistant) c++;
+            if (voiceServiceConfigured) c++;
             return c;
         }
     }
@@ -125,9 +125,10 @@ public final class SetupGuideDialog {
                 context, ShizukuHelper.PREF_SHIZUKU_AUTOCONFIG_DONE, false);
         try {
             String vis = Settings.Secure.getString(context.getContentResolver(), "voice_interaction_service");
-            s.googleIsAssistant = vis != null && vis.contains("com.google.android.googlequicksearchbox");
+            s.voiceServiceConfigured = VoiceAssistInvoker.isGoogleVoiceInteractionValue(vis, null)
+                    || VoiceAssistInvoker.isChatGptVoiceInteractionValue(vis);
         } catch (Throwable ignored) {
-            s.googleIsAssistant = false;
+            s.voiceServiceConfigured = false;
         }
         return s;
     }
@@ -150,9 +151,7 @@ public final class SetupGuideDialog {
         TextView tvSub = session.tvSubRef.get();
         if (tvSub != null) {
             int ready = diag.getReadyCount();
-            tvSub.setText(ready == TOTAL_AUTO_CHECKS
-                    ? "Все 4 системные проверки пройдены · Готово к работе"
-                    : "Пройдено проверок: " + ready + " из " + TOTAL_AUTO_CHECKS + " · Следуйте шагам ниже");
+            tvSub.setText(guideProgress(ready));
             tvSub.setTextColor(ready == TOTAL_AUTO_CHECKS ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_ACCENT);
         }
 
@@ -162,6 +161,15 @@ public final class SetupGuideDialog {
         if (holder != null && tabs != null && scroll != null && holder.getChildCount() > 0) {
             int prevScrollY = scroll.getScrollY();
             View rebuiltSteps = buildStepsPage(activity, dp, diag, session.actions, dialog, tabs, scroll);
+            LinearLayout previous = (LinearLayout) holder.getChildAt(0);
+            LinearLayout updated = (LinearLayout) rebuiltSteps;
+            for (int i = 0; i < Math.min(previous.getChildCount(), updated.getChildCount()); i++) {
+                View oldStep = previous.getChildAt(i);
+                View newStep = updated.getChildAt(i);
+                if (oldStep instanceof DetailSection && newStep instanceof DetailSection) {
+                    ((DetailSection) newStep).setExpanded(((DetailSection) oldStep).isExpanded());
+                }
+            }
             rebuiltSteps.setVisibility(session.currentTab == TAB_STEPS ? View.VISIBLE : View.GONE);
             holder.removeViewAt(0);
             holder.addView(rebuiltSteps, 0);
@@ -274,7 +282,7 @@ public final class SetupGuideDialog {
         hTxt.setLayoutParams(hLp);
 
         TextView tvTitle = new TextView(activity);
-        tvTitle.setText("Гайд по настройке OriginOS");
+        tvTitle.setText("Мастер настройки");
         tvTitle.setTextSize(16.5f);
         tvTitle.setTypeface(AppTypography.semiBold(activity));
         tvTitle.setTextColor(EliteUiComponents.COL_INK);
@@ -282,9 +290,7 @@ public final class SetupGuideDialog {
 
         int ready = diag.getReadyCount();
         TextView tvSub = new TextView(activity);
-        tvSub.setText(ready == TOTAL_AUTO_CHECKS
-                ? "Все 4 системные проверки пройдены · Готово к работе"
-                : "Пройдено проверок: " + ready + " из " + TOTAL_AUTO_CHECKS + " · Следуйте шагам ниже");
+        tvSub.setText(guideProgress(ready));
         tvSub.setTextSize(11.5f);
         tvSub.setTextColor(ready == TOTAL_AUTO_CHECKS ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_ACCENT);
         tvSub.setPadding(0, dpInt(dp, 2), 0, 0);
@@ -296,7 +302,9 @@ public final class SetupGuideDialog {
         btnClose.setTextSize(15f);
         btnClose.setTextColor(EliteUiComponents.COL_SECONDARY);
         btnClose.setGravity(Gravity.CENTER);
-        btnClose.setPadding(dpInt(dp, 10), dpInt(dp, 6), dpInt(dp, 10), dpInt(dp, 6));
+        btnClose.setMinWidth(dpInt(dp, 46));
+        btnClose.setMinHeight(dpInt(dp, 46));
+        btnClose.setContentDescription("Закрыть мастер настройки");
         btnClose.setClickable(true);
         btnClose.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -309,11 +317,11 @@ public final class SetupGuideDialog {
         card.addView(header);
 
         // 2. 4-segment tab switcher
-        final String[] tabNames = new String[]{"Шаги", "Жесты", "Скрипт", "FAQ"};
+        final String[] tabNames = {"Шаги", "Жесты", "ПК", "Вопросы"};
         int startTab = Math.max(0, Math.min(tabNames.length - 1, initialTab));
         final EliteUiComponents.SegmentedChoiceView tabs = new EliteUiComponents.SegmentedChoiceView(activity, tabNames, startTab);
         LinearLayout.LayoutParams tabLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dpInt(dp, 36)
+                LinearLayout.LayoutParams.MATCH_PARENT, dpInt(dp, 42)
         );
         tabLp.setMargins(0, dpInt(dp, 13), 0, dpInt(dp, 10));
         card.addView(tabs, tabLp);
@@ -357,23 +365,6 @@ public final class SetupGuideDialog {
                 scroll.scrollTo(0, 0);
             }
         });
-
-        // 4. Bottom close pill
-        TextView btnDone = createActionPill(activity, dp, "Понятно, закрыть", false);
-        LinearLayout.LayoutParams doneLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        );
-        doneLp.setMargins(0, dpInt(dp, 10), 0, 0);
-        btnDone.setLayoutParams(doneLp);
-        btnDone.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                HapticEngine.playClick(activity);
-                dialog.dismiss();
-            }
-        });
-        card.addView(btnDone);
-
         dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
             @Override
             public void onDismiss(DialogInterface d) {
@@ -384,7 +375,7 @@ public final class SetupGuideDialog {
             }
         });
 
-        int maxCardHeight = (int) (activity.getResources().getDisplayMetrics().heightPixels * 0.85f);
+        int maxCardHeight = (int) (activity.getResources().getDisplayMetrics().heightPixels * 0.79f);
         outer.addView(card, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, maxCardHeight));
         dialog.setContentView(outer);
         if (dialog.getWindow() != null) {
@@ -393,7 +384,7 @@ public final class SetupGuideDialog {
                     LinearLayout.LayoutParams.WRAP_CONTENT
             );
         }
-        dialog.show();
+        L10n.show(dialog);
     }
 
     private static View buildStepsPage(final Activity activity, final float dp, final DiagnosticSummary d,
@@ -402,19 +393,6 @@ public final class SetupGuideDialog {
         LinearLayout col = new LinearLayout(activity);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(0, dpInt(dp, 2), 0, dpInt(dp, 8));
-
-        // Intro summary box
-        col.addView(createInfoCallout(
-                activity, dp,
-                "Два способа настройки — без Root и разблокировки",
-                "• В 1 клик на телефоне: установите Shizuku (пункт №1 ниже) — приложение само выдаст права и включит службы.\n"
-                        + "• Через ПК (Windows · 10 сек): вкладка «Скрипт» → Setup_Gemini_OriginOS.bat.\n"
-                        + "Гарантия, банковские приложения и OTA OriginOS полностью сохраняются."
-        ));
-
-        // ============================================================
-        // STEP #1 (FLAGSHIP): АВТОНАСТРОЙКА ЧЕРЕЗ SHIZUKU
-        // ============================================================
         col.addView(buildShizukuHeroStepCard(activity, dp, d, actions, tabs, scroll));
 
         // ============================================================
@@ -439,10 +417,10 @@ public final class SetupGuideDialog {
         col.addView(createStepCard(
                 activity, dp,
                 "2",
-                "Установите Google и Gemini",
-                d.googleInstalled ? (d.geminiInstalled ? "Установлены" : "Google есть") : "Не найдено",
+                "Google и Gemini",
+                d.googleInstalled ? (d.geminiInstalled ? "Установлены" : "Есть Google") : "Нет Google",
                 d.googleInstalled ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_LED_AMBER,
-                "Установите из Google Play приложения Google и Google Gemini. Запустите Gemini хотя бы один раз и войдите в аккаунт Google (в настройках Google → «Цифровые помощники» выберите Gemini).",
+                "Google нужен для поиска по экрану. Если хотите использовать Gemini, откройте его и войдите в аккаунт Google.",
                 s2Btns
         ));
 
@@ -450,7 +428,7 @@ public final class SetupGuideDialog {
         // STEP #3: WRITE_SECURE_SETTINGS & ASSISTANT (AUTO-MARKED BY STEP #1)
         // ============================================================
         LinearLayout s3Btns = createBtnRow(activity, dp);
-        s3Btns.addView(createSmallPill(activity, dp, d.hasWriteSecure ? "Переприменить Shizuku" : "Запустить шаг №1", !d.hasWriteSecure, new View.OnClickListener() {
+        s3Btns.addView(createSmallPill(activity, dp, "Через Shizuku", !d.hasWriteSecure, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 HapticEngine.playClick(activity);
@@ -460,23 +438,23 @@ public final class SetupGuideDialog {
             }
         }));
         s3Btns.addView(createBtnSpacer(activity, dp));
-        s3Btns.addView(createSmallPill(activity, dp, "Скрипт для ПК →", false, new View.OnClickListener() {
+        s3Btns.addView(createSmallPill(activity, dp, "Через ПК", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 HapticEngine.playClick(activity);
                 switchGuideTab(tabs, scroll, TAB_SCRIPT);
             }
         }));
-        boolean step3Ok = d.hasWriteSecure && d.googleIsAssistant;
+        boolean step3Ok = d.hasWriteSecure && d.voiceServiceConfigured;
         String romTitle = RomProfile.getOsShortLabel(activity);
         String assistName = RomProfile.getVoiceAssistantName(activity);
         col.addView(createStepCard(
                 activity, dp,
                 "3",
-                "Права WRITE_SECURE_SETTINGS и ассистент Google",
-                step3Ok ? "Выдано" : (d.hasWriteSecure ? "Право есть · проверьте Google" : "Выполняется в шаге №1"),
+                "Системные права",
+                step3Ok ? "Настроено" : (d.hasWriteSecure ? "Проверьте Google" : "Нет доступа"),
                 step3Ok ? EliteUiComponents.COL_LED_GREEN : (d.hasWriteSecure ? EliteUiComponents.COL_ACCENT : EliteUiComponents.COL_LED_AMBER),
-                romTitle + " блокирует замену китайского " + assistName + " на Google. Автонастройка в пункте №1 выдаёт WRITE_SECURE_SETTINGS и назначает Google ассистентом автоматически (или запустите ПК-скрипт на вкладке «Скрипт»).",
+                "Автонастройка выдаёт право WRITE_SECURE_SETTINGS и сохраняет выбранную службу ChatGPT. Действие кнопки питания выбирается отдельно в KaiAssist.",
                 s3Btns
         ));
 
@@ -485,12 +463,12 @@ public final class SetupGuideDialog {
         // ============================================================
         boolean a11yOk = d.isAccessibilityConfigured();
         LinearLayout s4Btns = createBtnRow(activity, dp);
-        s4Btns.addView(createSmallPill(activity, dp, "Снять ограничение (⋮)", false, new View.OnClickListener() {
+        s4Btns.addView(createSmallPill(activity, dp, "О приложении", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 HapticEngine.playClick(activity);
                 try {
-                    Toast.makeText(activity, "Нажмите ⋮ в правом верхнем углу → «Разрешить ограниченные настройки»", Toast.LENGTH_LONG).show();
+                    L10n.makeToast(activity, "Нажмите ⋮ в правом верхнем углу → «Разрешить ограниченные настройки»", Toast.LENGTH_LONG).show();
                     Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
                     i.setData(Uri.parse("package:" + activity.getPackageName()));
                     activity.startActivity(i);
@@ -509,10 +487,10 @@ public final class SetupGuideDialog {
         col.addView(createStepCard(
                 activity, dp,
                 "4",
-                "Служба перехвата Спец. возможностей",
+                "Служба жестов",
                 d.a11yRunning ? "Активна" : (d.a11yListed ? "Включена" : "Выключена"),
                 a11yOk ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_LED_RED,
-                "Активируется автоматически при автонастройке через Shizuku (№1) или вручную в «Специальные возможности → Скачанные приложения → KaiAssist». Если тумблер серый — сначала нажмите «Снять ограничение (⋮)».",
+                "Откройте «Специальные возможности» и выберите KaiAssist. Если переключатель недоступен, проверьте ограничения в меню «О приложении».",
                 s4Btns
         ));
 
@@ -538,14 +516,10 @@ public final class SetupGuideDialog {
         col.addView(createStepCard(
                 activity, dp,
                 "5",
-                "Экран блокировки и автозапуск " + romTitle,
-                "Важно для фона",
-                EliteUiComponents.COL_ACCENT,
-                "Откройте права для обоих приложений и включите 3 пункта:\n"
-                        + "✓ Автозапуск (Autostart)\n"
-                        + "✓ Всплывающие окна из фона (Background pop-ups)\n"
-                        + "✓ Отображение на экране блокировки (Lock screen)\n"
-                        + "Для стабильной работы поставьте режим батареи «Высокое фоновое энергопотребление» / «Разрешить фоновую активность».",
+                "Фоновая работа",
+                "Вручную",
+                EliteUiComponents.COL_SECONDARY,
+                "Если жесты перестают работать, проверьте автозапуск, фоновую активность и показ окон на экране блокировки у KaiAssist и Google.",
                 s5Btns
         ));
 
@@ -571,15 +545,15 @@ public final class SetupGuideDialog {
                 RomProfile.openPowerKeySettings(activity);
             }
         }));
-        String step6Body = RomProfile.isColorOs(activity)
-                ? "На OPPO / OnePlus / Realme (ColorOS) включите вызов «Breeno / Голосовой помощник» на удержание кнопки питания 0,5 с — приложение перехватит Breeno и сразу поднимет голосовой Google Gemini.\nДля Circle to Search по двойному клику питания выберите в настройках кнопки питания «Кошелёк / FinShell / Системный кошелёк (NFC)» — KaiAssist перехватит com.heytap.tas и FinShell Wallet."
-                : "В «Настройки → Ярлыки и спецвозможности → Нажатие и удержание кнопки питания» ОБЯЗАТЕЛЬНО оставьте «Пробуждение Jovi / BlueLM»! Приложение мгновенно перехватывает Jovi за 0 мс и запускает Google Gemini.\nА для Circle to Search по двойному клику питания — включите быстрый запуск Vivo Wallet.";
+        String step6Body = "В настройках " + romTitle + " для удержания на 0,5 с оставьте вызов "
+                + assistName + ". KaiAssist запустит выбранное действие. Для двойного нажатия укажите "
+                + RomProfile.getWalletName(activity) + ".";
         col.addView(createStepCard(
                 activity, dp,
                 "6",
-                "Привязка кнопки питания в " + romTitle,
-                "Финальный штрих",
-                EliteUiComponents.COL_ACCENT,
+                "Кнопка питания",
+                "Вручную",
+                EliteUiComponents.COL_SECONDARY,
                 step6Body,
                 s6Btns
         ));
@@ -588,6 +562,8 @@ public final class SetupGuideDialog {
     }
 
     private static void switchGuideTab(EliteUiComponents.SegmentedChoiceView tabs, ScrollView scroll, int targetTab) {
+        ActiveGuideSession session = activeSessionRef == null ? null : activeSessionRef.get();
+        if (session != null && session.tabsRef.get() == tabs) session.currentTab = targetTab;
         tabs.setSelectedIndex(targetTab, true);
         View parent = scroll.getChildAt(0);
         if (parent instanceof FrameLayout) {
@@ -599,161 +575,39 @@ public final class SetupGuideDialog {
         }
     }
 
-    /**
-     * Flagship Step #1 card: live reactive Shizuku finite-state machine with explicit Russian statuses:
-     * - Shizuku не установлен
-     * - Shizuku не запущен — нажмите, чтобы открыть и запустить
-     * - Shizuku подключён — нажмите для автонастройки в 1 клик
-     * - Автонастройка выполнена
-     */
+    private static String guideProgress(int ready) {
+        return ready == TOTAL_AUTO_CHECKS ? "Все проверки пройдены" : "Пройдено " + ready + " из " + TOTAL_AUTO_CHECKS + " проверок";
+    }
     private static LinearLayout buildShizukuHeroStepCard(final Activity activity, final float dp,
                                                          final DiagnosticSummary d, final HostActions actions,
                                                          final EliteUiComponents.SegmentedChoiceView tabs,
                                                          final ScrollView scroll) {
         final boolean done = d.isShizukuStepDone();
-        final String liveStatusText;
-        final String badgeLabel;
-        final int statusColor;
-        final String ctaLabel;
-        final String descText;
-        final boolean primaryCta;
-
+        String status;
+        String ctaLabel;
+        String detail;
         if (done) {
-            liveStatusText = "Автонастройка выполнена";
-            badgeLabel = "Готово";
-            statusColor = EliteUiComponents.COL_LED_GREEN;
-            ctaLabel = "Обновить через Shizuku";
-            primaryCta = false;
-            descText = "Системное право WRITE_SECURE_SETTINGS, служба перехвата, защита от усыпления Doze и привязка кнопки питания настроены и подтверждены.";
+            status = "Готово";
+            ctaLabel = "Настроить повторно";
+            detail = "Права получены, служба жестов включена. Повторите настройку, если система сбросила разрешения.";
         } else if (!d.shizukuInstalled) {
-            liveStatusText = "Shizuku не установлен";
-            badgeLabel = "Не найден";
-            statusColor = EliteUiComponents.COL_LED_AMBER;
-            ctaLabel = "Установить Shizuku";
-            primaryCta = true;
-            descText = "Установите официальный Shizuku (shizuku.rikka.app) — это позволит выдать системные права и активировать все службы на телефоне без подключения к ПК.";
+            status = "Не установлен";
+            ctaLabel = "Установить";
+            detail = "Shizuku помогает настроить KaiAssist с телефона. Можно также использовать компьютер с Windows.";
         } else if (!d.shizukuRunning) {
-            liveStatusText = "Shizuku не запущен — нажмите, чтобы открыть и запустить";
-            badgeLabel = "Остановлен";
-            statusColor = EliteUiComponents.COL_LED_AMBER;
-            ctaLabel = "Открыть и запустить Shizuku";
-            primaryCta = true;
-            descText = "Нажмите кнопку ниже, запустите службу внутри Shizuku (по беспроводной отладке) и вернитесь назад — окно автоматически обновится и продолжит настройку.";
+            status = "Остановлен";
+            ctaLabel = "Открыть Shizuku";
+            detail = "Запустите Shizuku через беспроводную отладку и вернитесь в KaiAssist.";
         } else if (!d.shizukuPerm) {
-            liveStatusText = "Shizuku подключён — нажмите для автонастройки в 1 клик";
-            badgeLabel = "Подключён";
-            statusColor = EliteUiComponents.COL_ACCENT;
-            ctaLabel = "Выдать доступ и настроить";
-            primaryCta = true;
-            descText = "Сервер Shizuku уже активен. Одно нажатие запросит системное разрешение и сразу применит права, Doze и службу перехвата через UserService.";
+            status = "Нужен доступ";
+            ctaLabel = "Дать доступ";
+            detail = "Разрешите KaiAssist использовать Shizuku для настройки прав и службы жестов.";
         } else {
-            liveStatusText = "Shizuku подключён — нажмите для автонастройки в 1 клик";
-            badgeLabel = "Готов к старту";
-            statusColor = EliteUiComponents.COL_ACCENT;
-            ctaLabel = "Автонастройка через Shizuku";
-            primaryCta = true;
-            descText = "Доступ получен. Нажмите, чтобы через Shizuku UserService автоматически выдать WRITE_SECURE_SETTINGS, включить спец. возможности и настроить кнопку OriginOS.";
+            status = "Есть доступ";
+            ctaLabel = "Настроить";
+            detail = "KaiAssist включит службу жестов, настроит системные права и вызов ассистента.";
         }
-
-        LinearLayout card = new LinearLayout(activity);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dpInt(dp, 14), dpInt(dp, 13), dpInt(dp, 14), dpInt(dp, 13));
-        card.setBackground(new EliteUiComponents.MachinedGlassDrawable(
-                dp, 18f,
-                done ? 0xE0111B18 : 0xEB141B29,
-                done ? 0xEB0E1513 : 0xEB101520,
-                done ? 0x4C32D583 : 0x525B95FF,
-                0x22FFFFFF,
-                0x14FFFFFF
-        ));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        );
-        lp.setMargins(0, 0, 0, dpInt(dp, 10));
-        card.setLayoutParams(lp);
-
-        // Header Row: Number badge + Title + Short status tag
-        LinearLayout top = new LinearLayout(activity);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-
-        TextView badge = new TextView(activity);
-        badge.setText(done ? "✓" : "1");
-        badge.setTextSize(11.5f);
-        badge.setTypeface(AppTypography.bold(activity));
-        badge.setTextColor(0xFF0A0B0E);
-        badge.setGravity(Gravity.CENTER);
-        GradientDrawable badgeBg = new GradientDrawable();
-        badgeBg.setShape(GradientDrawable.OVAL);
-        badgeBg.setColor(statusColor);
-        badge.setBackground(badgeBg);
-        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dpInt(dp, 24), dpInt(dp, 24));
-        bLp.setMargins(0, 0, dpInt(dp, 10), 0);
-        badge.setLayoutParams(bLp);
-        top.addView(badge);
-
-        TextView tvT = new TextView(activity);
-        tvT.setText("Автонастройка через Shizuku");
-        tvT.setTextSize(14f);
-        tvT.setTypeface(AppTypography.semiBold(activity));
-        tvT.setTextColor(EliteUiComponents.COL_INK);
-        tvT.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        top.addView(tvT);
-
-        TextView tvBadge = new TextView(activity);
-        tvBadge.setText(badgeLabel);
-        tvBadge.setTextSize(10.5f);
-        tvBadge.setTypeface(AppTypography.semiBold(activity));
-        tvBadge.setTextColor(statusColor);
-        top.addView(tvBadge);
-        card.addView(top);
-
-        // Explicit Live State Pill Line
-        LinearLayout livePill = new LinearLayout(activity);
-        livePill.setOrientation(LinearLayout.HORIZONTAL);
-        livePill.setGravity(Gravity.CENTER_VERTICAL);
-        livePill.setPadding(dpInt(dp, 10), dpInt(dp, 7), dpInt(dp, 10), dpInt(dp, 7));
-        LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        );
-        pLp.setMargins(0, dpInt(dp, 9), 0, dpInt(dp, 8));
-        livePill.setLayoutParams(pLp);
-        livePill.setBackground(new EliteUiComponents.MachinedGlassDrawable(
-                dp, 10f, 0xCC0B0E14, 0xCC0B0E14,
-                statusColor == EliteUiComponents.COL_LED_GREEN ? 0x3832D583 : 0x348AB4F8,
-                0x14FFFFFF, 0x10FFFFFF
-        ));
-
-        View led = new View(activity);
-        GradientDrawable ledBg = new GradientDrawable();
-        ledBg.setShape(GradientDrawable.OVAL);
-        ledBg.setColor(statusColor);
-        led.setBackground(ledBg);
-        LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(dpInt(dp, 7), dpInt(dp, 7));
-        lLp.setMargins(0, 0, dpInt(dp, 8), 0);
-        led.setLayoutParams(lLp);
-        livePill.addView(led);
-
-        TextView tvLive = new TextView(activity);
-        tvLive.setText(liveStatusText);
-        tvLive.setTextSize(11.8f);
-        tvLive.setTypeface(AppTypography.medium(activity));
-        tvLive.setTextColor(statusColor == EliteUiComponents.COL_LED_GREEN
-                ? EliteUiComponents.COL_LED_GREEN
-                : EliteUiComponents.COL_PLATINUM);
-        livePill.addView(tvLive);
-        card.addView(livePill);
-
-        // Concise explanation
-        TextView tvBody = new TextView(activity);
-        tvBody.setText(descText);
-        tvBody.setTextSize(11.8f);
-        tvBody.setLineSpacing(dpInt(dp, 2), 1f);
-        tvBody.setTextColor(EliteUiComponents.COL_SECONDARY);
-        tvBody.setPadding(0, 0, 0, dpInt(dp, 10));
-        card.addView(tvBody);
-
-        // Action row: Flagship Shizuku finite-state button + quick fallback to PC script
+        boolean primaryCta = !done;
         LinearLayout btnRow = createBtnRow(activity, dp);
         btnRow.addView(createSmallPill(activity, dp, ctaLabel, primaryCta, new View.OnClickListener() {
             @Override
@@ -766,7 +620,7 @@ public final class SetupGuideDialog {
         }));
         if (!done) {
             btnRow.addView(createBtnSpacer(activity, dp));
-            btnRow.addView(createSmallPill(activity, dp, "Без Shizuku (ПК)", false, new View.OnClickListener() {
+            btnRow.addView(createSmallPill(activity, dp, "Через ПК", false, new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     HapticEngine.playClick(activity);
@@ -774,8 +628,8 @@ public final class SetupGuideDialog {
                 }
             }));
         }
-        card.addView(btnRow);
-        return card;
+        return createStepCard(activity, dp, "1", "Автонастройка Shizuku", status,
+                done ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_LED_AMBER, detail, btnRow);
     }
 
     private static View buildGesturesPage(final Activity activity, final float dp,
@@ -784,34 +638,27 @@ public final class SetupGuideDialog {
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(0, dpInt(dp, 2), 0, dpInt(dp, 8));
 
-        col.addView(createGuideNoteCard(
-                activity, dp,
-                "Удержание питания 0,5 с  →  Google Gemini",
-                "Открывает нативный голосовой оверлей Google Gemini поверх любых приложений, игр и экрана блокировки. Микрофон включается автоматически, а ответы читаются вслух (Auto-TTS)."
-        ));
-        col.addView(createGuideNoteCard(
-                activity, dp,
-                "Повторное удержание питания  →  Меню выключения",
-                "Если зажать кнопку питания второй раз подряд (в течение 3–5 секунд, пока открыт Gemini), откроется стандартное системное меню «Выключение / Перезагрузка»."
-        ));
-        col.addView(createGuideNoteCard(
-                activity, dp,
-                "Поиск по экрану — 3 способа на выбор",
-                "Включайте один удобный способ или все сразу на вкладке «Жесты»:\n\n"
-                        + "1. Двойной клик питания — перехватывает Vivo Wallet, дожидается полного исчезновения окна кошелька и чисто захватывает ваш экран.\n\n"
-                        + "2. Двойной тап по задней крышке — акселерометр + гироскоп с живой шкалой силы удара (калибровка Live), защита от тряски при ходьбе, 3 уровня чувствительности и автоотключение сенсоров при выключенном экране.\n\n"
-                        + "3. Удержание нижней планки — невидимая зона поверх навигационной полоски с автоскрытием при клавиатуре, в играх и горизонтальном видео, сдвигом X/Y, 3 пресетами, своим списком исключений и выбором из 15 действий (включая ChatGPT, Perplexity и Алису). Обычные свайпы вверх Домой и Недавние сохраняются."
-        ));
-        col.addView(createGuideNoteCard(
-                activity, dp,
-                "Дополнительные быстрые способы",
-                "• Голосовой вызов Jovi (OriginOS) / Breeno (OPPO ColorOS) → запускает выбранный ассистент (Gemini, ChatGPT, Perplexity, Алиса).\n"
-                        + "• 6 плиток в шторке («Голосовой ИИ», «Поиск по экрану», «Спросить экран», «Частный DNS», «Кофеин» и «KaiAssist · Пауза»).\n"
-                        + "• На «Пульте»: «Спросить про экран» (скрин в ассистент), «Быстрый промпт», фонарик и звук.\n"
-                        + "• Выделите любой текст → «Спросить у ИИ» или нажмите «Поделиться» → «Отправить в ИИ»."
-        ));
-
-        TextView btnOpenGestures = createActionPill(activity, dp, "Перейти к настройке жестов", true);
+        int hold = GeminiPowerService.getPrefInt(activity, GeminiPowerService.PREF_POWER_HOLD_ACTION,
+                GeminiPowerService.ACTION_GEMINI);
+        col.addView(createInfoCallout(activity, dp, "Удержание питания · 0,5 с",
+                InfoModalsHelper.powerLabel(activity, hold) + ". Чтобы изменить действие, нажмите на его название на главной."));
+        addGestureNote(activity, col, "Двойное нажатие питания",
+                GeminiPowerService.PREF_WALLET_CTS, true, GeminiPowerService.PREF_WALLET_ACTION,
+                "Дважды нажмите кнопку питания. В настройках телефона для двойного нажатия выберите "
+                        + RomProfile.getWalletName(activity) + ".");
+        addGestureNote(activity, col, "Касание крышки",
+                GeminiPowerService.PREF_BACK_TAP_CTS, false, GeminiPowerService.PREF_BACK_TAP_ACTION,
+                "Дважды постучите по задней крышке. Чувствительность можно изменить в настройках жеста.");
+        addGestureNote(activity, col, "Нижняя планка",
+                GeminiPowerService.PREF_BOTTOM_PILL_CTS, false, GeminiPowerService.PREF_BOTTOM_PILL_ACTION,
+                "Удерживайте область над нижним краем экрана. Задержку, размер и положение можно изменить отдельно.");
+        col.addView(createGuideNoteCard(activity, dp, "Повторное удержание питания",
+                GeminiPowerService.isPrefEnabled(activity, GeminiPowerService.PREF_DOUBLE_POWER_MENU, true)
+                        ? "Для вызова меню выключения повторно удерживайте кнопку питания вскоре после вызова помощника."
+                        : "Меню выключения при повторном удержании отключено. Измените это в дополнительных настройках жестов."));
+        col.addView(createGuideNoteCard(activity, dp, "Другие способы запуска",
+                "Добавьте плитку в шторку на вкладке «Жесты» или виджет на рабочий стол. Текст можно передать помощнику через меню «Поделиться»."));
+        TextView btnOpenGestures = createActionPill(activity, dp, "Настроить жесты", true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         );
@@ -839,14 +686,14 @@ public final class SetupGuideDialog {
 
         col.addView(createInfoCallout(
                 activity, dp,
-                "Способ через ПК (Windows · 10 секунд)",
-                "1. На телефоне: Настройки → О телефоне → Информация о ПО → нажмите 7 раз на «Версия ПО».\n"
-                        + "2. Зайдите в «Управление системой → Для разработчиков» и включите «Отладка по USB».\n"
-                        + "3. Подключите телефон к ПК кабелем и нажмите «Разрешить» на экране смартфона.\n"
-                        + "4. Запустите один файл Setup_Gemini_OriginOS.bat — он сам скачает ADB, проверит APK по SHA-256, выдаст все права и включит службу."
+                "Настройка через Windows (15 сек)",
+                "1. В сведениях о телефоне нажмите 7 раз на «Версия ПО».\n"
+                        + "2. В параметрах разработчика включите «Отладка по USB» (на ColorOS также «Отключение мониторинга разрешений»).\n"
+                        + "3. Подключите разблокированный телефон к ПК и подтвердите отладку.\n"
+                        + "4. Запустите Setup_Gemini_OriginOS.bat (для полной настройки ИИ и кнопок) или Fix_Push_Notifications.bat (для разблокировки пушей и фона любых приложений)."
         ));
 
-        TextView btnDownloadBat = createActionPill(activity, dp, "Скачать Setup_Gemini_OriginOS.bat", true);
+        TextView btnDownloadBat = createActionPill(activity, dp, "Скачать скрипт для Windows", true);
         LinearLayout.LayoutParams dlLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         );
@@ -864,27 +711,9 @@ public final class SetupGuideDialog {
         });
         col.addView(btnDownloadBat);
 
-        TextView lblCode = new TextView(activity);
-        lblCode.setText("РУЧНЫЕ КОМАНДЫ (ADB / SHELL / SHIZUKU)");
-        lblCode.setTextSize(10f);
-        lblCode.setTypeface(AppTypography.medium(activity));
-        lblCode.setLetterSpacing(0.14f);
-        lblCode.setTextColor(EliteUiComponents.COL_TERTIARY);
-        lblCode.setPadding(dpInt(dp, 2), dpInt(dp, 2), 0, dpInt(dp, 6));
-        col.addView(lblCode);
-
+        DetailSection manual = new DetailSection(activity, "Команды ADB и Shell");
         TextView tvCode = new TextView(activity);
-        tvCode.setText(
-                "adb shell pm grant com.kaiserdev.geminitrigger \\\n"
-                        + "  android.permission.WRITE_SECURE_SETTINGS\n"
-                        + "adb shell cmd appops set com.kaiserdev.geminitrigger \\\n"
-                        + "  ACCESS_RESTRICTED_SETTINGS allow\n"
-                        + "adb shell settings put secure assistant \\\n"
-                        + "  com.google.android.googlequicksearchbox/...GsaVoiceInteractionService\n"
-                        + "adb shell settings put secure long_press_power_key 1\n"
-                        + "# + whitelist батареи и активация GeminiPowerService\n"
-                        + "# (полный блок из 20 команд копируется кнопками ниже)"
-        );
+        tvCode.setText(buildAdbCommands());
         tvCode.setTextSize(10.8f);
         tvCode.setTypeface(AppTypography.monoMedium(activity));
         tvCode.setTextColor(EliteUiComponents.COL_PLATINUM);
@@ -896,29 +725,30 @@ public final class SetupGuideDialog {
         LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         );
-        cLp.setMargins(0, 0, 0, dpInt(dp, 10));
+        cLp.setMargins(0, dpInt(dp, 10), 0, 0);
         tvCode.setLayoutParams(cLp);
-        col.addView(tvCode);
 
         LinearLayout copyRow = createBtnRow(activity, dp);
-        copyRow.addView(createSmallPill(activity, dp, "Копировать ADB (ПК)", true, new View.OnClickListener() {
+        copyRow.addView(createSmallPill(activity, dp, "Копировать ADB", true, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 copyToClipboard(activity, "Gemini OriginOS ADB Script", buildAdbCommands(),
-                        "Полный ADB-скрипт (20 команд) скопирован!");
+                        "Команды ADB скопированы");
             }
         }));
         copyRow.addView(createBtnSpacer(activity, dp));
-        copyRow.addView(createSmallPill(activity, dp, "Копировать Shell (sh)", false, new View.OnClickListener() {
+        copyRow.addView(createSmallPill(activity, dp, "Копировать Shell", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 copyToClipboard(activity, "Gemini OriginOS Shell Script", buildShellScript(),
                         "Shell-скрипт (для Shizuku / adb shell) скопирован!");
             }
         }));
-        col.addView(copyRow);
+        manual.addDetail(copyRow);
+        manual.addDetail(tvCode);
+        col.addView(manual);
 
-        TextView btnDocs = createActionPill(activity, dp, "Открыть полный текстовый гайд на GitHub", false);
+        TextView btnDocs = createActionPill(activity, dp, "Полный гайд и README (офлайн)", false);
         LinearLayout.LayoutParams gLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         );
@@ -929,7 +759,7 @@ public final class SetupGuideDialog {
             public void onClick(View v) {
                 HapticEngine.playClick(activity);
                 try {
-                    activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(GUIDE_GITHUB_URL)));
+                    activity.startActivity(new Intent(activity, FullGuideActivity.class));
                 } catch (Throwable ignored) {
                 }
             }
@@ -944,136 +774,60 @@ public final class SetupGuideDialog {
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(0, dpInt(dp, 2), 0, dpInt(dp, 8));
 
-        col.addView(createGuideNoteCard(
-                activity, dp,
-                "На OriginOS Shizuku не выдаёт WRITE_SECURE_SETTINGS",
-                "Откройте «Настройки → Управление системой → Для разработчиков» и включите тумблер «Отключение мониторинга разрешений» (Disable permission monitoring). Без него китайская OriginOS может блокировать pm grant из-под Shizuku."
-        ));
-        col.addView(createGuideNoteCard(
-                activity, dp,
-                "Тумблер «Спец. возможностей» серый и не включается",
-                "Это стандартная защита Android 13–17 для APK вне Google Play. Запустите «Автонастройку через Shizuku» (№1) или откройте «О приложении → ⋮ → Разрешить ограниченные настройки»."
-        ));
-        col.addView(createGuideNoteCard(
-                activity, dp,
-                "Нужен ли Root? Слетит ли гарантия, банки или OTA?",
-                "Нет. Приложение работает исключительно через стандартные Android API и ADB/Shizuku. Загрузчик остаётся закрытым, банковские приложения (Сбер, Т-Банк, Mir Pay) и обновления OriginOS работают без ограничений."
-        ));
-        col.addView(createGuideNoteCard(
-                activity, dp,
-                "Gemini не открывается или не включает микрофон",
-                "1) Проверьте, что в системе ассистентом по умолчанию стоит Google (нажмите «Автонастройка через Shizuku» в пункте №1).\n"
-                        + "2) В самом приложении Google откройте Настройки → Google Ассистент → Цифровые помощники от Google → выберите Gemini.\n"
-                        + "3) Убедитесь, что у вас есть стабильное интернет-соединение и доступ к сервисам Google Gemini (проверить соединение можно во вкладке «Лаб → Диагностика сети и ИИ»)."
-        ));
-        col.addView(createGuideNoteCard(
-                activity, dp,
-                "Служба перестаёт работать спустя несколько часов",
-                "OriginOS агрессивно усыпляет фоновые процессы. Откройте в «Системе» пункт «Фон KaiAssist» и включите Автозапуск + «Высокое фоновое энергопотребление», а также повесьте замочек в «Недавних»."
-        ));
-        col.addView(createGuideNoteCard(
-                activity, dp,
-                "Почему в настройках кнопки питания нужно оставить Jovi?",
-                "Китайская OriginOS не даёт напрямую привязать Google к аппаратной кнопке питания. Наш перехватчик ловит момент запуска Jovi за 0 мс, закрывает его и мгновенно поднимает нативный голосовой оверлей Google Gemini."
-        ));
+        col.addView(createGuideNoteCard(activity, dp, "Не приходят уведомления мессенджеров и банков",
+                "Откройте «Пуши и права» на Главной, отметьте нужные приложения и нажмите «Разблокировать» (через Shizuku или кнопкой «ADB» / скриптом Fix_Push_Notifications.bat на ПК). Дополнительно включите фирменный тумблер по кнопке «Автозапуск» внутри экрана."));
+        col.addView(createGuideNoteCard(activity, dp, "Как поставить аниме-значки на весь рабочий стол и KaiКлавиатуру?",
+                "На Главной откройте «Студия стиля». Во вкладке «Значки → Аниме» установите встроенный офлайн-набор и выберите его в «Значках OriginOS → Стиль». Во вкладке «Клава» включите и выберите системную KaiКлавиатуру в два нажатия."));
+        col.addView(createGuideNoteCard(activity, dp, "Как переключить язык приложения на английский?",
+                "Откройте вкладку «Система» → «Язык и о приложении» → «Language / Язык» и выберите Русский (по умолчанию) или English."));
+        col.addView(createGuideNoteCard(activity, dp, "Как вызвать ChatGPT вместо Gemini?",
+                "Нажмите на имя ассистента на главной. Выберите панель для коротких вопросов или голосовой чат для разговора в приложении. Разрешите ChatGPT доступ к микрофону."));
+        col.addView(createGuideNoteCard(activity, dp, "Как говорить с ChatGPT без разблокировки?",
+                "Назначьте ChatGPT на удержание питания. Снова нажмите на имя ассистента → «Без разблокировки» и выберите ChatGPT в Android. Подключите гарнитуру и удерживайте кнопку питания. Для поиска по экрану верните Google в настройках Android."));
+        col.addView(createGuideNoteCard(activity, dp, "Как прикрепить файл в панели ChatGPT?",
+                "Нажмите «+», выберите «Файлы» или «Фото». Отметьте вложение и подтвердите выбор. На Vivo для файла нажмите на квадрат рядом с именем, затем «Готово»."));
+        col.addView(createGuideNoteCard(activity, dp, "Как продолжить разговор в фоне?",
+                "В ChatGPT откройте «Настройки» → «Голос» и включите фоновые разговоры. В KaiAssist выберите «ChatGPT · голосовой чат». Начните беседу, затем переключитесь в другое приложение."));
+        col.addView(createGuideNoteCard(activity, dp, "Как поставить таймер или позвонить?",
+                "На главной нажмите «Команды телефона» и скажите команду Gemini. Для быстрого доступа можно назначить Gemini на двойное нажатие во вкладке «Жесты». ChatGPT останется на удержании."));
+        col.addView(createGuideNoteCard(activity, dp, "Зачем нужен системный ассистент?",
+                "На этой прошивке KaiAssist распознаёт системный вызов при удержании кнопки питания и запускает назначенное действие."));
+        col.addView(createGuideNoteCard(activity, dp, "Shizuku не выдаёт права",
+                "Проверьте, запущен ли Shizuku и дан ли доступ KaiAssist. В разделе «Шаги» повторите автонастройку или воспользуйтесь вкладкой «ПК»."));
+        col.addView(createGuideNoteCard(activity, dp, "Служба жестов недоступна",
+                "В разделе «Шаги» откройте «Служба жестов» и проверьте ограничения приложения и специальные возможности."));
+        col.addView(createGuideNoteCard(activity, dp, "Нужен ли root?",
+                "Нет. Для настройки достаточно Shizuku или компьютера с ADB. Разблокировка загрузчика не требуется."));
+        col.addView(createGuideNoteCard(activity, dp, "Gemini не запускается",
+                "В настройках Google проверьте выбор Gemini и доступ к микрофону. Для проверки подключения откройте «Диагностику сети»."));
+        col.addView(createGuideNoteCard(activity, dp, "Жесты перестают работать",
+                "В разделе «Система» проверьте автозапуск и фоновую работу KaiAssist. Убедитесь, что приложение не стоит на паузе."));
 
         return col;
     }
 
     private static LinearLayout createStepCard(Activity activity, float dp, String num, String title,
                                                String statusText, int statusColor, String body, View actionsRow) {
-        LinearLayout card = new LinearLayout(activity);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dpInt(dp, 13), dpInt(dp, 12), dpInt(dp, 13), dpInt(dp, 12));
-        card.setBackground(new EliteUiComponents.MachinedGlassDrawable(
-                dp, 16f, EliteUiComponents.COL_WELL, 0xCC11141B,
-                0x28FFFFFF, 0x10FFFFFF, 0x06FFFFFF
-        ));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        );
-        lp.setMargins(0, 0, 0, dpInt(dp, 9));
-        card.setLayoutParams(lp);
-
-        LinearLayout top = new LinearLayout(activity);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-
-        boolean isGreen = statusColor == EliteUiComponents.COL_LED_GREEN;
-        TextView badge = new TextView(activity);
-        badge.setText(isGreen ? "✓" : num);
-        badge.setTextSize(11.5f);
-        badge.setTypeface(AppTypography.semiBold(activity));
-        badge.setTextColor(0xFF0A0B0E);
-        badge.setGravity(Gravity.CENTER);
-        GradientDrawable badgeBg = new GradientDrawable();
-        badgeBg.setShape(GradientDrawable.OVAL);
-        badgeBg.setColor(isGreen ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_ACCENT);
-        badge.setBackground(badgeBg);
-        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dpInt(dp, 22), dpInt(dp, 22));
-        bLp.setMargins(0, 0, dpInt(dp, 9), 0);
-        badge.setLayoutParams(bLp);
-        top.addView(badge);
-
-        TextView tvT = new TextView(activity);
-        tvT.setText(title);
-        tvT.setTextSize(13.5f);
-        tvT.setTypeface(AppTypography.semiBold(activity));
-        tvT.setTextColor(EliteUiComponents.COL_INK);
-        tvT.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        top.addView(tvT);
-
-        TextView tvSt = new TextView(activity);
-        tvSt.setText(statusText);
-        tvSt.setTextSize(10.5f);
-        tvSt.setTypeface(AppTypography.medium(activity));
-        tvSt.setTextColor(statusColor);
-        tvSt.setPadding(dpInt(dp, 6), 0, 0, 0);
-        top.addView(tvSt);
-        card.addView(top);
-
-        TextView tvBody = new TextView(activity);
-        tvBody.setText(body);
-        tvBody.setTextSize(11.8f);
-        tvBody.setLineSpacing(dpInt(dp, 2), 1f);
-        tvBody.setTextColor(EliteUiComponents.COL_SECONDARY);
-        tvBody.setPadding(0, dpInt(dp, 7), 0, dpInt(dp, 9));
-        card.addView(tvBody);
-
-        if (actionsRow != null) {
-            card.addView(actionsRow);
-        }
+        DetailSection card = new DetailSection(activity, title, statusText, statusColor,
+                "1".equals(num) && statusColor != EliteUiComponents.COL_LED_GREEN);
+        card.addText(body);
+        if (actionsRow != null) card.addDetail(actionsRow);
         return card;
     }
 
+    private static void addGestureNote(Activity activity, LinearLayout page, String title,
+                                       String enabledKey, boolean defaultEnabled, String actionKey, String body) {
+        boolean enabled = GeminiPowerService.isPrefEnabled(activity, enabledKey, defaultEnabled);
+        int action = GeminiPowerService.getPrefInt(activity, actionKey, GeminiPowerService.ACTION_CTS);
+        DetailSection note = new DetailSection(activity, title, enabled ? "Включено" : "Выключено",
+                enabled ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_SECONDARY, false);
+        note.addText("Действие — " + InfoModalsHelper.shortActionName(action) + ". " + body);
+        page.addView(note);
+    }
+
     private static LinearLayout createGuideNoteCard(Activity activity, float dp, String title, String body) {
-        LinearLayout card = new LinearLayout(activity);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dpInt(dp, 13), dpInt(dp, 11), dpInt(dp, 13), dpInt(dp, 11));
-        card.setBackground(new EliteUiComponents.MachinedGlassDrawable(
-                dp, 15f, EliteUiComponents.COL_WELL, 0xCC11141B,
-                0x24FFFFFF, 0x0EFFFFFF, 0x06FFFFFF
-        ));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        );
-        lp.setMargins(0, 0, 0, dpInt(dp, 8));
-        card.setLayoutParams(lp);
-
-        TextView tvT = new TextView(activity);
-        tvT.setText(title);
-        tvT.setTextSize(13.2f);
-        tvT.setTypeface(AppTypography.semiBold(activity));
-        tvT.setTextColor(EliteUiComponents.COL_ACCENT);
-        card.addView(tvT);
-
-        TextView tvB = new TextView(activity);
-        tvB.setText(body);
-        tvB.setTextSize(11.8f);
-        tvB.setLineSpacing(dpInt(dp, 2), 1f);
-        tvB.setTextColor(EliteUiComponents.COL_PLATINUM);
-        tvB.setPadding(0, dpInt(dp, 5), 0, 0);
-        card.addView(tvB);
+        DetailSection card = new DetailSection(activity, title);
+        card.addText(body);
         return card;
     }
 
@@ -1100,7 +854,7 @@ public final class SetupGuideDialog {
 
         TextView tvB = new TextView(activity);
         tvB.setText(body);
-        tvB.setTextSize(11.5f);
+        tvB.setTextSize(13.5f);
         tvB.setLineSpacing(dpInt(dp, 2), 1f);
         tvB.setTextColor(EliteUiComponents.COL_PLATINUM);
         tvB.setPadding(0, dpInt(dp, 4), 0, 0);
@@ -1128,10 +882,8 @@ public final class SetupGuideDialog {
         btn.setTextSize(12f);
         btn.setTypeface(primaryCta ? AppTypography.semiBold(activity) : AppTypography.medium(activity));
         btn.setGravity(Gravity.CENTER);
-        btn.setSingleLine(true);
-        btn.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        btn.setPadding(dpInt(dp, 12), dpInt(dp, 9), dpInt(dp, 12), dpInt(dp, 9));
-        btn.setMinHeight(dpInt(dp, 38));
+        btn.setPadding(dpInt(dp, 8), dpInt(dp, 9), dpInt(dp, 8), dpInt(dp, 9));
+        btn.setMinHeight(dpInt(dp, 44));
         btn.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         if (primaryCta) {
             btn.setTextColor(EliteUiComponents.COL_CTA_INK);
@@ -1185,7 +937,7 @@ public final class SetupGuideDialog {
             if (cm != null) {
                 cm.setPrimaryClip(ClipData.newPlainText(label, text));
                 HapticEngine.playClick(context);
-                Toast.makeText(context, toastMsg, Toast.LENGTH_LONG).show();
+                L10n.makeToast(context, toastMsg, Toast.LENGTH_LONG).show();
             }
         } catch (Throwable ignored) {
         }

@@ -227,16 +227,12 @@ public final class CinematicVideoBgView extends FrameLayout
         }
         rotationSensor = rot;
 
-        // Layer 0: Crisp static frame shown immediately during cold boot for video themes
+        // Layer 0: Crisp static frame loaded lazily ONLY when a video backdrop theme is active
         staticBackdrop = new ImageView(context);
         staticBackdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
         staticBackdrop.setScaleX(PARALLAX_OVERSCAN);
         staticBackdrop.setScaleY(PARALLAX_OVERSCAN);
         staticBackdrop.setVisibility(View.GONE);
-        try {
-            staticBackdrop.setImageResource(R.drawable.bg_astrolabe_static);
-        } catch (Throwable ignored) {
-        }
         addView(staticBackdrop, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
         // Layer 1: Sharp hardware-decoded 30fps ambient loop for optional video themes
@@ -342,6 +338,9 @@ public final class CinematicVideoBgView extends FrameLayout
     }
 
     private void applyCurrentVisualMode() {
+        if (BuildFlavor.IS_LITE && (activeTheme == THEME_ASTROLABE || activeTheme == THEME_SILK)) {
+            activeTheme = THEME_TITANIUM;
+        }
         boolean useMatte = (activeTheme == THEME_STUDIO_MATTE) || batterySaverActive;
         boolean useTitanium = (!useMatte && activeTheme == THEME_TITANIUM);
         boolean useVideo = (!useMatte && (activeTheme == THEME_ASTROLABE || activeTheme == THEME_SILK));
@@ -364,11 +363,23 @@ public final class CinematicVideoBgView extends FrameLayout
         }
 
         if (useVideo) {
+            int staticRes = BuildFlavor.IS_LITE ? 0 : getResources().getIdentifier(
+                    activeTheme == THEME_ASTROLABE ? "bg_astrolabe_static" : "bg_space_static",
+                    "drawable",
+                    getContext().getPackageName()
+            );
+            if (staticRes == 0) {
+                staticBackdrop.setVisibility(View.GONE);
+                textureView.setVisibility(View.GONE);
+                releasePlayer();
+                activeTheme = THEME_TITANIUM;
+                atmosphereOverlay.setVisibility(View.VISIBLE);
+                atmosphereOverlay.invalidate();
+                return;
+            }
             staticBackdrop.setVisibility(View.VISIBLE);
             try {
-                staticBackdrop.setImageResource(
-                        activeTheme == THEME_ASTROLABE ? R.drawable.bg_astrolabe_static : R.drawable.bg_space_static
-                );
+                staticBackdrop.setImageResource(staticRes);
             } catch (Throwable ignored) {
             }
             if (!liveEnabled) {
@@ -653,10 +664,20 @@ public final class CinematicVideoBgView extends FrameLayout
     }
 
     private void startFreshPlayer(SurfaceTexture surfaceTexture) {
+        if (BuildFlavor.IS_LITE) {
+            return;
+        }
         releasePlayer();
         AssetFileDescriptor afd = null;
         try {
-            int rawRes = (activeTheme == THEME_ASTROLABE) ? R.raw.kai_astrolabe_bg : R.raw.kai_space_bg;
+            int rawRes = getResources().getIdentifier(
+                    (activeTheme == THEME_ASTROLABE) ? "kai_astrolabe_bg" : "kai_space_bg",
+                    "raw",
+                    getContext().getPackageName()
+            );
+            if (rawRes == 0) {
+                return;
+            }
             afd = getResources().openRawResourceFd(rawRes);
             if (afd == null) {
                 return;

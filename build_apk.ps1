@@ -1,4 +1,4 @@
-﻿param([switch]$SkipInstall)
+﻿param([switch]$SkipInstall, [switch]$LocalOnly, [switch]$Lite)
 $ErrorActionPreference = 'Stop'
 $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
@@ -14,32 +14,214 @@ $manifestXml = Get-Content $manifestPath -Raw -Encoding UTF8
 $vCode = if ($manifestXml -match 'android:versionCode="(\d+)"') { [int]$matches[1] } else { 50 }
 $vName = if ($manifestXml -match 'android:versionName="([^"]+)"') { $matches[1] } else { "5.6.0-by-kaiser" }
 $shortVer = ($vName -split '-')[0]
-Write-Host "=== Building KaiAssist v$shortVer (versionCode=$vCode) ==="
+$flavorLabel = if ($Lite) { "KaiAssist Lite" } else { "KaiAssist" }
+Write-Host "=== Building $flavorLabel v$shortVer (versionCode=$vCode) ==="
 
 $outDir = "$repoRoot\build_temp"
 if (Test-Path $outDir) { Remove-Item -Recurse -Force $outDir }
 New-Item -ItemType Directory -Force -Path "$outDir\classes" | Out-Null
 New-Item -ItemType Directory -Force -Path "$outDir\res" | Out-Null
 
+$effectiveResDir = "$repoRoot\app\res"
+$effectiveAssetsDir = "$repoRoot\app\assets"
+$effectiveManifest = $manifestPath
+if ($Lite) {
+    Write-Host "0. Staging Lite resources, assets & manifest (stripping ONNX / AI Studio / Style Studio / Keyboard / Videos)..."
+    $effectiveResDir = "$outDir\lite_res"
+    $effectiveAssetsDir = "$outDir\lite_assets"
+    Copy-Item -Recurse -Force "$repoRoot\app\res" $effectiveResDir
+    Copy-Item -Recurse -Force "$repoRoot\app\assets" $effectiveAssetsDir
+
+    # Remove heavy non-Lite packs, videos, icon-pack PNGs/WebPs, widgets, keyboard XML
+    if (Test-Path "$effectiveAssetsDir\packs") { Remove-Item -Recurse -Force "$effectiveAssetsDir\packs" }
+    foreach ($rmGlob in @(
+        "$effectiveAssetsDir\appfilter.xml",
+        "$effectiveAssetsDir\aurora_index.txt",
+        "$effectiveResDir\raw\kai_astrolabe_bg.mp4",
+        "$effectiveResDir\raw\kai_space_bg.mp4",
+        "$effectiveResDir\raw\clip_bpe_pack.bin",
+        "$effectiveResDir\drawable-nodpi\bg_astrolabe_static.jpg",
+        "$effectiveResDir\drawable-nodpi\bg_space_static.jpg",
+        "$effectiveResDir\drawable-nodpi\anime_*.webp",
+        "$effectiveResDir\drawable-nodpi\anime_*.png",
+        "$effectiveResDir\drawable-nodpi\aurora_*.png",
+        "$effectiveResDir\drawable-nodpi\aurora_*.webp",
+        "$effectiveResDir\drawable-nodpi\lumi_*.png",
+        "$effectiveResDir\drawable-nodpi\lumi_*.webp",
+        "$effectiveResDir\drawable-nodpi\glyph_*.png",
+        "$effectiveResDir\drawable-nodpi\glyph_*.webp",
+        "$effectiveResDir\drawable\lumi_*.xml",
+        "$effectiveResDir\layout\lumi_*.xml",
+        "$effectiveResDir\xml\lumi_*.xml",
+        "$effectiveResDir\xml\appfilter.xml",
+        "$effectiveResDir\xml\drawable.xml",
+        "$effectiveResDir\xml\kai_keyboard_method.xml"
+    )) {
+        Get-Item -Path $rmGlob -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+    }
+    if ((Test-Path "$effectiveResDir\raw") -and (@(Get-ChildItem "$effectiveResDir\raw").Count -eq 0)) {
+        Remove-Item -Recurse -Force "$effectiveResDir\raw"
+    }
+
+    # Update app_name -> KaiAssist Lite in RU and EN strings
+    foreach ($strFile in @("$effectiveResDir\values\strings.xml", "$effectiveResDir\values-en\strings.xml")) {
+        if (Test-Path $strFile) {
+            $sTxt = Get-Content $strFile -Raw -Encoding UTF8
+            $sTxt = $sTxt -replace '<string name="app_name">KaiAssist</string>', '<string name="app_name">KaiAssist Lite</string>'
+            [System.IO.File]::WriteAllText($strFile, $sTxt, [System.Text.UTF8Encoding]::new($false))
+        }
+    }
+
+    # Build clean Lite manifest without heavy non-Lite components
+    $liteMan = $manifestXml
+    $liteMan = $liteMan -replace 'android:versionName="([^"]+)"', ('android:versionName="' + $shortVer + '-lite-by-kaiser"')
+    $liteMan = [regex]::Replace($liteMan, '(?s)<activity\s+android:name="\.PersonalizationActivity".*?</activity>', '')
+    $liteMan = [regex]::Replace($liteMan, '(?s)<activity\s+android:name="\.AiEraserActivity".*?</activity>', '')
+    $liteMan = [regex]::Replace($liteMan, '(?s)<service\s+android:name="\.ModelDownloadService"[^>]*/>', '')
+    $liteMan = [regex]::Replace($liteMan, '(?s)<service\s+android:name="\.KaiKeyboardService".*?</service>', '')
+    $liteMan = [regex]::Replace($liteMan, '(?s)<service\s+android:name="\.DnsToggleTileService".*?</service>', '')
+    $liteMan = [regex]::Replace($liteMan, '(?s)<service\s+android:name="\.CaffeineTileService".*?</service>', '')
+    $liteMan = [regex]::Replace($liteMan, '(?s)<receiver\s+android:name="\.GlassHome[^"]*".*?</receiver>', '')
+    $effectiveManifest = "$outDir\AndroidManifest_lite.xml"
+    [System.IO.File]::WriteAllText($effectiveManifest, $liteMan, [System.Text.UTF8Encoding]::new($false))
+}
+
 Write-Host "1. AAPT2 compile..."
-& "$buildTools\aapt2.exe" compile --dir "$repoRoot\app\res" -o "$outDir\res.zip"
+& "$buildTools\aapt2.exe" compile --dir $effectiveResDir -o "$outDir\res.zip"
 if ($LASTEXITCODE -ne 0) { throw "aapt2 compile failed" }
 
 Write-Host "2. AAPT2 link..."
 & "$buildTools\aapt2.exe" link -o "$outDir\unsigned.apk" -I $androidJar "$outDir\res.zip" `
-    -A "$repoRoot\app\assets" `
+    -A $effectiveAssetsDir `
     -0 mp4 `
-    --manifest $manifestPath `
+    --manifest $effectiveManifest `
     --java "$outDir\gen" `
     --proguard "$outDir\aapt_rules.pro"
 if ($LASTEXITCODE -ne 0) { throw "aapt2 link failed" }
+
+# Windows aapt2.exe writes literal '\' into subdirectory asset ZIP names (e.g. assets/docs\GUIDE_RU.md),
+# causing Android AssetManager.open("docs/GUIDE_RU.md") to throw FileNotFoundException.
+# Normalize all ZIP entry paths to POSIX '/' while preserving STORED/DEFLATED compression & CRCs.
+$fixZipJava = "$outDir\FixZipSlashes.java"
+@'
+import java.io.*;
+import java.util.*;
+import java.util.zip.*;
+public class FixZipSlashes {
+    public static void main(String[] a) throws Exception {
+        File src = new File(a[0]), dst = new File(a[1]);
+        int fixed = 0;
+        try (ZipFile zf = new ZipFile(src); ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(dst))) {
+            Enumeration<? extends ZipEntry> en = zf.entries();
+            while (en.hasMoreElements()) {
+                ZipEntry e = en.nextElement();
+                String name = e.getName();
+                if (name.indexOf('\\') >= 0) { name = name.replace('\\', '/'); fixed++; }
+                ZipEntry ne = new ZipEntry(name);
+                ne.setTime(e.getTime());
+                ne.setMethod(e.getMethod());
+                if (e.getMethod() == ZipEntry.STORED) {
+                    ne.setSize(e.getSize());
+                    ne.setCompressedSize(e.getSize());
+                    ne.setCrc(e.getCrc());
+                }
+                zos.putNextEntry(ne);
+                try (InputStream is = zf.getInputStream(e)) { is.transferTo(zos); }
+                zos.closeEntry();
+            }
+        }
+        System.out.println("2b. Normalized backslash ZIP asset paths: " + fixed);
+    }
+}
+'@ | Set-Content -Path $fixZipJava -Encoding ASCII
+& java.exe $fixZipJava "$outDir\unsigned.apk" "$outDir\unsigned_fixed.apk"
+if ($LASTEXITCODE -ne 0) { throw "FixZipSlashes failed" }
+Move-Item -Force "$outDir\unsigned_fixed.apk" "$outDir\unsigned.apk"
 
 Write-Host "3. Javac..."
 $shizukuJar = "$repoRoot\app\libs\shizuku.jar"
 $hiddenApiJar = "$repoRoot\app\libs\hiddenapibypass.jar"
 $onnxJar = "$repoRoot\app\libs\onnxruntime.jar"
-$javaSources = @(Get-ChildItem -Path "$repoRoot\app\src", "$outDir\gen" -Recurse -Filter "*.java" | Select-Object -ExpandProperty FullName)
-javac.exe -source 11 -target 11 -encoding UTF-8 -cp "$androidJar;$shizukuJar;$hiddenApiJar;$onnxJar" -d "$outDir\classes" $javaSources
+
+if ($Lite) {
+    $liteSrc = "$outDir\lite_src\com\kaiserdev\geminitrigger"
+    New-Item -ItemType Directory -Force -Path $liteSrc | Out-Null
+    @'
+package com.kaiserdev.geminitrigger;
+public final class BuildFlavor {
+    public static final boolean IS_LITE = true;
+    private BuildFlavor() {}
+}
+'@ | Set-Content -Path "$liteSrc\BuildFlavor.java" -Encoding ASCII
+    @'
+package com.kaiserdev.geminitrigger;
+public final class AiModelManager {
+    public static boolean isSuiteReady(android.content.Context c) { return false; }
+    public static boolean isUltraReady(android.content.Context c) { return false; }
+    private AiModelManager() {}
+}
+'@ | Set-Content -Path "$liteSrc\AiModelManager.java" -Encoding ASCII
+    @'
+package com.kaiserdev.geminitrigger;
+public class AiEraserActivity extends android.app.Activity {
+    public static final String EXTRA_INITIAL_TOOL = "extra_initial_tool";
+    public static final String TOOL_SMART = "smart";
+    public static final String TOOL_PEOPLE = "people";
+    public static final String TOOL_PRIVACY = "privacy";
+    public static final String TOOL_SCENE = "scene";
+}
+'@ | Set-Content -Path "$liteSrc\AiEraserActivity.java" -Encoding ASCII
+    @'
+package com.kaiserdev.geminitrigger;
+public class PersonalizationActivity extends android.app.Activity {
+    public static final String EXTRA_PAGE = "extra_page";
+    public static final String EXTRA_ANIME_PACK = "extra_anime_pack";
+    public static final int WALLPAPER = 0;
+    public static final int ICONS = 1;
+    public static final int LAYOUT = 2;
+    public static final int KEYBOARD = 3;
+}
+'@ | Set-Content -Path "$liteSrc\PersonalizationActivity.java" -Encoding ASCII
+    @'
+package com.kaiserdev.geminitrigger;
+enum IconPack {
+    ;
+    android.net.Uri uri() { return android.net.Uri.EMPTY; }
+    java.io.File local(android.content.Context c) { return null; }
+}
+'@ | Set-Content -Path "$liteSrc\IconPack.java" -Encoding ASCII
+    @'
+package com.kaiserdev.geminitrigger;
+final class AnimeChibiPack {
+    static java.io.File resolveInstallUri(android.content.Context c, android.net.Uri u) { return null; }
+    private AnimeChibiPack() {}
+}
+'@ | Set-Content -Path "$liteSrc\AnimeChibiPack.java" -Encoding ASCII
+
+    $liteExclude = @(
+        'BuildFlavor.java',
+        'AiDiffusionUltraEngine.java', 'AiEraserActivity.java', 'AiEraserCanvasView.java',
+        'AiEraserEngine.java', 'AiModelManager.java', 'AiPromptPresets.java',
+        'AiSmartSegmenter.java', 'ClipBpeTokenizer.java', 'ModelDownloadService.java',
+        'OnnxUnetCompatPatcher.java',
+        'PersonalizationActivity.java', 'StudioArt.java', 'StudioIcon.java',
+        'StudioMedia.java', 'StudioPreview.java', 'StudioStyle.java',
+        'AnimeChibiPack.java', 'ExternalIconPack.java', 'IconPack.java',
+        'IconRecipe.java', 'GlassHome.java', 'HomeGrid.java',
+        'KaiKeyboardPrefs.java', 'KaiKeyboardService.java', 'KaiKeyboardView.java'
+    )
+    $repoJava = @(Get-ChildItem -Path "$repoRoot\app\src" -Recurse -Filter "*.java" | Where-Object { $liteExclude -notcontains $_.Name } | Select-Object -ExpandProperty FullName)
+    $genJava = @(Get-ChildItem -Path "$outDir\gen", "$outDir\lite_src" -Recurse -Filter "*.java" | Select-Object -ExpandProperty FullName)
+    $javaSources = @($repoJava + $genJava)
+    $cp = "$androidJar;$shizukuJar;$hiddenApiJar"
+    $r8Inputs = @("$outDir\app_classes.jar", $shizukuJar, $hiddenApiJar)
+} else {
+    $javaSources = @(Get-ChildItem -Path "$repoRoot\app\src", "$outDir\gen" -Recurse -Filter "*.java" | Select-Object -ExpandProperty FullName)
+    $cp = "$androidJar;$shizukuJar;$hiddenApiJar;$onnxJar"
+    $r8Inputs = @("$outDir\app_classes.jar", $shizukuJar, $hiddenApiJar, $onnxJar)
+}
+
+javac.exe -source 11 -target 11 -encoding UTF-8 -cp $cp -d "$outDir\classes" $javaSources
 if ($LASTEXITCODE -ne 0) { throw "javac failed" }
 
 Write-Host "4. R8 release optimization & DEX..."
@@ -53,7 +235,7 @@ if ($LASTEXITCODE -ne 0) { throw "jar pack failed" }
     --pg-conf "$repoRoot\app\proguard-rules.pro" `
     --pg-map-output "$outDir\mapping.txt" `
     --output "$outDir" `
-    "$outDir\app_classes.jar" "$shizukuJar" "$hiddenApiJar" "$onnxJar"
+    @r8Inputs
 if ($LASTEXITCODE -ne 0) { throw "R8 optimization failed" }
 if (-not (Test-Path "$outDir\classes.dex")) { throw "classes.dex was not generated" }
 
@@ -65,26 +247,30 @@ New-Item -ItemType Directory -Force -Path $dbgOut | Out-Null
     --min-api 30 `
     --lib $androidJar `
     --output "$dbgOut" `
-    "$outDir\app_classes.jar" "$shizukuJar" "$hiddenApiJar" "$onnxJar"
+    @r8Inputs
 if ($LASTEXITCODE -ne 0) { throw "D8 debug DEX failed" }
-
-Write-Host "5. Packaging release & debug APKs (with ARM64 ONNX Runtime native libs)..."
-$nativeStage = "$outDir\native_stage\lib\arm64-v8a"
-New-Item -ItemType Directory -Force -Path $nativeStage | Out-Null
-Copy-Item "$repoRoot\app\jniLibs\arm64-v8a\*.so" $nativeStage -Force
 
 Copy-Item "$outDir\unsigned.apk" "$outDir\unsigned_debug.apk" -Force
 jar.exe uf "$outDir\unsigned.apk" -C "$outDir" classes.dex
 if ($LASTEXITCODE -ne 0) { throw "jar add classes.dex failed" }
-jar.exe uf "$outDir\unsigned.apk" -C "$outDir\native_stage" lib
-if ($LASTEXITCODE -ne 0) { throw "jar add native libs failed" }
-& "$buildTools\zipalign.exe" -f -p 4 "$outDir\unsigned.apk" "$outDir\aligned.apk"
-if ($LASTEXITCODE -ne 0) { throw "zipalign release failed" }
-
 jar.exe uf "$outDir\unsigned_debug.apk" -C "$dbgOut" classes.dex
 if ($LASTEXITCODE -ne 0) { throw "jar add debug classes.dex failed" }
-jar.exe uf "$outDir\unsigned_debug.apk" -C "$outDir\native_stage" lib
-if ($LASTEXITCODE -ne 0) { throw "jar add debug native libs failed" }
+
+if (-not $Lite) {
+    Write-Host "5. Packaging release & debug APKs (with ARM64 ONNX Runtime native libs)..."
+    $nativeStage = "$outDir\native_stage\lib\arm64-v8a"
+    New-Item -ItemType Directory -Force -Path $nativeStage | Out-Null
+    Copy-Item "$repoRoot\app\jniLibs\arm64-v8a\*.so" $nativeStage -Force
+    jar.exe uf "$outDir\unsigned.apk" -C "$outDir\native_stage" lib
+    if ($LASTEXITCODE -ne 0) { throw "jar add native libs failed" }
+    jar.exe uf "$outDir\unsigned_debug.apk" -C "$outDir\native_stage" lib
+    if ($LASTEXITCODE -ne 0) { throw "jar add debug native libs failed" }
+} else {
+    Write-Host "5. Packaging ultra-light KaiAssist Lite APKs (zero native ONNX libs)..."
+}
+
+& "$buildTools\zipalign.exe" -f -p 4 "$outDir\unsigned.apk" "$outDir\aligned.apk"
+if ($LASTEXITCODE -ne 0) { throw "zipalign release failed" }
 & "$buildTools\zipalign.exe" -f -p 4 "$outDir\unsigned_debug.apk" "$outDir\aligned_debug.apk"
 if ($LASTEXITCODE -ne 0) { throw "zipalign debug failed" }
 
@@ -92,49 +278,72 @@ New-Item -ItemType Directory -Force -Path "$repoRoot\releases" | Out-Null
 New-Item -ItemType Directory -Force -Path "$repoRoot\server_kaistudio\dl" | Out-Null
 New-Item -ItemType Directory -Force -Path "$repoRoot\installer" | Out-Null
 
-$apkRelease = "$repoRoot\releases\Gemini_by_kaiser_v$shortVer.apk"
-$apkDebug   = "$repoRoot\releases\Gemini_by_kaiser_v${shortVer}_debug.apk"
-$apkLatest  = "$repoRoot\releases\Gemini_by_kaiser_latest.apk"
+if ($Lite) {
+    $apkRelease = "$repoRoot\releases\KaiAssist_Lite_v$shortVer.apk"
+    $apkDebug   = "$repoRoot\releases\KaiAssist_Lite_v${shortVer}_debug.apk"
+    $apkLatest  = "$repoRoot\releases\KaiAssist_Lite_latest.apk"
+} else {
+    $apkRelease = "$repoRoot\releases\Gemini_by_kaiser_v$shortVer.apk"
+    $apkDebug   = "$repoRoot\releases\Gemini_by_kaiser_v${shortVer}_debug.apk"
+    $apkLatest  = "$repoRoot\releases\Gemini_by_kaiser_latest.apk"
+}
 
 & "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkRelease "$outDir\aligned.apk"
 if ($LASTEXITCODE -ne 0) { throw "apksigner release failed" }
 & "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkDebug "$outDir\aligned_debug.apk"
 if ($LASTEXITCODE -ne 0) { throw "apksigner debug failed" }
 
+if ($LocalOnly) {
+    $localDst = if ($Lite) { "C:\vivo\KaiAssist_Lite_v$shortVer-test.apk" } else { "C:\vivo\KaiAssist_v$shortVer-test.apk" }
+    Copy-Item $apkRelease $localDst -Force
+    if (Test-Path "$outDir\mapping.txt") {
+        $mapDst = if ($Lite) { "$repoRoot\releases\mapping_lite_v$shortVer-test.txt" } else { "$repoRoot\releases\mapping_v$shortVer-test.txt" }
+        Copy-Item "$outDir\mapping.txt" $mapDst -Force
+    }
+    $apkBytes = (Get-Item $apkRelease).Length
+    $apkMb = [math]::Round($apkBytes / 1MB, 2)
+    Write-Host "Local test build complete ($flavorLabel v$shortVer, $apkMb MB / $apkBytes bytes). OTA files unchanged."
+} else {
 Copy-Item $apkRelease $apkLatest -Force
-Copy-Item $apkRelease "$repoRoot\server_kaistudio\dl\Gemini_by_kaiser_v$shortVer.apk" -Force
-Copy-Item $apkRelease "$repoRoot\installer\Gemini_by_kaiser_latest.apk" -Force
-Copy-Item $apkRelease "C:\vivo\KaiAssist_v${shortVer}_4PDA.apk" -Force
+if ($Lite) {
+    Copy-Item $apkRelease "$repoRoot\server_kaistudio\dl\KaiAssist_Lite_v$shortVer.apk" -Force
+    Copy-Item $apkRelease "C:\vivo\KaiAssist_Lite_v${shortVer}_4PDA.apk" -Force
+} else {
+    Copy-Item $apkRelease "$repoRoot\server_kaistudio\dl\Gemini_by_kaiser_v$shortVer.apk" -Force
+    Copy-Item $apkRelease "$repoRoot\installer\Gemini_by_kaiser_latest.apk" -Force
+    Copy-Item $apkRelease "C:\vivo\KaiAssist_v${shortVer}_4PDA.apk" -Force
+}
 if (Test-Path "$outDir\mapping.txt") {
-    Copy-Item "$outDir\mapping.txt" "$repoRoot\releases\mapping_v$shortVer.txt" -Force
-    Write-Host "Saved local R8 mapping: releases\mapping_v$shortVer.txt"
+    $mapDst = if ($Lite) { "$repoRoot\releases\mapping_lite_v$shortVer.txt" } else { "$repoRoot\releases\mapping_v$shortVer.txt" }
+    Copy-Item "$outDir\mapping.txt" $mapDst -Force
+    Write-Host "Saved local R8 mapping: $mapDst"
 }
 
-# Auto-generate OTA manifest releases/gemini-latest.json with real SHA-256 and exact APK byte size
+# Auto-generate OTA manifest with real SHA-256 and exact APK byte size
 $apkBytes = (Get-Item $apkRelease).Length
 $apkMb = [math]::Round($apkBytes / 1MB, 2)
 $apkSha256 = (Get-FileHash -Path $apkRelease -Algorithm SHA256).Hash.ToLowerInvariant()
+$releaseNotes = [xml](Get-Content -LiteralPath "$repoRoot\app\res\values\release_notes.xml" -Raw -Encoding UTF8)
+$otaFileName = if ($Lite) { "gemini-lite-latest.json" } else { "gemini-latest.json" }
+$otaApkUrl = if ($Lite) { "https://kaistudio.ru/dl/KaiAssist_Lite_v$shortVer.apk" } else { "https://kaistudio.ru/dl/Gemini_by_kaiser_v$shortVer.apk" }
+$otaVName = if ($Lite) { "$shortVer-lite-by-kaiser" } else { $vName }
 $otaObj = [ordered]@{
     versionCode  = $vCode
-    versionName  = $vName
+    versionName  = $otaVName
     shortVersion = $shortVer
-    apkUrl       = "https://kaistudio.ru/dl/Gemini_by_kaiser_v$shortVer.apk"
+    apkUrl       = $otaApkUrl
     apkSizeBytes = $apkBytes
     sha256       = $apkSha256
     releasedAt   = (Get-Date -Format "yyyy-MM-dd")
     changelog    = @(
-        "Нижняя планка: устранён дребезг полноэкранного режима на Vivo, iQOO и OPPO — увеличена выдержка подтверждения и добавлена защита от мгновенных морганий строки состояния без задержек возврата на рабочий стол",
-        "OPPO / ColorOS 17: расширен облачный профиль v1.1 — добавлены модели Find X9 Pro (PLG110) и Find X10 Pro Max (PMX110 / CPH2913) с защитой аппаратной кнопки Snap Key",
-        "Vivo / iQOO (OriginOS 7): улучшена стабильность Circle to Search по двойному нажатию питания на новых версиях Google App, добавлена поддержка глобальной версии Vivo V2562 и защита от срабатываний при заблокированном экране",
-        "Голосовой запуск Gemini: ускорено резервное распознавание кнопки микрофона в новых версиях Google App (17.80+), убраны ложные ошибки при ручном закрытии окна и добавлено автовосстановление роли системного ассистента через Shizuku на Android 17",
-        "Сеть и экономия батареи: добавлен плавный отложенный повтор при сбоях загрузки облачных профилей — убраны лишние сетевые запросы при нестабильной связи",
-        "Наш официальный Telegram-канал с обновлениями, советами и поддержкой: https://t.me/kaiStudi — вступайте!"
+        $releaseNotes.resources.'string-array'.item
     )
 }
 $otaJson = $otaObj | ConvertTo-Json -Depth 4
-[System.IO.File]::WriteAllText("$repoRoot\releases\gemini-latest.json", $otaJson, [System.Text.UTF8Encoding]::new($false))
-[System.IO.File]::WriteAllText("$repoRoot\server_kaistudio\dl\gemini-latest.json", $otaJson, [System.Text.UTF8Encoding]::new($false))
-Write-Host "OTA Manifest: KaiAssist v$shortVer (code=$vCode, size=$apkMb MB / $apkBytes bytes, sha256=$apkSha256)"
+[System.IO.File]::WriteAllText("$repoRoot\releases\$otaFileName", $otaJson, [System.Text.UTF8Encoding]::new($false))
+[System.IO.File]::WriteAllText("$repoRoot\server_kaistudio\dl\$otaFileName", $otaJson, [System.Text.UTF8Encoding]::new($false))
+Write-Host "OTA Manifest ($otaFileName): $flavorLabel v$shortVer (code=$vCode, size=$apkMb MB / $apkBytes bytes, sha256=$apkSha256)"
+}
 Remove-Item -Recurse -Force $outDir
 
 if (-not $SkipInstall) {

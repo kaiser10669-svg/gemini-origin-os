@@ -139,7 +139,7 @@ public final class LegalDialogs {
                     LinearLayout.LayoutParams.WRAP_CONTENT
             );
         }
-        dialog.show();
+        L10n.show(dialog);
     }
 
     private static LinearLayout createLicenseSection(Activity a, float d, String title, String body) {

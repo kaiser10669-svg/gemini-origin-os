@@ -4,10 +4,13 @@ import android.content.Context;
 import android.graphics.Typeface;
 import android.widget.TextView;
 
+import java.io.File;
+import java.io.IOException;
+
 /**
  * Studio Typography System for Gemini by kaiser (Manrope + JetBrains Mono).
  *
- * Enforces a strict, calm type hierarchy with zero system-Roboto fallbacks:
+ * Custom UI fonts replace the default Manrope family only:
  *  - Manrope (Regular 400 / Medium 500 / SemiBold 600 / Bold 700) for all UI text & Cyrillic clarity.
  *  - JetBrains Mono (Medium 500 / SemiBold 600) strictly for live telemetry & numeric data (W, V, A, ms, %, °C).
  */
@@ -23,6 +26,82 @@ public final class AppTypography {
     private AppTypography() {
     }
 
+    private static volatile boolean checkedFont;
+    static final int FILE = 4, KAI = 5;
+    static final String[] STYLES = {"Manrope","Книжный","Узкий","Моно","Свой файл","Kai 01"};
+    private static volatile int family;
+
+    private static android.content.SharedPreferences prefs(Context context) {
+        return context.getSharedPreferences("desktop_studio",Context.MODE_PRIVATE);
+    }
+
+    static int activeFamily() { return family; }
+    static boolean hasFile(Context context) { return activeFile(context).isFile(); }
+
+    static Typeface preview(Context context,int id) {
+        switch (id) {
+            case 0: return context.getResources().getFont(R.font.manrope_regular);
+            case 1: return Typeface.SERIF;
+            case 2: return Typeface.create("sans-serif-condensed",Typeface.NORMAL);
+            case 3: return monoMedium(context);
+            case KAI: return context.getResources().getFont(R.font.kai_01);
+            case FILE:
+                File active = activeFile(context);
+                return active.isFile() && active.length() <= FontFile.LIMIT
+                        ? new Typeface.Builder(active).build() : null;
+            default: return null;
+        }
+    }
+
+    private static File activeFile(Context context) {
+        return new File(context.getFilesDir(), "custom-ui.font");
+    }
+
+    private static synchronized void loadFont(Context context) {
+        if (checkedFont || !BootReceiver.isUserStorageUnlocked(context)) return;
+        try {
+            // Older versions indicated an active imported face solely by the file.
+            int selected = prefs(context).getInt("font",hasFile(context) ? FILE : 0);
+            Typeface loaded = selected == 0 ? null : preview(context,selected);
+            if (loaded != null) {
+                setFamily(loaded);
+                family = selected;
+            }
+        } catch (RuntimeException ignored) {
+            // A missing or unreadable local font must never block startup.
+        }
+        checkedFont = true;
+    }
+
+    private static void setFamily(Typeface base) {
+        sRegular = base != null ? Typeface.create(base, 400, false) : null;
+        sMedium = base != null ? Typeface.create(base, 500, false) : null;
+        sSemiBold = base != null ? Typeface.create(base, 600, false) : null;
+        sBold = base != null ? Typeface.create(base, 700, false) : null;
+    }
+
+    // Preview files live in the app cache on the same volume. Rename keeps the old
+    // file intact on failure and avoids overwriting a live memory-mapped typeface.
+    static synchronized void useFont(Context context, int choice, File staged, Typeface preview) throws IOException {
+        if (choice < 0 || choice >= STYLES.length || (choice != 0 && preview == null)) {
+            throw new IOException("Missing preview");
+        }
+        if (staged != null && (choice != FILE || !staged.renameTo(activeFile(context)))) {
+            throw new IOException("Cannot install font");
+        }
+        prefs(context).edit().putInt("font",choice).apply();
+        setFamily(choice == 0 ? null : preview);
+        family = choice;
+        checkedFont = true;
+        warmUp(context);
+    }
+
+    static synchronized void deleteImport(Context context) throws IOException {
+        File file = activeFile(context);
+        if (file.exists() && !file.delete()) throw new IOException("Cannot delete font");
+        if (family == FILE) useFont(context,0,null,null);
+    }
+
     public static void warmUp(Context context) {
         if (context == null) return;
         regular(context);
@@ -34,6 +113,7 @@ public final class AppTypography {
     }
 
     public static Typeface regular(Context context) {
+        if (!checkedFont && context != null) loadFont(context);
         if (sRegular == null && context != null) {
             try {
                 sRegular = context.getResources().getFont(R.font.manrope_regular);
@@ -45,6 +125,7 @@ public final class AppTypography {
     }
 
     public static Typeface medium(Context context) {
+        if (!checkedFont && context != null) loadFont(context);
         if (sMedium == null && context != null) {
             try {
                 sMedium = context.getResources().getFont(R.font.manrope_medium);
@@ -56,6 +137,7 @@ public final class AppTypography {
     }
 
     public static Typeface semiBold(Context context) {
+        if (!checkedFont && context != null) loadFont(context);
         if (sSemiBold == null && context != null) {
             try {
                 sSemiBold = context.getResources().getFont(R.font.manrope_semibold);
@@ -67,6 +149,7 @@ public final class AppTypography {
     }
 
     public static Typeface bold(Context context) {
+        if (!checkedFont && context != null) loadFont(context);
         if (sBold == null && context != null) {
             try {
                 sBold = context.getResources().getFont(R.font.manrope_bold);

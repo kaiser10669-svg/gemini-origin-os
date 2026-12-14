@@ -71,6 +71,7 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
     private long lastGeminiInvokeMs = 0L;
     private boolean copilotSettingsActive = false;
     private long copilotSettingsIgnoreUntilMs = 0L;
+    private long lastSettingsContextMs = 0L;
     private long lastPowerDialogShownMs = 0L;
     private long lastPowerDialogSeenMs = 0L;
     private long lastPowerDialogDismissedMs = 0L;
@@ -127,6 +128,12 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
     private long lastCameraVisibleTimeMs = 0L;
     private long lastEmptyWindowScanMs = 0L;
     private boolean deferredEmptyWindowScanScheduled = false;
+
+    // Settings/BlueAI/OfflineModels 140ms race guard (prevents ev=WINDOWS/CONTENT firing 18-40ms before ev=STATE)
+    private String pendingSettingsRacePkg = "";
+    private String pendingSettingsRaceCls = "";
+    private int pendingSettingsRaceEvType = 0;
+    private boolean pendingSettingsRaceScheduled = false;
 
     // QuickStep Return-to-App Guard (prevents Home hijack on CTS Back exit)
     private String lastNonLauncherAppPkg = "";
@@ -285,6 +292,8 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
         Handler main = h.getMainHandler();
         if (main == null) return;
         main.removeCallbacks(deferredEmptyWindowScanRunnable);
+        main.removeCallbacks(pendingSettingsRaceCheckRunnable);
+        pendingSettingsRaceScheduled = false;
         main.removeCallbacks(bottomPillHijackLaunchRunnable);
         main.removeCallbacks(occludedSweepPollRunnable);
         main.removeCallbacks(pendingPowerDialogRunnable);
@@ -368,6 +377,8 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
             main.removeCallbacks(pendingGeminiLaunchRunnable);
             main.removeCallbacks(ctsDismissWatcherRunnable);
             main.removeCallbacks(deferredEmptyWindowScanRunnable);
+            main.removeCallbacks(pendingSettingsRaceCheckRunnable);
+            pendingSettingsRaceScheduled = false;
         }
     }
 
@@ -668,9 +679,13 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
                 }
             }
             handleBottomPillCtsWindowChange(pkg, evType);
+            if (isVivoSettingsOrAiHubPackage(pkg) || isVivoSettingsOrOfflineModelsClass(pkg, cls)) {
+                lastSettingsContextMs = nowWin;
+            }
             if (!drv.isSystemOrOverlayPackage(pkg, cfg)) {
                 lastForegroundAppPkg = pkg;
-                if (copilotSettingsActive || copilotSettingsIgnoreUntilMs != 0L) {
+                if (!isVivoSettingsOrAiHubPackage(pkg) && !isVivoSettingsOrOfflineModelsClass(pkg, cls)
+                        && (copilotSettingsActive || copilotSettingsIgnoreUntilMs != 0L)) {
                     copilotSettingsActive = false;
                     copilotSettingsIgnoreUntilMs = 0L;
                 }
@@ -755,10 +770,12 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
                 lastAssistantIgnoredEvent = c.pkg + "/" + c.cls + " [hw_key_guard:" + c.reason + "]";
                 return true;
             case NATIVE_ASSISTANT_SETTINGS: {
+                cancelPendingSettingsRaceCheck();
                 boolean isContent = (evType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
                 if (PowerButtonCycleHelper.shouldLatchAssistantSettings(isContent, copilotSettingsActive, c.cls)) {
                     copilotSettingsActive = true;
-                    copilotSettingsIgnoreUntilMs = now + (isContent ? 6000L : 8000L);
+                    copilotSettingsIgnoreUntilMs = now + (isContent ? 12_000L : 20_000L);
+                    lastSettingsContextMs = now;
                     lastAssistantIgnoredEvent = c.pkg + "/" + c.cls + " [settings]";
                     Log.i(TAG, "asst_ignore settings ev=" + eventTypeTag(evType) + " cls=" + c.cls);
                 } else {
@@ -767,6 +784,24 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
                 return true;
             }
             case NATIVE_ASSISTANT_OVERLAY: {
+                if (GeminiPowerService.isCopilotInterceptTemporarilyPaused()) {
+                    cancelPendingSettingsRaceCheck();
+                    lastAssistantIgnoredEvent = c.pkg + "/" + c.cls + " [user_settings_pause]";
+                    return true;
+                }
+                if (isActiveAssistantWindowSettingsOrOfflineModels(now)) {
+                    cancelPendingSettingsRaceCheck();
+                    copilotSettingsActive = true;
+                    copilotSettingsIgnoreUntilMs = now + 20_000L;
+                    lastSettingsContextMs = now;
+                    lastAssistantIgnoredEvent = c.pkg + "/" + c.cls + " [offline_models_or_settings_ui]";
+                    Log.i(TAG, "asst_ignore ui_settings_or_models ev=" + eventTypeTag(evType) + " cls=" + c.cls);
+                    return true;
+                }
+                if (shouldDeferForSettingsTransitionRace(now, evType, c.cls)) {
+                    scheduleSettingsRaceCheck(c.pkg, c.cls, evType);
+                    return true;
+                }
                 boolean isState = (evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED);
                 if (PowerButtonCycleHelper.shouldAutoExpireAssistantSettings(
                         copilotSettingsActive, now, copilotSettingsIgnoreUntilMs,
@@ -776,6 +811,7 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
                     copilotSettingsIgnoreUntilMs = 0L;
                 }
                 if (!copilotSettingsActive && now >= copilotSettingsIgnoreUntilMs) {
+                    cancelPendingSettingsRaceCheck();
                     triggerGeminiFromNativeAssistant(c.pkg, c.cls, evType);
                 }
                 return true;
@@ -831,6 +867,19 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
                 if (!rootPkg.isEmpty()) {
                     EventClassification c = drv.classifyEvent(rootPkg, cls, evType, false, cfg);
                     if (c.kind == EventClassification.Kind.NATIVE_ASSISTANT_OVERLAY) {
+                        if (GeminiPowerService.isCopilotInterceptTemporarilyPaused()
+                                || isActiveAssistantWindowSettingsOrOfflineModels(nowScan)) {
+                            cancelPendingSettingsRaceCheck();
+                            copilotSettingsActive = true;
+                            copilotSettingsIgnoreUntilMs = nowScan + 20_000L;
+                            lastSettingsContextMs = nowScan;
+                            return;
+                        }
+                        String effCls = cls.isEmpty() ? "active_root" : cls;
+                        if (shouldDeferForSettingsTransitionRace(nowScan, evType, effCls)) {
+                            scheduleSettingsRaceCheck(rootPkg, effCls, evType);
+                            return;
+                        }
                         boolean isState = (evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED);
                         if (PowerButtonCycleHelper.shouldAutoExpireAssistantSettings(
                                 copilotSettingsActive, nowScan, copilotSettingsIgnoreUntilMs, isState, true)) {
@@ -838,7 +887,8 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
                             copilotSettingsIgnoreUntilMs = 0L;
                         }
                         if (!copilotSettingsActive && nowScan >= copilotSettingsIgnoreUntilMs) {
-                            triggerGeminiFromNativeAssistant(rootPkg, cls.isEmpty() ? "active_root" : cls, evType);
+                            cancelPendingSettingsRaceCheck();
+                            triggerGeminiFromNativeAssistant(rootPkg, effCls, evType);
                             return;
                         }
                     }
@@ -854,6 +904,185 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
 
         // Single-pass getWindows() scan: floating Native Assistant overlays FIRST, then Wallet overlays
         scanVisibleOverlaysSinglePass(evType, cls, nowScan);
+    }
+
+    public static boolean isVivoSettingsOrAiHubPackage(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return false;
+        return "com.android.settings".equals(pkg)
+                || "com.vivo.aiengine".equals(pkg)
+                || "com.vivo.bluelm".equals(pkg)
+                || "com.vivo.voicewakeup".equals(pkg)
+                || "com.vivo.aigc".equals(pkg)
+                || "com.vivo.ai.gptagent".equals(pkg);
+    }
+
+    public static boolean isVivoSettingsOrOfflineModelsClass(String pkg, String cls) {
+        if (pkg == null || cls == null || cls.isEmpty()) return false;
+        String low = cls.toLowerCase(Locale.ROOT);
+        if (low.contains("offlineai") || low.contains("largemodel") || low.contains("localalgo")
+                || low.contains("llmdetail") || low.contains("llmdownload") || low.contains("modelstatus")) {
+            return true;
+        }
+        return pkg.startsWith("com.vivo.") && (low.contains("setting") || low.contains("jovi"));
+    }
+
+    public static boolean isGenericOrEmptyClassName(String cls) {
+        if (cls == null || cls.isEmpty()) return true;
+        return "active_root".equals(cls)
+                || cls.startsWith("win_overlay_")
+                || cls.startsWith("win_occluded_")
+                || cls.startsWith("android.widget.")
+                || cls.startsWith("android.view.")
+                || cls.startsWith("androidx.");
+    }
+
+    private boolean shouldDeferForSettingsTransitionRace(long now, int evType, String cls) {
+        boolean inSettingsTransition = (lastSettingsContextMs != 0L && (now - lastSettingsContextMs) < 35_000L)
+                || isVivoSettingsOrAiHubPackage(lastForegroundAppPkg);
+        if (!inSettingsTransition) {
+            return false;
+        }
+        return evType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || isGenericOrEmptyClassName(cls);
+    }
+
+    private void cancelPendingSettingsRaceCheck() {
+        if (pendingSettingsRaceScheduled) {
+            pendingSettingsRaceScheduled = false;
+            if (host != null && host.getMainHandler() != null) {
+                host.getMainHandler().removeCallbacks(pendingSettingsRaceCheckRunnable);
+            }
+        }
+    }
+
+    private void scheduleSettingsRaceCheck(String pkg, String cls, int evType) {
+        pendingSettingsRacePkg = pkg != null ? pkg : "";
+        pendingSettingsRaceCls = cls != null ? cls : "";
+        pendingSettingsRaceEvType = evType;
+        if (!pendingSettingsRaceScheduled && host != null && host.getMainHandler() != null) {
+            pendingSettingsRaceScheduled = true;
+            host.getMainHandler().postDelayed(pendingSettingsRaceCheckRunnable, 140L);
+        }
+    }
+
+    private final Runnable pendingSettingsRaceCheckRunnable = new Runnable() {
+        @Override
+        public void run() {
+            pendingSettingsRaceScheduled = false;
+            if (host == null || !host.isMasterEnabled() || host.isForegroundAppBlacklisted()) {
+                return;
+            }
+            long now = SystemClock.elapsedRealtime();
+            if (copilotSettingsActive || now < copilotSettingsIgnoreUntilMs
+                    || GeminiPowerService.isCopilotInterceptTemporarilyPaused()
+                    || isActiveAssistantWindowSettingsOrOfflineModels(now)) {
+                return;
+            }
+            if (!isActiveWindowNativeAssistant() && !isAnyNativeAssistantWindowVisible(false)) {
+                return;
+            }
+            triggerGeminiFromNativeAssistant(
+                    pendingSettingsRacePkg.isEmpty() ? VIVO_COPILOT_PKG : pendingSettingsRacePkg,
+                    pendingSettingsRaceCls.isEmpty() ? "deferred_race" : pendingSettingsRaceCls,
+                    pendingSettingsRaceEvType);
+        }
+    };
+
+    /**
+     * Pure-JVM helper recognizing Vivo "Большие модели ИИ-сервисов" (Offline Large AI Models)
+     * and BlueLM Copilot "Power button wake-up / Using the power button" UI labels.
+     */
+    public static boolean matchesOfflineModelOrPowerSettingsText(String raw) {
+        if (raw == null || raw.isEmpty() || raw.length() > 140) return false;
+        String s = raw.toLowerCase(Locale.ROOT);
+        return s.contains("большие модели")
+                || s.contains("большая модель")
+                || s.contains("удаления объектов")
+                || s.contains("портретных эффектов")
+                || s.contains("мультимодальн")
+                || s.contains("офлайн-сервис")
+                || s.contains("оффлайн-сервис")
+                || s.contains("офлайн-модел")
+                || s.contains("оффлайн-модел")
+                || s.contains("загрузить модель")
+                || s.contains("удалить модель")
+                || s.contains("power button wake")
+                || s.contains("using the power button")
+                || s.contains("use the power button")
+                || s.contains("пробуждение кнопкой")
+                || s.contains("использовать кнопку питания")
+                || s.contains("с помощью кнопки питания")
+                || s.contains("large model")
+                || s.contains("offline model")
+                || s.contains("ai eraser")
+                || s.contains("大模型")
+                || s.contains("离线模型")
+                || s.contains("电源键唤醒")
+                || s.contains("使用电源键");
+    }
+
+    /**
+     * Zero-overhead outside Settings/BlueAI: inspects the active assistant window ONLY when the
+     * user recently came from Android Settings / Vivo BlueAI / AI Engine or an active Copilot
+     * settings session. Recognizes full-screen settings & offline-model download screens (Switches,
+     * CheckBoxes, Large Model / Power Button Wake-up labels) while keeping 0.5s power-hold intact.
+     */
+    private boolean isActiveAssistantWindowSettingsOrOfflineModels(long now) {
+        boolean recentSettings = (lastSettingsContextMs != 0L && (now - lastSettingsContextMs) < 35_000L)
+                || copilotSettingsActive
+                || isVivoSettingsOrAiHubPackage(lastForegroundAppPkg);
+        if (!recentSettings || host == null) {
+            return false;
+        }
+        AccessibilityNodeInfo root = null;
+        try {
+            root = host.getRootInActiveWindowSafe();
+            if (root == null) return false;
+            CharSequence pCs = root.getPackageName();
+            String rPkg = pCs != null ? pCs.toString() : "";
+            if (!driver().isNativeAssistantPackage(rPkg, profile())) {
+                return false;
+            }
+            int[] visited = new int[]{0};
+            return inspectSettingsOrOfflineModelTree(root, 0, visited);
+        } catch (Throwable ignored) {
+            return false;
+        } finally {
+            if (root != null) {
+                try { root.recycle(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    private static boolean inspectSettingsOrOfflineModelTree(AccessibilityNodeInfo node, int depth, int[] visited) {
+        if (node == null || depth > 7 || visited[0] >= 64) return false;
+        visited[0]++;
+        CharSequence cls = node.getClassName();
+        if (cls != null) {
+            String c = cls.toString();
+            if (c.contains("Switch") || c.contains("CheckBox") || c.contains("RadioButton")) {
+                return true;
+            }
+        }
+        if (node.isCheckable()) {
+            return true;
+        }
+        CharSequence txt = node.getText();
+        if (txt != null && matchesOfflineModelOrPowerSettingsText(txt.toString())) {
+            return true;
+        }
+        CharSequence desc = node.getContentDescription();
+        if (desc != null && matchesOfflineModelOrPowerSettingsText(desc.toString())) {
+            return true;
+        }
+        int count = node.getChildCount();
+        for (int i = 0; i < count; i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child == null) continue;
+            boolean hit = inspectSettingsOrOfflineModelTree(child, depth + 1, visited);
+            child.recycle();
+            if (hit) return true;
+        }
+        return false;
     }
 
     private static String eventTypeTag(int evType) {
@@ -1695,7 +1924,9 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
                 copilotSettingsIgnoreUntilMs = 0L;
             }
             boolean canCatchAsst = !copilotSettingsActive && nowScan >= copilotSettingsIgnoreUntilMs
-                    && !cfg.killSwitchAssistantIntercept;
+                    && !cfg.killSwitchAssistantIntercept
+                    && !GeminiPowerService.isCopilotInterceptTemporarilyPaused()
+                    && !isActiveAssistantWindowSettingsOrOfflineModels(nowScan);
             boolean canCatchWallet = host.isWalletCtsEnabled() && nowScan >= walletSettingsIgnoreUntilMs
                     && !cfg.killSwitchDoublePower;
             if (!canCatchAsst && !canCatchWallet) {
@@ -1720,10 +1951,13 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
                             && w.getType() != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY;
                     if (canCatchAsst && bw >= 120 && bh >= 80 && (visible || occludedHit)
                             && drv.isNativeAssistantPackage(wPkg, cfg)) {
-                        triggerGeminiFromNativeAssistant(
-                                wPkg,
-                                (visible ? "win_overlay_" : "win_occluded_") + bw + "x" + bh,
-                                evType);
+                        String ovCls = (visible ? "win_overlay_" : "win_occluded_") + bw + "x" + bh;
+                        if (shouldDeferForSettingsTransitionRace(nowScan, evType, ovCls)) {
+                            scheduleSettingsRaceCheck(wPkg, ovCls, evType);
+                            return;
+                        }
+                        cancelPendingSettingsRaceCheck();
+                        triggerGeminiFromNativeAssistant(wPkg, ovCls, evType);
                         return;
                     }
                     if (canCatchWallet && foundWallet == null && drv.isNativeWalletPackage(wPkg, cfg)) {

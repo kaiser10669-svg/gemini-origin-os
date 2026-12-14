@@ -148,7 +148,7 @@ public final class ProLicenseDialogs {
                 ClipboardManager cm = (ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE);
                 if (cm != null) {
                     cm.setPrimaryClip(ClipData.newPlainText("Support ID", supportId));
-                    Toast.makeText(a, "ID скопирован: " + supportId, Toast.LENGTH_SHORT).show();
+                    L10n.makeToast(a, "ID скопирован: " + supportId, Toast.LENGTH_SHORT).show();
                 }
             }
         });
@@ -174,7 +174,7 @@ public final class ProLicenseDialogs {
             @Override
             public void run() {
                 ProLicenseManager.LicenseStatus st = ProLicenseManager.getStatus(a);
-                boolean modelReady = AiModelManager.isSuiteReady(a);
+                boolean modelReady = !BuildFlavor.IS_LITE && AiModelManager.isSuiteReady(a);
                 GradientDrawable badgeBg = new GradientDrawable();
                 badgeBg.setCornerRadius(dp(a, 99));
                 if (st.isPro) {
@@ -287,7 +287,7 @@ public final class ProLicenseDialogs {
                         etKey.setSelection(etKey.getText().length());
                     }
                 } else {
-                    Toast.makeText(a, "Буфер обмена пуст", Toast.LENGTH_SHORT).show();
+                    L10n.makeToast(a, "Буфер обмена пуст", Toast.LENGTH_SHORT).show();
                 }
             }
         });
@@ -324,7 +324,7 @@ public final class ProLicenseDialogs {
                             if (ProLicenseManager.shouldShowProCelebration(a)) {
                                 ProCelebrationDialog.showIfNeeded(a);
                             } else {
-                                Toast.makeText(a, message, Toast.LENGTH_LONG).show();
+                                L10n.makeToast(a, message, Toast.LENGTH_LONG).show();
                             }
                         }
                     }
@@ -349,7 +349,7 @@ public final class ProLicenseDialogs {
                 try {
                     a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(ProLicenseManager.PURCHASE_URL)));
                 } catch (Throwable t) {
-                    Toast.makeText(a, ProLicenseManager.PURCHASE_URL, Toast.LENGTH_LONG).show();
+                    L10n.makeToast(a, ProLicenseManager.PURCHASE_URL, Toast.LENGTH_LONG).show();
                 }
             }
         });
@@ -391,7 +391,7 @@ public final class ProLicenseDialogs {
                     LinearLayout.LayoutParams.WRAP_CONTENT
             );
         }
-        dialog.show();
+        L10n.show(dialog);
 
         // Auto-sync live status silently only if user already opted in / has Pro / granted telemetry consent
         if (ProLicenseManager.shouldAllowAutoSync(a)) {

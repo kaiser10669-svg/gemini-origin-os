@@ -1,6 +1,10 @@
+import com.kaiserdev.geminitrigger.AttachmentWindow;
+import com.kaiserdev.geminitrigger.ChatGptLockedVoice;
+import com.kaiserdev.geminitrigger.FirmwareTerms;
 import com.kaiserdev.geminitrigger.BottomPillContextHelper;
 import com.kaiserdev.geminitrigger.BottomPillOverlayController;
 import com.kaiserdev.geminitrigger.GoogleVoiceSessionHelper;
+import com.kaiserdev.geminitrigger.GeminiPowerService;
 import com.kaiserdev.geminitrigger.OnlineLogManager;
 import com.kaiserdev.geminitrigger.PowerButtonCycleHelper;
 import com.kaiserdev.geminitrigger.VoiceAssistInvoker;
@@ -798,6 +802,24 @@ public final class OemDriversAndProfileTest {
                 "com.heytap.speechassist/.BreenoVoiceService", ""),
                 "Active ColorOS Breeno VIS rejected");
 
+        check(VoiceAssistInvoker.canTemporarilyReplaceGoogleService(
+                "com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService"),
+                "ChatGPT power panel can temporarily use Google's VIS slot");
+        check(!VoiceAssistInvoker.canTemporarilyReplaceGoogleService(null)
+                && !VoiceAssistInvoker.canTemporarilyReplaceGoogleService(""),
+                "ChatGPT panel leaves an unset Android voice service untouched");
+        check(!VoiceAssistInvoker.canTemporarilyReplaceGoogleService(
+                "com.openai.chatgpt/com.openai.feature.assistant.impl.AssistantVoiceInteractionService"),
+                "Already-selected ChatGPT must not be reverted to Google on dismissal");
+        check(!VoiceAssistInvoker.canTemporarilyReplaceGoogleService("com.vivo.ai.copilot/.Service")
+                && !VoiceAssistInvoker.canTemporarilyReplaceGoogleService("com.yandex.aliceapp/.Service"),
+                "Never replace Jovi or Alice for a ChatGPT power hold");
+        check(!VoiceAssistInvoker.canTemporarilyReplaceGoogleService(
+                "other.assistant/com.google.android.googlequicksearchbox.VoiceInteractionService"),
+                "Matching a class name alone must not replace another assistant");
+        check(!VoiceAssistInvoker.canTemporarilyReplaceGoogleService("com.google.android.apps.bard/.MainActivity"),
+                "A launcher activity cannot be restored as a voice service");
+
         // 10g. Pre-release audit regressions: safe mic contentDescription guard, manual sync bypass, cache precedence, strict modelRegex
         check(GoogleVoiceSessionHelper.isSafeMicButtonContentDesc("Микрофон", cfgX300.listeningKeywords),
                 "Idle Russian 'Микрофон' accepted");
@@ -847,6 +869,146 @@ public final class OemDriversAndProfileTest {
         check(!ProfileMerger.merge(bundledJson, "bundled", "originos_vivo",
                 r2a.driver.getDefaultProfileSection(), vivoV25620Fake).appliedOverrides.contains("vivo_x500_global_originos7"),
                 "Vivo V25620 does NOT falsely match V2562 regex");
+
+        for (int action : new int[]{GeminiPowerService.ACTION_CHATGPT, GeminiPowerService.ACTION_ALICE,
+                GeminiPowerService.ACTION_PERPLEXITY, GeminiPowerService.ACTION_GEMINI}) {
+            checkEq(action, GeminiPowerService.voiceShortcutAction(action), "Voice shortcut follows " + action);
+        }
+        for (int action : new int[]{GeminiPowerService.ACTION_LOCK_SCREEN, GeminiPowerService.ACTION_SCREENSHOT,
+                GeminiPowerService.ACTION_CTS, GeminiPowerService.ACTION_CLEAR_CLIPBOARD, -1, 150}) {
+            checkEq(GeminiPowerService.ACTION_GEMINI, GeminiPowerService.voiceShortcutAction(action),
+                    "Voice shortcut never runs unrelated power action " + action);
+        }
+        for (String source : new String[]{"power_hold", "home_voice", "widget", "tile_voice"}) {
+            check(GeminiPowerService.useChatGptPanel(source, false), "Power panel available for " + source);
+            check(!GeminiPowerService.useChatGptPanel(source, true), "Direct ChatGPT voice for " + source);
+        }
+        for (String source : new String[]{null, "back_tap", "power_wallet", "bottom_pill", "vtouch"}) {
+            check(!GeminiPowerService.useChatGptPanel(source, false), "Gesture never takes VIS " + source);
+            check(!GeminiPowerService.useChatGptPanel(source, true), "Gesture stays direct " + source);
+        }
+        check(GeminiPowerService.useLockedChatGptVoice("power_hold"), "Locked ChatGPT voice allowed from power_hold");
+        check(GeminiPowerService.useLockedChatGptVoice("tile_voice"), "Locked ChatGPT voice allowed from tile_voice");
+        for (String source : new String[]{null, "", "widget", "home_voice", "back_tap", "bottom_pill",
+                "bottom_pill_overlay", "power_direct_zero_flash", "voice_interaction_service"}) {
+            check(!GeminiPowerService.useLockedChatGptVoice(source), "Locked ChatGPT voice blocks source " + source);
+        }
+
+        final String gptVis = "com.openai.chatgpt/com.openai.feature.assistant.impl.AssistantVoiceInteractionService";
+        final String gsaVis = "com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService";
+        check(VoiceAssistInvoker.isChatGptVoiceInteractionValue(gptVis), "Recognizes ChatGPT VIS");
+        check(!VoiceAssistInvoker.isChatGptVoiceInteractionValue("com.openai.chatgpt/"), "Rejects empty ChatGPT component");
+        check(!VoiceAssistInvoker.isChatGptVoiceInteractionValue("com.openai.chatgpt.fake/.Svc"), "Rejects lookalike ChatGPT package");
+        check(!VoiceAssistInvoker.isChatGptVoiceInteractionValue(gsaVis), "Google VIS is not ChatGPT");
+        check(!VoiceAssistInvoker.isChatGptVoiceInteractionValue(null), "Null VIS is not ChatGPT");
+
+        check(ChatGptLockedVoice.isAssistKeySafeForChatGpt(gptVis, gptVis, gptVis),
+                "KEYCODE_ASSIST safe when both VIS and assistant are ChatGPT");
+        check(ChatGptLockedVoice.isAssistKeySafeForChatGpt(gptVis, null, gptVis),
+                "KEYCODE_ASSIST safe when VIS is ChatGPT and assistant is null");
+        check(ChatGptLockedVoice.isAssistKeySafeForChatGpt(gptVis, "", gptVis),
+                "KEYCODE_ASSIST safe when VIS is ChatGPT and assistant is empty");
+        check(ChatGptLockedVoice.isAssistKeySafeForChatGpt(gptVis, "null", gptVis),
+                "KEYCODE_ASSIST safe when VIS is ChatGPT and assistant is literal null");
+        check(ChatGptLockedVoice.isAssistKeySafeForChatGpt(
+                "com.openai.chatgpt/.AssistantService",
+                "com.openai.chatgpt/.AssistantProxyActivity",
+                "com.openai.chatgpt/com.openai.chatgpt.AssistantService"),
+                "KEYCODE_ASSIST normalizes short component form");
+        check(!ChatGptLockedVoice.isAssistKeySafeForChatGpt(gptVis, gsaVis, gptVis),
+                "KEYCODE_ASSIST blocked when assistant is still Google (prevents silent no-op / wrong assistant)");
+        check(!ChatGptLockedVoice.isAssistKeySafeForChatGpt(gsaVis, gptVis, gptVis),
+                "KEYCODE_ASSIST blocked when VIS is Google");
+        check(!ChatGptLockedVoice.isAssistKeySafeForChatGpt(gptVis, "com.vivo.ai.copilot/.Svc", gptVis),
+                "KEYCODE_ASSIST blocked when assistant is Jovi");
+
+        String cmd = ChatGptLockedVoice.buildAssistKeyShellCommand(gptVis);
+        check(cmd != null && cmd.contains("voice_interaction_service")
+                && cmd.contains("secure assistant")
+                && cmd.contains("input keyevent 219")
+                && cmd.contains(gptVis),
+                "Shell assist-key command verifies both VIS and assistant before keyevent 219");
+        String shortCmd = ChatGptLockedVoice.buildAssistKeyShellCommand("com.openai.chatgpt/.AssistantService");
+        check(shortCmd != null && shortCmd.contains("'com.openai.chatgpt/com.openai.chatgpt.AssistantService'|'com.openai.chatgpt/.AssistantService'"),
+                "Shell assist-key command matches both full and short component forms");
+        check(ChatGptLockedVoice.buildAssistKeyShellCommand(gsaVis) == null,
+                "Shell assist-key builder rejects non-ChatGPT component");
+        check(ChatGptLockedVoice.buildAssistKeyShellCommand("com.openai.chatgpt/a;id") == null,
+                "Shell assist-key builder rejects shell metacharacters");
+        check(ChatGptLockedVoice.buildAssistKeyShellCommand(null) == null,
+                "Shell assist-key builder rejects null");
+        AttachmentWindow picker = new AttachmentWindow();
+        check(!picker.keepSession("com.bbk.launcher2", 100), "Normal dismissal restores VIS");
+        for (String p : new String[]{"com.android.filemanager", "com.android.photopicker",
+                "com.google.android.documentsui", "com.oplus.filemanager", "com.android.providers.media.module"}) {
+            picker.clear();
+            check(picker.keepSession(p, 0), "Session survives " + p);
+            check(picker.keepSession(p, 45000), "Long file selection allowed");
+            check(picker.keepSession(null, 46000), "Return animation grace");
+            check(!picker.keepSession("com.bbk.launcher2", 47500), "User went home instead");
+            check(!picker.keepSession(p, 300100), "Bound stale sessions");
+        }
+        picker.clear();
+        check(!picker.awaitingReturn(), "No lingering picker on next invocation");
+        check(!picker.keepSession("com.android.filemanager.fake", 0), "Reject lookalike packages");
+        check(FirmwareTerms.search("").size() >= 35, "Dictionary contents");
+        checkEq("自启动", FirmwareTerms.search(" Авто-запуск ").get(0).zh, "Autostart RU");
+        checkEq("Уведомления", FirmwareTerms.search("通知管理").get(0).ru, "Notification CN");
+        checkEq("Запретить", FirmwareTerms.search("不允许").get(0).ru, "Disallow is not allow");
+        checkEq("谷歌基础服务", FirmwareTerms.search("gMs").get(0).zh, "GMS aliases");
+        check(FirmwareTerms.search("!?!").isEmpty(), "Empty normalized search is not a match");
+
+        // =========================================================================
+        // 13. Vivo Offline Large Models & BlueLM Power-Button Settings Protection
+        // =========================================================================
+        checkEq(EventClassification.Kind.NATIVE_ASSISTANT_SETTINGS,
+                vivoDrv.classifyEvent("com.vivo.ai.copilot", "com.vivo.ai.copilot.BigModelDetailActivity", 32, false, cfgX300).kind,
+                "BigModelDetailActivity stays ignored as settings");
+        checkEq(EventClassification.Kind.NATIVE_ASSISTANT_SETTINGS,
+                vivoDrv.classifyEvent("com.vivo.ai.copilot", "com.vivo.ai.copilot.EraseModelActivity", 32, false, cfgX300).kind,
+                "EraseModelActivity stays ignored as settings");
+        checkEq(EventClassification.Kind.NATIVE_ASSISTANT_SETTINGS,
+                vivoDrv.classifyEvent("com.vivo.ai.copilot", "com.vivo.ai.copilot.PowerKeyWakeupActivity", 32, false, cfgX300).kind,
+                "PowerKeyWakeupActivity (X300 Pro / X500 Pro Max) stays ignored as settings");
+        checkEq(EventClassification.Kind.NATIVE_ASSISTANT_OVERLAY,
+                vivoDrv.classifyEvent("com.vivo.ai.copilot", "com.vivo.ai.copilot.BlueLmWakeupOverlay", 32, false, cfgX300).kind,
+                "0.5s BlueLmWakeupOverlay is STILL intercepted as overlay");
+        check(OriginOsExecutionEngine.isVivoSettingsOrAiHubPackage("com.android.settings"),
+                "Android Settings recognized as settings hub");
+        check(OriginOsExecutionEngine.isVivoSettingsOrAiHubPackage("com.vivo.aiengine"),
+                "Vivo AI Engine recognized as AI settings hub");
+        check(!OriginOsExecutionEngine.isVivoSettingsOrAiHubPackage("org.telegram.messenger"),
+                "Normal user app is NOT a settings hub");
+        check(OriginOsExecutionEngine.matchesOfflineModelOrPowerSettingsText("Большие модели ИИ-сервисов"),
+                "Matches RU Large AI Models title");
+        check(OriginOsExecutionEngine.matchesOfflineModelOrPowerSettingsText("Большая модель удаления объектов с изображений"),
+                "Matches RU Offline Image Eraser model");
+        check(OriginOsExecutionEngine.matchesOfflineModelOrPowerSettingsText("Мультимодальная большая модель"),
+                "Matches RU Multimodal Large Model");
+        check(OriginOsExecutionEngine.matchesOfflineModelOrPowerSettingsText("Using the power button"),
+                "Matches EN Using the power button toggle");
+        check(OriginOsExecutionEngine.matchesOfflineModelOrPowerSettingsText("Power button wake-up"),
+                "Matches EN Power button wake-up menu");
+        check(!OriginOsExecutionEngine.matchesOfflineModelOrPowerSettingsText("Слушаю вас..."),
+                "Does NOT falsely match normal voice listening overlay");
+        checkEq(EventClassification.Kind.NONE,
+                vivoDrv.classifyEvent("com.vivo.ai.gptagent", "android.widget.FrameLayout", 2048, false, cfgX300).kind,
+                "com.vivo.ai.gptagent (offline LLM downloader) is NEVER hijacked as assistant overlay");
+        checkEq(EventClassification.Kind.NATIVE_ASSISTANT_SETTINGS,
+                vivoDrv.classifyEvent("com.vivo.ai.copilot", "com.vivo.ai.copilot.business.settings.activity.LocalAlgoDetailActivity", 32, false, cfgX300).kind,
+                "OriginOS 7 LocalAlgoDetailActivity stays ignored as settings");
+        checkEq(EventClassification.Kind.NATIVE_ASSISTANT_SETTINGS,
+                vivoDrv.classifyEvent("com.vivo.ai.copilot", "com.vivo.ai.copilot.business.settings.activity.ButtonWakeSettingActivity", 32, false, cfgX300).kind,
+                "OriginOS 7 ButtonWakeSettingActivity stays ignored as settings");
+        checkEq(EventClassification.Kind.NATIVE_ASSISTANT_OVERLAY,
+                vivoDrv.classifyEvent("com.vivo.ai.copilot", "com.vivo.ai.copilot.floating.dialog.AbstractDialog", 32, false, cfgX300).kind,
+                "OriginOS 7 0.5s power-hold AbstractDialog is STILL intercepted immediately");
+        check(OriginOsExecutionEngine.isVivoSettingsOrOfflineModelsClass("com.vivo.gallery", "com.android.gallery3d.vivo.OfflineAIServiceSettingActivity"),
+                "Gallery OfflineAIServiceSettingActivity arms settings race guard");
+        check(OriginOsExecutionEngine.isGenericOrEmptyClassName("active_root")
+                        && OriginOsExecutionEngine.isGenericOrEmptyClassName("android.widget.FrameLayout")
+                        && !OriginOsExecutionEngine.isGenericOrEmptyClassName("com.vivo.ai.copilot.floating.dialog.AbstractDialog"),
+                "Race guard defers only generic/empty classes, never real AbstractDialog");
 
         System.out.println("ALL " + passed + " ASSERTIONS PASSED!");
     }

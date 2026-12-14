@@ -22,6 +22,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import com.kaiserdev.geminitrigger.drivers.OemDriverRegistry;
 import android.widget.TextView;
@@ -39,8 +40,12 @@ public final class ModernShellRenderer {
 
     public static final class HeaderRefs {
         public LinearLayout bar;
+        public TextView title;
         public View statusDot;
         public TextView statusText;
+        public LinearLayout onlineBadge;
+        public View onlineDot;
+        public TextView onlineText;
     }
 
     public static final class StudioHeroRefs {
@@ -50,16 +55,11 @@ public final class ModernShellRenderer {
         public TextView btnKey;
     }
 
-    public static final class HomeBentoRefs {
-        public LinearLayout row;
-        public View masterDot;
-        public EliteUiComponents.PrecisionSwitchView masterSwitch;
-        public TextView tvBridgeHeadline;
-        public TextView tvBridgeSubline;
-        public View readinessDot;
-        public TextView tvReadinessBig;
-        public EliteUiComponents.ReadinessProgressBarView readinessBar;
-        public TextView tvReadinessMiniSub;
+    public static final class HomeRefs {
+        public LinearLayout card;
+        public TextView action;
+        public TextView voice;
+        public View phoneCommands;
     }
 
     public static final class TileRefs {
@@ -169,7 +169,7 @@ public final class ModernShellRenderer {
                 }
             }
         }
-        dlg.show();
+        L10n.show(dlg);
     }
 
     /**
@@ -434,11 +434,7 @@ public final class ModernShellRenderer {
         return card;
     }
 
-    /**
-     * Quiet Luxury Top Header Bar — Refined Brand Mark + Unified Smoked-Glass Mini-Console.
-     */
     public static HeaderRefs buildModernTopHeader(final Activity activity, float dp,
-                                                  final View.OnClickListener onSkinClick,
                                                   final View.OnClickListener onStatusClick) {
         HeaderRefs refs = new HeaderRefs();
         LinearLayout bar = new LinearLayout(activity);
@@ -447,66 +443,71 @@ public final class ModernShellRenderer {
         bar.setPadding(dpInt(dp, 18), dpInt(dp, 42), dpInt(dp, 18), dpInt(dp, 12));
         bar.setBackgroundColor(Color.TRANSPARENT);
 
-        LinearLayout brandCol = new LinearLayout(activity);
-        brandCol.setOrientation(LinearLayout.VERTICAL);
-        brandCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        View symbol = new EliteUiComponents.PureGlyphView(activity,
+                EliteUiComponents.ICON_VOICE_WAVE, 24, EliteUiComponents.COL_CYAN_ICE);
+        LinearLayout.LayoutParams mark = new LinearLayout.LayoutParams(
+                dpInt(dp, 24), dpInt(dp, 24));
+        mark.setMarginEnd(dpInt(dp, 9));
+        bar.addView(symbol, mark);
+        LinearLayout titleCol = new LinearLayout(activity);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        titleCol.setGravity(Gravity.CENTER_VERTICAL);
+        titleCol.setClickable(true);
+        titleCol.setOnClickListener(v -> {
+            CommunityPulseClient.Snapshot snap = CommunityPulseClient.getCached();
+            if (snap != null) {
+                HapticEngine.playClick(activity, v);
+                CommunityPulseClient.showModal(activity, snap);
+            }
+        });
 
         TextView tvBrand = new TextView(activity);
         tvBrand.setText("KaiAssist");
         tvBrand.setTypeface(AppTypography.bold(activity));
-        tvBrand.setTextSize(23.5f);
+        tvBrand.setTextSize(24f);
         tvBrand.setLetterSpacing(-0.025f);
         tvBrand.setTextColor(EliteUiComponents.COL_INK);
         tvBrand.setSingleLine(true);
-        brandCol.addView(tvBrand);
+        tvBrand.setEllipsize(TextUtils.TruncateAt.END);
+        titleCol.addView(tvBrand);
 
-        boolean colorSkin = EliteUiComponents.isColorOsSkinActive();
-        TextView tvSub = new TextView(activity);
-        tvSub.setText(EliteUiComponents.getActiveOsDesignLabel());
-        tvSub.setTextSize(11.2f);
-        tvSub.setTypeface(AppTypography.regular(activity));
-        tvSub.setLetterSpacing(0.01f);
-        tvSub.setTextColor(colorSkin ? 0xB88BE8E2 : 0xA8A2ADC2);
-        tvSub.setSingleLine(true);
-        brandCol.addView(tvSub);
-        bar.addView(brandCol);
+        LinearLayout onlineBadge = new LinearLayout(activity);
+        onlineBadge.setOrientation(LinearLayout.HORIZONTAL);
+        onlineBadge.setGravity(Gravity.CENTER_VERTICAL);
+        onlineBadge.setPadding(0, dpInt(dp, 1), 0, 0);
+        onlineBadge.setVisibility(View.GONE);
 
-        // Unified Smoked-Glass Mini-Console (Skin Switcher | Hairline | Status LED)
+        View onlineDot = createLed(activity, dp, 0xFF34D399, 5);
+        LinearLayout.LayoutParams oDotLp = new LinearLayout.LayoutParams(dpInt(dp, 5), dpInt(dp, 5));
+        oDotLp.setMarginEnd(dpInt(dp, 5));
+        onlineBadge.addView(onlineDot, oDotLp);
+
+        TextView tvOnline = new TextView(activity);
+        tvOnline.setTextSize(10.8f);
+        tvOnline.setTypeface(AppTypography.medium(activity));
+        tvOnline.setTextColor(0xA6B8CAE4);
+        tvOnline.setSingleLine(true);
+        onlineBadge.addView(tvOnline);
+        titleCol.addView(onlineBadge);
+
+        bar.addView(titleCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        refs.title = tvBrand;
+        refs.onlineBadge = onlineBadge;
+        refs.onlineDot = onlineDot;
+        refs.onlineText = tvOnline;
         LinearLayout console = new LinearLayout(activity);
         console.setOrientation(LinearLayout.HORIZONTAL);
         console.setGravity(Gravity.CENTER_VERTICAL);
         GradientDrawable consBg = new GradientDrawable();
         consBg.setCornerRadius(dpInt(dp, 999));
-        consBg.setColor(0x9E0E111A);
-        consBg.setStroke(Math.max(1, (int) (0.75f * dp + 0.5f)), 0x24FFFFFF);
+        consBg.setColor(0x730E1528);
+        consBg.setStroke(Math.max(1, (int) (0.65f * dp + 0.5f)), 0x30C9E0FF);
         console.setBackground(consBg);
-
-        LinearLayout skinSeg = new LinearLayout(activity);
-        skinSeg.setOrientation(LinearLayout.HORIZONTAL);
-        skinSeg.setGravity(Gravity.CENTER_VERTICAL);
-        skinSeg.setPadding(dpInt(dp, 12), dpInt(dp, 7), dpInt(dp, 10), dpInt(dp, 7));
-        skinSeg.setClickable(true);
-        EliteUiComponents.attachPressPhysics(skinSeg, 0.94f);
-        skinSeg.setOnClickListener(onSkinClick);
-
-        TextView tvSkin = new TextView(activity);
-        tvSkin.setText(UiShellTheme.getShortHeaderBadge(EliteUiComponents.getActiveResolvedStyle()) + " ▾");
-        tvSkin.setTextSize(11.2f);
-        tvSkin.setTypeface(AppTypography.medium(activity));
-        tvSkin.setTextColor(0xD8E2E8F5);
-        tvSkin.setSingleLine(true);
-        skinSeg.addView(tvSkin);
-        console.addView(skinSeg);
-
-        View sep = new View(activity);
-        sep.setBackgroundColor(0x1CFFFFFF);
-        sep.setLayoutParams(new LinearLayout.LayoutParams(1, dpInt(dp, 14)));
-        console.addView(sep);
 
         LinearLayout statusSeg = new LinearLayout(activity);
         statusSeg.setOrientation(LinearLayout.HORIZONTAL);
         statusSeg.setGravity(Gravity.CENTER_VERTICAL);
-        statusSeg.setPadding(dpInt(dp, 10), dpInt(dp, 7), dpInt(dp, 12), dpInt(dp, 7));
+        statusSeg.setPadding(dpInt(dp, 14), dpInt(dp, 10), dpInt(dp, 14), dpInt(dp, 10));
         statusSeg.setClickable(true);
         EliteUiComponents.attachPressPhysics(statusSeg, 0.94f);
         statusSeg.setOnClickListener(onStatusClick);
@@ -518,12 +519,17 @@ public final class ModernShellRenderer {
         statusSeg.addView(dot);
 
         TextView tvStatus = new TextView(activity);
-        tvStatus.setTextSize(11.2f);
+        tvStatus.setTextSize(12.5f);
         tvStatus.setTypeface(AppTypography.medium(activity));
         tvStatus.setTextColor(EliteUiComponents.COL_INK);
         tvStatus.setSingleLine(true);
         statusSeg.addView(tvStatus);
         console.addView(statusSeg);
+
+        View headerHeart = AuthorSupport.createHeaderHeartButton(activity, dp, true);
+        if (headerHeart != null) {
+            bar.addView(headerHeart);
+        }
 
         bar.addView(console);
 
@@ -547,7 +553,7 @@ public final class ModernShellRenderer {
         EliteUiComponents.StudioAtomicHeroDrawable.attach(card, dp);
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        cardLp.setMargins(0, dpInt(dp, 4), 0, 0);
+        cardLp.setMargins(0, dpInt(dp, 4), 0, dpInt(dp, 16));
         card.setLayoutParams(cardLp);
 
         LinearLayout topRow = new LinearLayout(activity);
@@ -561,8 +567,8 @@ public final class ModernShellRenderer {
         titleCol.setLayoutParams(tcLp);
 
         TextView tvTitle = new TextView(activity);
-        tvTitle.setText("AI-Студия Pro");
-        tvTitle.setTextSize(23.5f);
+        tvTitle.setText("Фотостудия");
+        tvTitle.setTextSize(21f);
         tvTitle.setTypeface(AppTypography.bold(activity));
         tvTitle.setLetterSpacing(-0.03f);
         tvTitle.setTextColor(EliteUiComponents.COL_INK);
@@ -696,226 +702,123 @@ public final class ModernShellRenderer {
         return refs;
     }
 
-    /**
-     * Twin Atomic Bento Squircle Widgets on Home (Мост ИИ + Готовность / CTS).
-     */
-    public static HomeBentoRefs buildModernHomeBentoRow(final Activity activity, float dp,
-                                                        final EliteUiComponents.PrecisionSwitchView.OnToggleListener onMasterToggle,
-                                                        final View.OnClickListener onVoiceClick,
-                                                        final View.OnClickListener onReadinessClick,
-                                                        final View.OnClickListener onCtsClick) {
-        HomeBentoRefs refs = new HomeBentoRefs();
-        LinearLayout bentoRow = new LinearLayout(activity);
-        bentoRow.setOrientation(LinearLayout.HORIZONTAL);
-        bentoRow.setClipChildren(false);
-        bentoRow.setClipToPadding(false);
-        LinearLayout.LayoutParams bentoLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        bentoLp.setMargins(0, dpInt(dp, 14), 0, 0);
-        bentoRow.setLayoutParams(bentoLp);
+    public static HomeRefs buildAssistantCard(Activity activity, float dp, View.OnClickListener onPick,
+                                               View.OnClickListener onVoice, View.OnClickListener onSearch) {
+        HomeRefs refs = new HomeRefs();
+        LinearLayout card = new LinearLayout(activity);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        int inset = dpInt(dp, 16);
+        card.setPadding(inset, dpInt(dp, 22), inset, inset);
+        boolean jade = EliteUiComponents.isColorOsSkinActive();
+        GradientDrawable surface = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                jade ? new int[]{0xF11C393E, 0xF00E1B25, 0xF00A101E}
+                     : new int[]{0xF0293157, 0xF00F1930, 0xF00C1023});
+        surface.setCornerRadius(dpInt(dp, 30));
+        surface.setStroke(Math.max(1, Math.round(dp * .7f)), 0x45B6D7FF);
+        card.setBackground(surface);
+        refs.card = card;
 
-        // Left Atomic Widget: Голосовой мост (Emerald Micro-Atmosphere)
-        LinearLayout bridgeCard = new LinearLayout(activity);
-        bridgeCard.setOrientation(LinearLayout.VERTICAL);
-        bridgeCard.setClipChildren(false);
-        bridgeCard.setClipToPadding(false);
-        bridgeCard.setPadding(dpInt(dp, 15), dpInt(dp, 15), dpInt(dp, 15), dpInt(dp, 14));
-        bridgeCard.setMinimumHeight(dpInt(dp, 168));
-        EliteUiComponents.BentoAtmosphereDrawable.attach(
-                bridgeCard, dp, EliteUiComponents.COL_CARD_RADIUS_DP,
-                EliteUiComponents.PAL_EMERALD[2], 0.14f, 0.12f, 0.28f
-        );
-        LinearLayout.LayoutParams bLeftLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
-        bLeftLp.setMargins(0, 0, dpInt(dp, 6), 0);
-        bridgeCard.setLayoutParams(bLeftLp);
+        LinearLayout picker = new LinearLayout(activity);
+        picker.setOrientation(LinearLayout.VERTICAL);
+        picker.setGravity(Gravity.CENTER_HORIZONTAL);
+        picker.setOnClickListener(onPick);
+        EliteUiComponents.attachPressPhysics(picker, 0.98f);
+        TextView hint = new TextView(activity);
+        hint.setText("Удержание питания   ·   0,5 с");
+        hint.setTypeface(AppTypography.medium(activity));
+        hint.setTextColor(EliteUiComponents.COL_SECONDARY);
+        hint.setGravity(Gravity.CENTER);
+        hint.setTextSize(13f);
+        picker.addView(hint);
 
-        LinearLayout brTop = new LinearLayout(activity);
-        brTop.setOrientation(LinearLayout.HORIZONTAL);
-        brTop.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout choice = new LinearLayout(activity);
+        choice.setGravity(Gravity.CENTER);
+        choice.setPadding(0, dpInt(dp, 2), 0, 0);
+        TextView action = new TextView(activity);
+        action.setTextSize(33f);
+        action.setGravity(Gravity.CENTER);
+        action.setLetterSpacing(-0.025f);
+        action.setTypeface(AppTypography.bold(activity));
+        action.setTextColor(EliteUiComponents.COL_INK);
+        action.setSingleLine(true);
+        action.setAutoSizeTextTypeUniformWithConfiguration(16, 33, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        choice.addView(action, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                dpInt(dp, 48), 1f));
+        refs.action = action;
+        View arrow = new View(activity) {
+            private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas c) {
+                stroke.setStrokeWidth(1.7f * dp);
+                stroke.setStrokeCap(Paint.Cap.ROUND);
+                stroke.setColor(EliteUiComponents.COL_CYAN_ICE);
+                float y = getHeight() / 2f, x = getWidth() / 2f;
+                c.drawLine(x - 4.5f * dp, y - 2*dp, x, y + 2.5f*dp, stroke);
+                c.drawLine(x + 4.5f * dp, y - 2*dp, x, y + 2.5f*dp, stroke);
+            }
+        };
+        LinearLayout.LayoutParams arrowLp = new LinearLayout.LayoutParams(dpInt(dp, 20), dpInt(dp, 24));
+        arrowLp.setMarginStart(dpInt(dp, 6));
+        choice.addView(arrow, arrowLp);
+        picker.addView(choice, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        card.addView(picker);
 
-        View masterDot = createLed(activity, dp, EliteUiComponents.COL_LED_GREEN, 7);
-        LinearLayout.LayoutParams mDotLp = new LinearLayout.LayoutParams(dpInt(dp, 7), dpInt(dp, 7));
-        mDotLp.setMargins(0, 0, dpInt(dp, 6), 0);
-        masterDot.setLayoutParams(mDotLp);
-        brTop.addView(masterDot);
-
-        TextView tvBridgeTag = new TextView(activity);
-        tvBridgeTag.setText("Мост ИИ");
-        tvBridgeTag.setTextSize(12.2f);
-        tvBridgeTag.setTypeface(AppTypography.semiBold(activity));
-        tvBridgeTag.setTextColor(EliteUiComponents.COL_PLATINUM);
-        tvBridgeTag.setSingleLine(true);
-        tvBridgeTag.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        brTop.addView(tvBridgeTag);
-
-        EliteUiComponents.PrecisionSwitchView masterSw = new EliteUiComponents.PrecisionSwitchView(
-                activity, GeminiPowerService.isMasterEnabled(activity));
-        masterSw.setScaleX(0.86f);
-        masterSw.setScaleY(0.86f);
-        masterSw.setOnToggleListener(onMasterToggle);
-        brTop.addView(masterSw);
-        bridgeCard.addView(brTop);
-
-        LinearLayout brMid = new LinearLayout(activity);
-        brMid.setOrientation(LinearLayout.VERTICAL);
-        brMid.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams brMidLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
-        brMidLp.setMargins(0, dpInt(dp, 10), 0, dpInt(dp, 10));
-        brMid.setLayoutParams(brMidLp);
-
-        TextView tvHead = new TextView(activity);
-        tvHead.setText("Активен");
-        tvHead.setTextSize(22f);
-        tvHead.setTypeface(AppTypography.bold(activity));
-        tvHead.setLetterSpacing(-0.025f);
-        tvHead.setTextColor(EliteUiComponents.COL_INK);
-        tvHead.setSingleLine(true);
-        brMid.addView(tvHead);
-
-        TextView tvSub = new TextView(activity);
-        tvSub.setText("0,5 с · Вызовов: 00");
-        tvSub.setTextSize(11.4f);
-        tvSub.setTypeface(AppTypography.monoMedium(activity));
-        tvSub.setTextColor(EliteUiComponents.COL_SECONDARY);
-        tvSub.setSingleLine(true);
-        tvSub.setEllipsize(TextUtils.TruncateAt.END);
-        tvSub.setPadding(0, dpInt(dp, 3), 0, 0);
-        brMid.addView(tvSub);
-        bridgeCard.addView(brMid);
-
-        TextView btnVoice = createChromaticCtaCapsule(activity, dp, "Голосовой ИИ  ›", EliteUiComponents.PAL_EMERALD, false, false);
-        btnVoice.setOnClickListener(onVoiceClick);
-        bridgeCard.addView(btnVoice);
-        bentoRow.addView(bridgeCard);
-
-        // Right Atomic Widget: Готовность + CTS (Sapphire Micro-Atmosphere)
-        LinearLayout readyCard = new LinearLayout(activity);
-        readyCard.setOrientation(LinearLayout.VERTICAL);
-        readyCard.setClipChildren(false);
-        readyCard.setClipToPadding(false);
-        readyCard.setPadding(dpInt(dp, 15), dpInt(dp, 15), dpInt(dp, 15), dpInt(dp, 14));
-        readyCard.setMinimumHeight(dpInt(dp, 168));
-        EliteUiComponents.BentoAtmosphereDrawable.attach(
-                readyCard, dp, EliteUiComponents.COL_CARD_RADIUS_DP,
-                EliteUiComponents.PAL_SAPPHIRE[2], 0.86f, 0.14f, 0.30f
-        );
-        LinearLayout.LayoutParams bRightLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
-        bRightLp.setMargins(dpInt(dp, 6), 0, 0, 0);
-        readyCard.setLayoutParams(bRightLp);
-
-        LinearLayout rdTop = new LinearLayout(activity);
-        rdTop.setOrientation(LinearLayout.HORIZONTAL);
-        rdTop.setGravity(Gravity.CENTER_VERTICAL);
-        rdTop.setClickable(true);
-        rdTop.setOnClickListener(onReadinessClick);
-
-        View readyDot = createLed(activity, dp, EliteUiComponents.COL_LED_GREEN, 7);
-        LinearLayout.LayoutParams rDotLp = new LinearLayout.LayoutParams(dpInt(dp, 7), dpInt(dp, 7));
-        rDotLp.setMargins(0, 0, dpInt(dp, 6), 0);
-        readyDot.setLayoutParams(rDotLp);
-        rdTop.addView(readyDot);
-
-        TextView tvReadyTag = new TextView(activity);
-        tvReadyTag.setText("Готовность");
-        tvReadyTag.setTextSize(12.2f);
-        tvReadyTag.setTypeface(AppTypography.semiBold(activity));
-        tvReadyTag.setTextColor(EliteUiComponents.COL_PLATINUM);
-        tvReadyTag.setSingleLine(true);
-        tvReadyTag.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        rdTop.addView(tvReadyTag);
-
-        TextView tvChev = new TextView(activity);
-        tvChev.setText("›");
-        tvChev.setTextSize(16f);
-        tvChev.setTextColor(EliteUiComponents.COL_SECONDARY);
-        rdTop.addView(tvChev);
-        readyCard.addView(rdTop);
-
-        LinearLayout rdMid = new LinearLayout(activity);
-        rdMid.setOrientation(LinearLayout.VERTICAL);
-        rdMid.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams rdMidLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
-        rdMidLp.setMargins(0, dpInt(dp, 8), 0, dpInt(dp, 10));
-        rdMid.setLayoutParams(rdMidLp);
-        rdMid.setClickable(true);
-        rdMid.setOnClickListener(onReadinessClick);
-
-        TextView tvPct = new TextView(activity);
-        tvPct.setText("100%");
-        tvPct.setTextSize(28.5f);
-        tvPct.setTypeface(AppTypography.monoSemiBold(activity));
-        tvPct.setLetterSpacing(-0.04f);
-        tvPct.setTextColor(EliteUiComponents.COL_INK);
-        tvPct.setSingleLine(true);
-        rdMid.addView(tvPct);
-
-        EliteUiComponents.ReadinessProgressBarView readinessBar = new EliteUiComponents.ReadinessProgressBarView(activity);
-        LinearLayout.LayoutParams rbLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dpInt(dp, 5));
-        rbLp.setMargins(0, dpInt(dp, 5), 0, dpInt(dp, 6));
-        readinessBar.setLayoutParams(rbLp);
-        rdMid.addView(readinessBar);
-
-        TextView tvMiniSub = new TextView(activity);
-        tvMiniSub.setText("Служба · 2× Питание");
-        tvMiniSub.setTextSize(11.3f);
-        tvMiniSub.setTypeface(AppTypography.medium(activity));
-        tvMiniSub.setTextColor(EliteUiComponents.COL_SECONDARY);
-        tvMiniSub.setSingleLine(true);
-        tvMiniSub.setEllipsize(TextUtils.TruncateAt.END);
-        rdMid.addView(tvMiniSub);
-        readyCard.addView(rdMid);
-
-        TextView btnCts = createChromaticCtaCapsule(activity, dp, "Поиск экрана  ›", EliteUiComponents.PAL_SAPPHIRE, false, false);
-        btnCts.setOnClickListener(onCtsClick);
-        readyCard.addView(btnCts);
-        bentoRow.addView(readyCard);
-
-        refs.row = bentoRow;
-        refs.masterDot = masterDot;
-        refs.masterSwitch = masterSw;
-        refs.tvBridgeHeadline = tvHead;
-        refs.tvBridgeSubline = tvSub;
-        refs.readinessDot = readyDot;
-        refs.tvReadinessBig = tvPct;
-        refs.readinessBar = readinessBar;
-        refs.tvReadinessMiniSub = tvMiniSub;
+        AssistantHaloView halo = new AssistantHaloView(activity);
+        LinearLayout.LayoutParams art = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dpInt(dp, 165));
+        art.bottomMargin = dpInt(dp, 10);
+        halo.setOnClickListener(onVoice);
+        EliteUiComponents.attachPressPhysics(halo, .94f);
+        card.addView(halo, art);
+        LinearLayout buttons = new LinearLayout(activity);
+        buttons.setGravity(Gravity.CENTER_VERTICAL);
+        refs.voice = homeButton(activity, "Вызвать", true);
+        buttons.addView(homeAction(activity, dp, refs.voice, true, onVoice));
+        TextView search = homeButton(activity, "Поиск по экрану", false);
+        buttons.addView(homeAction(activity, dp, search, false, onSearch));
+        card.addView(buttons);
         return refs;
     }
 
-    /**
-     * Quiet Luxury Tinted Obsidian Glass Capsule CTA (replaces loud neon buttons inside Atomic widgets).
-     */
-    public static TextView createChromaticCtaCapsule(Activity activity, float dp, String label,
-                                                     int[] palette, boolean darkInk, boolean enableSweep) {
-        TextView btn = new TextView(activity);
-        btn.setText(label);
-        btn.setGravity(Gravity.CENTER);
-        btn.setSingleLine(true);
-        btn.setTextSize(12.2f);
-        btn.setTypeface(AppTypography.semiBold(activity));
-        btn.setTextColor(0xF2F6F9FF);
-        int rgb = palette[0] & 0x00FFFFFF;
-        GradientDrawable glassPill = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{(0x2A << 24) | rgb, (0x14 << 24) | rgb}
-        );
-        glassPill.setCornerRadius(dpInt(dp, 999));
-        glassPill.setStroke(Math.max(1, (int) (0.75f * dp + 0.5f)), (0x4A << 24) | rgb);
-        btn.setBackground(glassPill);
-        btn.setClickable(true);
-        EliteUiComponents.attachPressPhysics(btn, 0.96f);
-        btn.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dpInt(dp, 38)));
-        return btn;
+    private static TextView homeButton(Activity activity, String label, boolean primary) {
+        TextView text = new TextView(activity);
+        text.setText(label);
+        text.setTextColor(primary ? 0xFF0A1426 : EliteUiComponents.COL_INK);
+        text.setTypeface(AppTypography.semiBold(activity));
+        text.setTextSize(14f);
+        text.setGravity(Gravity.CENTER);
+        return text;
     }
 
-    /**
-     * Luxury Smoked-Obsidian Crystal Key for the 4 Home AI Studio Quick Tools:
-     * deep dark crystal tile + subtle internal jewel aura + hairline jewel rim + glowing vector glyph.
-     */
+    private static View homeAction(Activity activity, float dp, TextView label, boolean primary,
+                                   View.OnClickListener listener) {
+        LinearLayout button = new LinearLayout(activity);
+        button.setGravity(Gravity.CENTER);
+        button.setPadding(dpInt(dp, 8), dpInt(dp, 10), dpInt(dp, 8), dpInt(dp, 10));
+        button.setMinimumHeight(dpInt(dp, 50));
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                primary ? new int[]{0xFFFFFFFF, 0xFFDCE9FF} : new int[]{0x21D9E7FF, 0x0CDEEAFF});
+        bg.setCornerRadius(dpInt(dp, 26));
+        bg.setStroke(Math.max(1, Math.round(.7f * dp)), primary ? 0xBFFFFFFF : 0x3DB9D9FF);
+        button.setBackground(bg);
+        button.setOnClickListener(listener);
+        button.setFocusable(true);
+        EliteUiComponents.attachPressPhysics(button, .96f);
+        View glyph = new EliteUiComponents.PureGlyphView(activity,
+                primary ? EliteUiComponents.ICON_VOICE_WAVE : EliteUiComponents.ICON_VIEWFINDER,
+                18, label.getCurrentTextColor());
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dpInt(dp, 18), dpInt(dp, 18));
+        iconLp.setMarginEnd(dpInt(dp, 7));
+        button.addView(glyph, iconLp);
+        button.addView(label);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+        if (primary) lp.setMarginEnd(dpInt(dp, 10));
+        button.setLayoutParams(lp);
+        return button;
+    }
+
+    // Quick tools in the photo studio.
     private static final class CrystalKeyDrawable extends Drawable {
         private final float radiusPx;
         private final float strokePx;
@@ -1011,18 +914,6 @@ public final class ModernShellRenderer {
         return tile;
     }
 
-    public static LinearLayout createBentoTriggerWrapper(Activity activity, float dp, int glowColor) {
-        LinearLayout card = new LinearLayout(activity);
-        card.setOrientation(LinearLayout.VERTICAL);
-        EliteUiComponents.BentoAtmosphereDrawable.attach(
-                card, dp, EliteUiComponents.COL_CARD_RADIUS_DP, glowColor, 0.12f, 0.16f, 0.24f);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, 0, 0, dpInt(dp, 12));
-        card.setLayoutParams(lp);
-        return card;
-    }
-
     public static TileRefs createChromaticTileCardWithRefs(Activity activity, float dp, int iconType, int[] palette,
                                                            String title, String subtitle, View.OnClickListener onClick) {
         TileRefs refs = new TileRefs();
@@ -1089,6 +980,22 @@ public final class ModernShellRenderer {
     public static LinearLayout createChromaticSwitchRow(final Activity activity, float dp, int iconType, int[] palette,
                                                         String title, String subtitle, final String prefKey,
                                                         boolean defaultValue, boolean showDivider) {
+        boolean initial = GeminiPowerService.isPrefEnabled(activity, prefKey, defaultValue);
+        final EliteUiComponents.PrecisionSwitchView sw = new EliteUiComponents.PrecisionSwitchView(activity, initial);
+        sw.setOnToggleListener(new EliteUiComponents.PrecisionSwitchView.OnToggleListener() {
+            @Override
+            public void onToggle(boolean checked) {
+                GeminiPowerService.setPrefEnabled(activity, prefKey, checked);
+                GeminiPowerService.performHaptic(activity);
+                GeminiPowerService.reloadTriggerConfigs();
+            }
+        });
+        return switchRow(activity, dp, iconType, palette, title, subtitle, sw, showDivider);
+    }
+
+    static LinearLayout switchRow(Activity activity, float dp, int iconType, int[] palette,
+                                  String title, String subtitle, EliteUiComponents.PrecisionSwitchView sw,
+                                  boolean showDivider) {
         LinearLayout wrapper = new LinearLayout(activity);
         wrapper.setOrientation(LinearLayout.VERTICAL);
 
@@ -1117,29 +1024,9 @@ public final class ModernShellRenderer {
         col.addView(tvS);
         row.addView(col);
 
-        boolean initial = GeminiPowerService.isPrefEnabled(activity, prefKey, defaultValue);
-        final EliteUiComponents.PrecisionSwitchView sw = new EliteUiComponents.PrecisionSwitchView(activity, initial);
-        sw.setOnToggleListener(new EliteUiComponents.PrecisionSwitchView.OnToggleListener() {
-            @Override
-            public void onToggle(boolean checked) {
-                GeminiPowerService.setPrefEnabled(activity, prefKey, checked);
-                GeminiPowerService.performHaptic(activity);
-                GeminiPowerService.reloadTriggerConfigs();
-            }
-        });
+        sw.setContentDescription(title);
         row.addView(sw);
-
-        row.setClickable(true);
-        row.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                boolean next = !sw.isChecked();
-                sw.setChecked(next, true);
-                GeminiPowerService.setPrefEnabled(activity, prefKey, next);
-                GeminiPowerService.performHaptic(activity);
-                GeminiPowerService.reloadTriggerConfigs();
-            }
-        });
+        row.setOnClickListener(v -> sw.performClick());
         wrapper.addView(row);
         if (showDivider) {
             wrapper.addView(createDivider(activity, dpInt(dp, 68)));
@@ -1196,6 +1083,13 @@ public final class ModernShellRenderer {
     public static LinearLayout createChromaticCollapsibleSheet(final Activity activity, float dp, int iconType, int[] palette,
                                                                String title, String summary, boolean startExpanded,
                                                                final View innerContent) {
+        return createChromaticCollapsibleSheet(activity, dp, iconType, palette, title, summary,
+                startExpanded, innerContent, null);
+    }
+
+    static LinearLayout createChromaticCollapsibleSheet(Activity activity, float dp, int iconType, int[] palette,
+                                                        String title, String summary, boolean startExpanded,
+                                                        View innerContent, Runnable onOpen) {
         LinearLayout sheet = new LinearLayout(activity);
         sheet.setOrientation(LinearLayout.VERTICAL);
         EliteUiComponents.MachinedGlassDrawable.attachSpatial(sheet, dp, EliteUiComponents.COL_CARD_RADIUS_DP, false);
@@ -1225,13 +1119,16 @@ public final class ModernShellRenderer {
         TextView tvS = new TextView(activity);
         tvS.setText(summary);
         AppTypography.applyBody(tvS);
-        tvS.setTextColor(EliteUiComponents.COL_CYAN_ICE);
+        tvS.setTextColor(EliteUiComponents.COL_SECONDARY);
+        tvS.setPadding(0, dpInt(dp, 2), 0, 0);
         txt.addView(tvS);
         hdr.addView(txt);
 
         final TextView tvArrow = new TextView(activity);
-        tvArrow.setText(startExpanded ? "▾" : "›");
-        tvArrow.setTextSize(18f);
+        tvArrow.setText(startExpanded ? "−" : "+");
+        tvArrow.setTextSize(21f);
+        tvArrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        hdr.setStateDescription(startExpanded ? "Развёрнуто" : "Свёрнуто");
         tvArrow.setTextColor(EliteUiComponents.COL_SECONDARY);
         hdr.addView(tvArrow);
 
@@ -1246,7 +1143,12 @@ public final class ModernShellRenderer {
                 boolean open = innerContent.getVisibility() != View.VISIBLE;
                 innerContent.setVisibility(open ? View.VISIBLE : View.GONE);
                 div.setVisibility(open ? View.VISIBLE : View.GONE);
-                tvArrow.setText(open ? "▾" : "›");
+                tvArrow.setText(open ? "−" : "+");
+                hdr.setStateDescription(open ? "Развёрнуто" : "Свёрнуто");
+                if (open) {
+                    if (onOpen != null) onOpen.run();
+                    revealExpandedSheet(sheet, dp);
+                }
             }
         });
 
@@ -1257,6 +1159,24 @@ public final class ModernShellRenderer {
         return sheet;
     }
 
+    // Let the expanded controls clear the floating navigation dock, keeping the heading visible.
+    private static void revealExpandedSheet(LinearLayout sheet, float dp) {
+        sheet.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View view, int l, int t, int r, int b,
+                                                 int oldL, int oldT, int oldR, int oldB) {
+                view.removeOnLayoutChangeListener(this);
+                if (!view.isShown() || !(view.getParent() instanceof ViewGroup)) return;
+                ViewGroup page = (ViewGroup) view.getParent();
+                if (!(page.getParent() instanceof android.widget.ScrollView)) return;
+                android.widget.ScrollView scroll = (android.widget.ScrollView) page.getParent();
+                int visibleBottom = scroll.getScrollY() + scroll.getHeight() - page.getPaddingBottom();
+                int offset = Math.min(b - visibleBottom, t - scroll.getScrollY() - dpInt(dp, 8));
+                if (offset > 0) scroll.post(() -> {
+                    if (view.isShown()) scroll.smoothScrollBy(0, offset);
+                });
+            }
+        });
+    }
     public static LinearLayout createSupportIdCopyPill(final Activity activity, float dp,
                                                        final String supportCode, final View.OnClickListener onClick) {
         LinearLayout pill = new LinearLayout(activity);
@@ -1287,6 +1207,198 @@ public final class ModernShellRenderer {
         copyGlyph.setLayoutParams(cgLp);
         pill.addView(copyGlyph);
         return pill;
+    }
+
+    /**
+     * Prominent Style Studio Showcase Card placed on Home and Lab tabs so users immediately
+     * discover the 56 Chibi Anime icons, Ultra S, Liquid Glass, Home Screen widgets, Wallpapers & Fonts.
+     */
+    public static LinearLayout buildStyleStudioShowcaseCard(final Activity activity, float dp,
+                                                            boolean compact, final int requestCode) {
+        LinearLayout card = new LinearLayout(activity);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setClipChildren(false);
+        card.setClipToPadding(false);
+        int padV = dpInt(dp, compact ? 15 : 17);
+        int padH = dpInt(dp, 16);
+        card.setPadding(padH, padV, padH, padV);
+        EliteUiComponents.BentoAtmosphereDrawable.attach(
+                card, dp, EliteUiComponents.COL_CARD_RADIUS_DP,
+                EliteUiComponents.PAL_AMETHYST[2], 0.85f, 0.14f, 0.30f);
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cardLp.setMargins(0, dpInt(dp, compact ? 4 : 2), 0, dpInt(dp, compact ? 14 : 16));
+        card.setLayoutParams(cardLp);
+        card.setClickable(true);
+        EliteUiComponents.attachPressPhysics(card, 0.985f);
+
+        java.util.function.BiConsumer<Integer, Boolean> openStudio = (targetPage, forceAnime) -> {
+            Intent intent = new Intent(activity, PersonalizationActivity.class);
+            intent.putExtra(PersonalizationActivity.EXTRA_PAGE, targetPage);
+            if (forceAnime) intent.putExtra(PersonalizationActivity.EXTRA_ANIME_PACK, true);
+            activity.startActivityForResult(intent, requestCode);
+        };
+
+        // Collapsible drawer holds the 5-icon preview tray + 4 section jump pills (collapsed by default on Home)
+        final LinearLayout drawer = new LinearLayout(activity);
+        drawer.setOrientation(LinearLayout.VERTICAL);
+        final boolean startOpen = !compact;
+        drawer.setVisibility(startOpen ? View.VISIBLE : View.GONE);
+
+        // Header row: Chromatic icon + Title/Subtitle on left, "Открыть ›" pill + expand toggle on right
+        LinearLayout topRow = new LinearLayout(activity);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        topRow.addView(new EliteUiComponents.ChromaticSquircleIconView(
+                activity, EliteUiComponents.ICON_PALETTE_GLASS, compact ? 36 : 38, EliteUiComponents.PAL_AMETHYST));
+
+        LinearLayout titleCol = new LinearLayout(activity);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams tcLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        tcLp.setMargins(dpInt(dp, 13), 0, dpInt(dp, 10), 0);
+        titleCol.setLayoutParams(tcLp);
+
+        TextView tvTitle = new TextView(activity);
+        tvTitle.setText("Студия стиля");
+        AppTypography.applyRowTitle(tvTitle);
+        if (!compact) tvTitle.setTextSize(17.5f);
+        tvTitle.setSingleLine(true);
+        titleCol.addView(tvTitle);
+
+        TextView tvSub = new TextView(activity);
+        tvSub.setText("73 аниме-значка · Клавиатура · Ультра S");
+        AppTypography.applyBody(tvSub);
+        tvSub.setTextColor(EliteUiComponents.COL_SECONDARY);
+        tvSub.setSingleLine(true);
+        tvSub.setEllipsize(TextUtils.TruncateAt.END);
+        tvSub.setPadding(0, dpInt(dp, 2), 0, 0);
+        titleCol.addView(tvSub);
+        topRow.addView(titleCol);
+
+        TextView openPill = new TextView(activity);
+        openPill.setText("Открыть ›");
+        openPill.setTextSize(12.0f);
+        openPill.setTypeface(AppTypography.semiBold(activity));
+        openPill.setTextColor(EliteUiComponents.COL_CYAN_ICE);
+        openPill.setSingleLine(true);
+        openPill.setPadding(dpInt(dp, 11), dpInt(dp, 6), dpInt(dp, 11), dpInt(dp, 6));
+        GradientDrawable pillBg = new GradientDrawable();
+        pillBg.setCornerRadius(dpInt(dp, 999));
+        pillBg.setColor(0x22A7DFFF);
+        pillBg.setStroke(Math.max(1, (int) (0.75f * dp + 0.5f)), 0x48A7DFFF);
+        openPill.setBackground(pillBg);
+        openPill.setClickable(true);
+        EliteUiComponents.attachPressPhysics(openPill, 0.94f);
+        openPill.setOnClickListener(v -> {
+            HapticEngine.playClick(activity, v);
+            openStudio.accept(PersonalizationActivity.LAYOUT, false);
+        });
+        topRow.addView(openPill);
+
+        final TextView tvExpand = new TextView(activity);
+        tvExpand.setText(startOpen ? "−" : "+");
+        tvExpand.setTextSize(20f);
+        tvExpand.setTextColor(EliteUiComponents.COL_SECONDARY);
+        tvExpand.setPadding(dpInt(dp, 10), 0, dpInt(dp, 2), 0);
+        tvExpand.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        topRow.addView(tvExpand);
+
+        card.setStateDescription(startOpen ? "Развёрнуто" : "Свёрнуто");
+        card.setOnClickListener(v -> {
+            HapticEngine.playDockTick(activity, v);
+            boolean next = drawer.getVisibility() != View.VISIBLE;
+            drawer.setVisibility(next ? View.VISIBLE : View.GONE);
+            tvExpand.setText(next ? "−" : "+");
+            card.setStateDescription(next ? "Развёрнуто" : "Свёрнуто");
+        });
+        card.addView(topRow);
+
+        // Live Visual Preview Tray: 5 real Chibi Anime icons inside collapsible drawer
+        LinearLayout previewTray = new LinearLayout(activity);
+        previewTray.setOrientation(LinearLayout.HORIZONTAL);
+        previewTray.setGravity(Gravity.CENTER);
+        previewTray.setPadding(dpInt(dp, 8), dpInt(dp, 9), dpInt(dp, 8), dpInt(dp, 9));
+        GradientDrawable trayBg = new GradientDrawable();
+        trayBg.setCornerRadius(dpInt(dp, 16));
+        trayBg.setColor(0x36070B16);
+        trayBg.setStroke(Math.max(1, (int) (0.75f * dp + 0.5f)), 0x1EFFFFFF);
+        previewTray.setBackground(trayBg);
+        LinearLayout.LayoutParams ptLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        ptLp.setMargins(0, dpInt(dp, 12), 0, dpInt(dp, 10));
+        previewTray.setLayoutParams(ptLp);
+        previewTray.setClickable(true);
+        EliteUiComponents.attachPressPhysics(previewTray, 0.97f);
+        previewTray.setOnClickListener(v -> {
+            HapticEngine.playClick(activity, v);
+            openStudio.accept(PersonalizationActivity.ICONS, true);
+        });
+
+        String[] sampleIconNames = new String[]{
+                "anime_mecha_cobalt",
+                "anime_pirate_captain",
+                "anime_ai",
+                "anime_camera",
+                "anime_peek_bunny"
+        };
+        int iconH = dpInt(dp, compact ? 44 : 48);
+        for (int i = 0; i < sampleIconNames.length; i++) {
+            int resId = activity.getResources().getIdentifier(
+                    sampleIconNames[i], "drawable", activity.getPackageName());
+            if (resId == 0) continue;
+            ImageView iv = new ImageView(activity);
+            iv.setImageResource(resId);
+            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            LinearLayout.LayoutParams ivLp = new LinearLayout.LayoutParams(0, iconH, 1f);
+            ivLp.setMargins(dpInt(dp, 3), 0, dpInt(dp, 3), 0);
+            iv.setLayoutParams(ivLp);
+            previewTray.addView(iv);
+        }
+        drawer.addView(previewTray);
+
+        // 4 Quick-Jump Deep-Link Pills: Аниме 73 | Клава | Экран | Обои
+        LinearLayout navRow = new LinearLayout(activity);
+        navRow.setOrientation(LinearLayout.HORIZONTAL);
+        navRow.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dpInt(dp, 36)));
+
+        String[] labels = new String[]{"Аниме 73", "Клава", "Экран", "Обои"};
+        int[] pages = new int[]{
+                PersonalizationActivity.ICONS,
+                PersonalizationActivity.KEYBOARD,
+                PersonalizationActivity.LAYOUT,
+                PersonalizationActivity.WALLPAPER
+        };
+        for (int i = 0; i < labels.length; i++) {
+            final int targetPage = pages[i];
+            final boolean isAnimePill = (i == 0);
+            TextView chip = new TextView(activity);
+            chip.setText(labels[i]);
+            chip.setGravity(Gravity.CENTER);
+            chip.setSingleLine(true);
+            chip.setTextSize(11.8f);
+            chip.setTypeface(AppTypography.semiBold(activity));
+            chip.setTextColor(isAnimePill ? 0xFFF4E8FF : EliteUiComponents.COL_INK);
+            GradientDrawable cBg = new GradientDrawable();
+            cBg.setCornerRadius(dpInt(dp, 11));
+            cBg.setColor(isAnimePill ? 0x3A9B6BFF : 0x1AFFFFFF);
+            cBg.setStroke(Math.max(1, (int) (0.75f * dp + 0.5f)), isAnimePill ? 0x62C4A0FF : 0x22FFFFFF);
+            chip.setBackground(cBg);
+            chip.setClickable(true);
+            EliteUiComponents.attachPressPhysics(chip, 0.94f);
+            chip.setOnClickListener(v -> {
+                HapticEngine.playClick(activity, v);
+                openStudio.accept(targetPage, isAnimePill);
+            });
+            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+            cLp.setMargins(i == 0 ? 0 : dpInt(dp, 4), 0, i == labels.length - 1 ? 0 : dpInt(dp, 4), 0);
+            chip.setLayoutParams(cLp);
+            navRow.addView(chip);
+        }
+        drawer.addView(navRow);
+        card.addView(drawer);
+        return card;
     }
 
     private static View createLed(Activity activity, float dp, int color, int sizeDp) {

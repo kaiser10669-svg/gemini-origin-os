@@ -34,7 +34,9 @@ import org.json.JSONObject;
  */
 public final class AppUpdateManager {
 
-    public static final String MANIFEST_URL = "https://kaistudio.ru/dl/gemini-latest.json";
+    public static final String MANIFEST_URL = BuildFlavor.IS_LITE
+            ? "https://kaistudio.ru/dl/gemini-lite-latest.json"
+            : "https://kaistudio.ru/dl/gemini-latest.json";
     private static final String ALLOWED_APK_PREFIX = "https://kaistudio.ru/dl/";
     private static final String PREFS_NAME = "gemini_update_prefs";
     public static final String PREF_AUTO_CHECK = "pref_auto_check_updates";
@@ -482,7 +484,7 @@ public final class AppUpdateManager {
                 String host = Settings.Global.getString(context.getContentResolver(), "private_dns_specifier");
                 if ("hostname".equalsIgnoreCase(mode) && host != null && !host.trim().isEmpty()) {
                     return prefix + ": не отвечает ваш Частный DNS (" + host.trim()
-                            + "). Отключите или смените DNS во вкладке Лаборатория.";
+                            + "). Отключите или смените DNS в разделе «Частный DNS».";
                 }
             } catch (Throwable ignored) {
             }

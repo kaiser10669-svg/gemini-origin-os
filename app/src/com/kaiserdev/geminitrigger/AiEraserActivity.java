@@ -87,6 +87,11 @@ public class AiEraserActivity extends Activity {
     // UI References
     private AiEraserCanvasView canvasView;
     private LinearLayout emptyStateCard;
+    private TextView emptyTitle;
+    private TextView emptyHint;
+    private boolean suiteReady;
+    private TextView usePrivacy;
+    private TextView openModels;
     private TextView tvFloatingHint;
     private LinearLayout modelDownloadPanel;
     private LinearLayout editorControlsPanel;
@@ -199,21 +204,36 @@ public class AiEraserActivity extends Activity {
 
     private void applyInitialToolFromIntent(Intent intent) {
         if (intent == null) return;
-        String tool = intent.getStringExtra(EXTRA_INITIAL_TOOL);
+        selectInitialTool(intent.getStringExtra(EXTRA_INITIAL_TOOL));
+    }
+
+    private void selectInitialTool(String tool) {
         if (tool == null || tool.isEmpty()) return;
         if (TOOL_PRIVACY.equals(tool)) {
+            emptyTitle.setText("Размытие");
+            emptyHint.setText("Выберите снимок и закрасьте то, что хотите скрыть.");
             applyStudioMode(AiPromptPresets.STUDIO_ERASER, false);
             applyPrivacyModeUi();
         } else if (TOOL_PEOPLE.equals(tool)) {
+            emptyTitle.setText("Убрать прохожих");
+            emptyHint.setText("Выберите снимок, затем отметьте людей для удаления.");
             applyStudioMode(AiPromptPresets.STUDIO_ERASER, false);
             applyModeUi(AiEraserCanvasView.MODE_PEOPLE, false);
         } else if (TOOL_SCENE.equals(tool)) {
+            emptyTitle.setText("Заменить фон");
+            emptyHint.setText("Выберите снимок, выделите главный объект и задайте новый фон.");
             applyStudioMode(AiPromptPresets.STUDIO_SCENE, false);
         } else if (TOOL_REPLACE.equals(tool)) {
+            emptyTitle.setText("Заменить объект");
+            emptyHint.setText("Выберите снимок и отметьте область, которую хотите изменить.");
             applyStudioMode(AiPromptPresets.STUDIO_REPLACE, false);
         } else if (TOOL_STYLE.equals(tool)) {
+            emptyTitle.setText("Изменить образ");
+            emptyHint.setText("Выберите портрет и попробуйте один из готовых стилей.");
             applyStudioMode(AiPromptPresets.STUDIO_STYLE, false);
         } else if (TOOL_SMART.equals(tool)) {
+            emptyTitle.setText("Умный ластик");
+            emptyHint.setText("Выберите снимок и коснитесь объекта для удаления.");
             applyStudioMode(AiPromptPresets.STUDIO_ERASER, false);
             applyModeUi(AiEraserCanvasView.MODE_SMART, false);
         }
@@ -289,6 +309,7 @@ public class AiEraserActivity extends Activity {
         topBar.setBackgroundColor(0xF00A0D15);
 
         TextView btnBack = createCircleIconBtn("‹");
+        btnBack.setContentDescription("Назад");
         btnBack.setTextSize(22f);
         btnBack.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -306,18 +327,19 @@ public class AiEraserActivity extends Activity {
         titleCol.setLayoutParams(tcLp);
 
         TextView tvTitle = new TextView(this);
-        tvTitle.setText("AI-Студия Pro");
+        tvTitle.setText("Фотостудия");
         tvTitle.setTextSize(15.5f);
         tvTitle.setTypeface(AppTypography.bold(this));
         tvTitle.setTextColor(EliteUiComponents.COL_INK);
         titleCol.addView(tvTitle);
 
         tvStatusTelemetry = new TextView(this);
-        tvStatusTelemetry.setText("AI-СТУДИЯ PRO · 100% ОФЛАЙН");
+        tvStatusTelemetry.setVisibility(View.GONE);
         tvStatusTelemetry.setTextSize(10.5f);
         tvStatusTelemetry.setTypeface(AppTypography.monoMedium(this));
         tvStatusTelemetry.setTextColor(EliteUiComponents.COL_SECONDARY);
         tvStatusTelemetry.setSingleLine(true);
+        tvStatusTelemetry.setEllipsize(android.text.TextUtils.TruncateAt.END);
         titleCol.addView(tvStatusTelemetry);
         topBar.addView(titleCol);
 
@@ -350,6 +372,7 @@ public class AiEraserActivity extends Activity {
         // Quick Share Button (instant send to Telegram / WhatsApp / etc.)
         btnShare = createCircleIconBtn("↗");
         btnShare.setTextSize(15.5f);
+        btnShare.setContentDescription("Поделиться снимком");
         LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(dpInt(34), dpInt(34));
         shLp.setMargins(0, 0, dpInt(6), 0);
         btnShare.setLayoutParams(shLp);
@@ -462,39 +485,27 @@ public class AiEraserActivity extends Activity {
         esLp.setMargins(dpInt(22), 0, dpInt(22), 0);
         emptyStateCard.setLayoutParams(esLp);
 
-        TextView esBadge = new TextView(this);
-        esBadge.setText("AI-СТУДИЯ PRO · ULTRA ✦ · 100% ОФЛАЙН");
-        esBadge.setTextSize(10.5f);
-        esBadge.setTypeface(AppTypography.monoSemiBold(this));
-        esBadge.setTextColor(EliteUiComponents.COL_CYAN_ICE);
-        esBadge.setPadding(dpInt(11), dpInt(4), dpInt(11), dpInt(4));
-        GradientDrawable esbBg = new GradientDrawable();
-        esbBg.setCornerRadius(dpInt(99));
-        esbBg.setColor(0x2038BDF8);
-        esBadge.setBackground(esbBg);
-        esBadge.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        emptyStateCard.addView(esBadge);
+        emptyStateCard.addView(new EliteUiComponents.ChromaticSquircleIconView(
+                this, EliteUiComponents.ICON_VIEWFINDER, 56, EliteUiComponents.PAL_SAPPHIRE));
+        emptyTitle = new TextView(this);
+        emptyTitle.setText("Открыть снимок");
+        emptyTitle.setGravity(Gravity.CENTER);
+        emptyTitle.setTextSize(22f);
+        emptyTitle.setTypeface(AppTypography.bold(this));
+        emptyTitle.setTextColor(EliteUiComponents.COL_INK);
+        emptyTitle.setPadding(0, dpInt(12), 0, dpInt(8));
+        emptyStateCard.addView(emptyTitle);
 
-        TextView esTitle = new TextView(this);
-        esTitle.setText(RomProfile.isColorOs(this)
-                ? "Офлайн AI-Студия Pro\nи мгновенный Блюр"
-                : "AI-Студия и Ластик\nкак на флагмане Vivo");
-        esTitle.setGravity(Gravity.CENTER);
-        esTitle.setTextSize(19.5f);
-        esTitle.setTypeface(AppTypography.bold(this));
-        esTitle.setTextColor(EliteUiComponents.COL_INK);
-        esTitle.setPadding(0, dpInt(12), 0, dpInt(8));
-        emptyStateCard.addView(esTitle);
+        emptyHint = new TextView(this);
+        emptyHint.setText("Удаляйте объекты, меняйте фон и скрывайте детали прямо на телефоне.");
+        emptyHint.setGravity(Gravity.CENTER);
+        AppTypography.applyBody(emptyHint);
+        emptyHint.setTextSize(14f);
+        emptyHint.setLineSpacing(dpInt(2), 1f);
+        emptyHint.setPadding(0, 0, 0, dpInt(21));
+        emptyStateCard.addView(emptyHint);
 
-        TextView esDesc = new TextView(this);
-        esDesc.setText("Стирайте лишнее и прохожих, переносите себя в космос или любую сцену, меняйте одежду и создавайте новые образы с сохранением лица. 100% офлайн на телефоне.");
-        esDesc.setGravity(Gravity.CENTER);
-        AppTypography.applyBody(esDesc);
-        esDesc.setPadding(0, 0, 0, dpInt(18));
-        emptyStateCard.addView(esDesc);
-
-        TextView btnPickBig = createPillBtn("Выбрать фото из Галереи", true);
+        TextView btnPickBig = createPillBtn("Выбрать фото", true);
         btnPickBig.setLayoutParams(new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dpInt(46)));
         btnPickBig.setOnClickListener(new View.OnClickListener() {
@@ -524,14 +535,14 @@ public class AiEraserActivity extends Activity {
         ));
 
         tvModelTitle = new TextView(this);
-        tvModelTitle.setText("Умный AI-пакет Pro (110.1 МБ)");
+        tvModelTitle.setText("Модели для обработки фото");
         tvModelTitle.setTextSize(14f);
         tvModelTitle.setTypeface(AppTypography.bold(this));
         tvModelTitle.setTextColor(EliteUiComponents.COL_INK);
         modelDownloadPanel.addView(tvModelTitle);
 
         tvModelStatus = new TextView(this);
-        tvModelStatus.setText("LaMa FFC Pro + Умный выбор (SlimSAM) + Прохожие (YOLOX). Скачивается 1 раз, затем работает 100% офлайн.");
+        tvModelStatus.setText("Для ластика, выделения объектов и поиска людей.");
         AppTypography.applyBody(tvModelStatus);
         tvModelStatus.setPadding(0, dpInt(3), 0, dpInt(10));
         modelDownloadPanel.addView(tvModelStatus);
@@ -568,6 +579,15 @@ public class AiEraserActivity extends Activity {
             }
         });
         modelDownloadPanel.addView(btnDownloadModel);
+        usePrivacy = createPillBtn("Размытие без загрузки", false);
+        LinearLayout.LayoutParams privacyLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dpInt(44));
+        privacyLp.topMargin = dpInt(8);
+        usePrivacy.setOnClickListener(v -> {
+            if (isBusy) return;
+            selectInitialTool(TOOL_PRIVACY);
+        });
+        modelDownloadPanel.addView(usePrivacy, privacyLp);
         bottomDock.addView(modelDownloadPanel);
 
         // 3b. Editor Controls Panel (shown when AI Suite is installed)
@@ -584,6 +604,7 @@ public class AiEraserActivity extends Activity {
         toolRow.setLayoutParams(toolLp);
 
         btnUndo = createMiniChip("↶");
+        btnUndo.setContentDescription("Отменить");
         btnUndo.setPadding(dpInt(12), dpInt(6), dpInt(12), dpInt(6));
         btnUndo.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -595,6 +616,7 @@ public class AiEraserActivity extends Activity {
         toolRow.addView(btnUndo);
 
         btnRedo = createMiniChip("↷");
+        btnRedo.setContentDescription("Повторить");
         btnRedo.setPadding(dpInt(12), dpInt(6), dpInt(12), dpInt(6));
         btnRedo.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -623,6 +645,33 @@ public class AiEraserActivity extends Activity {
         spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
         toolRow.addView(spacer);
 
+        openModels = createMiniChip("Модели");
+        openModels.setOnClickListener(v -> {
+            if (isBusy) return;
+            selectInitialTool(TOOL_SMART);
+        });
+        toolRow.addView(openModels);
+        if (RomProfile.isOriginOs(this)) {
+            TextView btnVivoNpu = createMiniChip("Vivo NPU");
+            btnVivoNpu.setTextColor(0xFF7DD3FC);
+            btnVivoNpu.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (isBusy) return;
+                    HapticEngine.playClick(AiEraserActivity.this, v);
+                    VivoNativeAiHelper.launchVivoNativeEraser(AiEraserActivity.this, getCurrentBitmap());
+                }
+            });
+            btnVivoNpu.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override
+                public boolean onLongClick(View v) {
+                    HapticEngine.playClick(AiEraserActivity.this, v);
+                    VivoNativeAiHelper.openVivoOfflineModelsScreen(AiEraserActivity.this);
+                    return true;
+                }
+            });
+            toolRow.addView(btnVivoNpu);
+        }
         btnUltraToggle = createMiniChip("Ultra ✦");
         btnUltraToggle.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -633,7 +682,7 @@ public class AiEraserActivity extends Activity {
                 } else {
                     useUltraDiffusion = !useUltraDiffusion;
                     refreshUltraToggleChip();
-                    Toast.makeText(AiEraserActivity.this,
+                    L10n.makeToast(AiEraserActivity.this,
                             useUltraDiffusion
                                     ? "Ultra AI ✦ ВКЛ: генеративная диффузия Realistic Vision 5.1"
                                     : "LaMa FFC Pro: быстрое удаление (~0.7 с)",
@@ -658,7 +707,7 @@ public class AiEraserActivity extends Activity {
                 HapticEngine.playClick(AiEraserActivity.this, v);
                 autoEraseEnabled = !autoEraseEnabled;
                 refreshAutoToggleChip();
-                Toast.makeText(AiEraserActivity.this,
+                L10n.makeToast(AiEraserActivity.this,
                         autoEraseEnabled
                                 ? "Авто-удаление ВКЛ: выделили объект → стирается сразу"
                                 : "Ручной режим: выделите несколько объектов и нажмите «Стереть»",
@@ -883,7 +932,7 @@ public class AiEraserActivity extends Activity {
                 } else {
                     canvasView.setFaceLockOverlayRect(preserveFace ? cachedFaceBoxImg : null);
                 }
-                Toast.makeText(AiEraserActivity.this,
+                L10n.makeToast(AiEraserActivity.this,
                         preserveFace
                                 ? "Сохранение лица ВКЛ: меняется одежда и мир, лицо остаётся вашим"
                                 : "Полная трансформация кадра (подходит для Аниме и худ. стилей)",
@@ -1518,21 +1567,21 @@ public class AiEraserActivity extends Activity {
         card.addView(tvBadge);
 
         TextView tvTitle = new TextView(this);
-        tvTitle.setText("Генеративный AI Ultra ✦");
+        tvTitle.setText("Модель Ultra");
         AppTypography.applyModalTitle(tvTitle);
         tvTitle.setPadding(0, dpInt(10), 0, dpInt(6));
         card.addView(tvTitle);
 
         TextView tvDesc = new TextView(this);
-        tvDesc.setText("Локальная генеративная модель Realistic Vision 5.1 (INT8 ONNX, ~1.23 ГБ) — работает 100% офлайн на телефоне. Открывает сразу 4 инструмента: Ultra-Ластик, замену фона («Я в космосе» и любые сцены), замену одежды/объектов и смену образа с сохранением лица.");
+        tvDesc.setText("Для замены фона, объектов, образов и точного удаления. Realistic Vision 5.1 занимает около 1,23 ГБ и работает на телефоне.");
         AppTypography.applyBody(tvDesc);
         tvDesc.setPadding(0, 0, 0, dpInt(12));
         card.addView(tvDesc);
 
         final TextView tvProg = new TextView(this);
         tvProg.setText(ready
-                ? "Готово к работе. Переключайте LaMa / Ultra ✦ одним нажатием прямо на экране студии."
-                : ("Осталось скачать: " + AiModelManager.formatSizeMb(missing) + " · Поддерживается пауза и докачка при обрыве Wi-Fi."));
+                ? "Модель загружена. Переключайте LaMa и Ultra в редакторе."
+                : "Загрузку можно приостановить и продолжить позже.");
         tvProg.setTextSize(12f);
         tvProg.setTypeface(AppTypography.medium(this));
         tvProg.setTextColor(EliteUiComponents.COL_PLATINUM);
@@ -1600,7 +1649,7 @@ public class AiEraserActivity extends Activity {
                         useUltraDiffusion = true;
                         refreshUltraToggleChip();
                         updateActionButtons();
-                        Toast.makeText(AiEraserActivity.this, message, Toast.LENGTH_LONG).show();
+                        L10n.makeToast(AiEraserActivity.this, message, Toast.LENGTH_LONG).show();
                         if (dialog.isShowing()) dialog.dismiss();
                     } else if (dialog.isShowing()) {
                         long rem = AiModelManager.getMissingUltraBytes(AiEraserActivity.this);
@@ -1663,7 +1712,7 @@ public class AiEraserActivity extends Activity {
                     AiModelManager.deleteUltraModels(AiEraserActivity.this);
                     useUltraDiffusion = false;
                     refreshUltraToggleChip();
-                    Toast.makeText(AiEraserActivity.this, "Пакет Ultra (1.23 ГБ) удалён", Toast.LENGTH_SHORT).show();
+                    L10n.makeToast(AiEraserActivity.this, "Пакет Ultra (1.23 ГБ) удалён", Toast.LENGTH_SHORT).show();
                     dialog.dismiss();
                 }
             });
@@ -1694,7 +1743,7 @@ public class AiEraserActivity extends Activity {
         if (dialog.getWindow() != null) {
             dialog.getWindow().setLayout(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         }
-        dialog.show();
+        L10n.show(dialog);
     }
 
     private void refreshBrushModeChips() {
@@ -1716,7 +1765,7 @@ public class AiEraserActivity extends Activity {
     private void updateFloatingHint() {
         if (tvFloatingHint == null) return;
         Bitmap cur = getCurrentBitmap();
-        if (cur == null || !AiModelManager.isSuiteReady(this)) {
+        if (cur == null || (!privacyModeActive && !suiteReady)) {
             tvFloatingHint.setVisibility(View.GONE);
             return;
         }
@@ -1725,45 +1774,43 @@ public class AiEraserActivity extends Activity {
             return;
         }
         if (canvasView != null && canvasView.isSplitCompareMode()) {
-            tvFloatingHint.setText("Двигайте шторку влево / вправо для сравнения «До / После»");
+            tvFloatingHint.setText("Двигайте разделитель для сравнения");
             return;
         }
         if (studioMode == AiPromptPresets.STUDIO_SCENE) {
             if (canvasView.hasMask()) {
-                tvFloatingHint.setText("Зелёный контур сохранится · Выберите сцену и нажмите «Создать»");
+                tvFloatingHint.setText("Выберите фон. Объект в зелёном контуре сохранится.");
             } else {
-                tvFloatingHint.setText("Нажмите «Авто-человек» или тапните на объект, который оставить");
+                tvFloatingHint.setText("Выделите объект, который хотите оставить");
             }
             return;
         } else if (studioMode == AiPromptPresets.STUDIO_REPLACE) {
             if (canvasView.hasMask()) {
-                tvFloatingHint.setText("Фиолетовая область изменится · Выберите пресет или свой запрос");
+                tvFloatingHint.setText("Выберите вариант замены или опишите свой");
             } else {
-                tvFloatingHint.setText("Тапните или закрасьте одежду, объект или небо для замены");
+                tvFloatingHint.setText("Выделите область для замены");
             }
             return;
         } else if (studioMode == AiPromptPresets.STUDIO_STYLE) {
             if (preserveFace) {
-                tvFloatingHint.setText("Лицо сохранится · Выберите образ (напр. «Я в космосе») и нажмите старт");
+                tvFloatingHint.setText("Выберите образ. Лицо сохранится.");
             } else {
-                tvFloatingHint.setText("Полная стилизация кадра · Выберите пресет или напишите свой мир");
+                tvFloatingHint.setText("Выберите стиль или опишите его");
             }
             return;
         }
 
         if (privacyModeActive) {
             if (canvasView.hasMask()) {
-                tvFloatingHint.setText(privacyMosaicStyle
-                        ? "Мозаика: нажмите «Скрыть» · мгновенно без ИИ"
-                        : "Приватный блюр: нажмите «Скрыть» · мгновенно без ИИ");
+                tvFloatingHint.setText("Нажмите «Скрыть», чтобы применить эффект");
             } else {
-                tvFloatingHint.setText("Закрасьте номер авто, карту или лицо · мгновенно без ИИ");
+                tvFloatingHint.setText("Закрасьте то, что нужно скрыть");
             }
             return;
         }
         if (activeMode == AiEraserCanvasView.MODE_SMART) {
             if (canvasView.hasMask()) {
-                tvFloatingHint.setText("Можно добавить ещё объект или нажать «Стереть»");
+                tvFloatingHint.setText("Добавьте ещё объект или нажмите «Стереть»");
             } else {
                 tvFloatingHint.setText("Нажмите на объект или обведите его кругом");
             }
@@ -1771,7 +1818,7 @@ public class AiEraserActivity extends Activity {
             int total = canvasView.getTotalPeopleCount();
             int sel = canvasView.getSelectedPeopleCount();
             if (total == 0) {
-                tvFloatingHint.setText("Люди в кадре не обнаружены · Попробуйте «Умный выбор»");
+                tvFloatingHint.setText("Люди не найдены. Попробуйте умный выбор.");
             } else {
                 tvFloatingHint.setText("Найдено людей: " + total + " · К удалению: " + sel + " (тап — переключить)");
             }
@@ -1807,11 +1854,10 @@ public class AiEraserActivity extends Activity {
 
     private void refreshModelPanel() {
         boolean ready = AiModelManager.isSuiteReady(this);
-        modelDownloadPanel.setVisibility(ready ? View.GONE : View.VISIBLE);
-        editorControlsPanel.setVisibility(ready ? View.VISIBLE : View.GONE);
+        suiteReady = ready;
         if (!ready) {
             long missing = AiModelManager.getMissingBytes(this);
-            btnDownloadModel.setText("Скачать AI-пакет Pro (" + AiModelManager.formatSizeMb(missing) + ")");
+            btnDownloadModel.setText("Скачать · " + AiModelManager.formatSizeMb(missing));
         } else {
             prewarmForCurrentImage();
         }
@@ -1852,7 +1898,7 @@ public class AiEraserActivity extends Activity {
             public void onComplete(boolean ok, String message) {
                 if (isFinishing() || isDestroyed()) return;
                 if (ok && AiModelManager.isSuiteReady(AiEraserActivity.this)) {
-                    Toast.makeText(AiEraserActivity.this, message, Toast.LENGTH_LONG).show();
+                    L10n.makeToast(AiEraserActivity.this, message, Toast.LENGTH_LONG).show();
                     refreshModelPanel();
                 } else {
                     long missing = AiModelManager.getMissingBytes(AiEraserActivity.this);
@@ -1923,7 +1969,7 @@ public class AiEraserActivity extends Activity {
                         }
                         if (!seg.ok || seg.maskBitmap == null) {
                             tvStatusTelemetry.setText(cur.getWidth() + "×" + cur.getHeight() + " · ОБЪЕКТ НЕ НАЙДЕН");
-                            Toast.makeText(AiEraserActivity.this,
+                            L10n.makeToast(AiEraserActivity.this,
                                     seg.error != null ? seg.error : "Попробуйте обвести объект точнее",
                                     Toast.LENGTH_SHORT).show();
                             updateFloatingHint();
@@ -1981,7 +2027,7 @@ public class AiEraserActivity extends Activity {
                         if (!sub.ok) {
                             tvStatusTelemetry.setText("ОШИБКА ВЫДЕЛЕНИЯ");
                             if (showEmptyToast) {
-                                Toast.makeText(AiEraserActivity.this,
+                                L10n.makeToast(AiEraserActivity.this,
                                         "Ошибка поиска: " + sub.error, Toast.LENGTH_SHORT).show();
                             }
                             updateFloatingHint();
@@ -1991,7 +2037,7 @@ public class AiEraserActivity extends Activity {
                         if (sub.subjectMask == null) {
                             tvStatusTelemetry.setText(cur.getWidth() + "×" + cur.getHeight() + " · ВЫДЕЛИТЕ ВРУЧНУЮ");
                             if (showEmptyToast) {
-                                Toast.makeText(AiEraserActivity.this,
+                                L10n.makeToast(AiEraserActivity.this,
                                         "Человек не найден — тапните на нужный объект или обведите его",
                                         Toast.LENGTH_SHORT).show();
                             }
@@ -2077,7 +2123,7 @@ public class AiEraserActivity extends Activity {
                             return;
                         }
                         if (!scan.ok) {
-                            Toast.makeText(AiEraserActivity.this,
+                            L10n.makeToast(AiEraserActivity.this,
                                     "Ошибка поиска людей: " + scan.error, Toast.LENGTH_LONG).show();
                             updateFloatingHint();
                             updateActionButtons();
@@ -2125,7 +2171,7 @@ public class AiEraserActivity extends Activity {
         try {
             startActivityForResult(Intent.createChooser(pick, "Выберите фото"), REQ_PICK_IMAGE);
         } catch (Throwable t) {
-            Toast.makeText(this, "Не удалось открыть выбор фото", Toast.LENGTH_SHORT).show();
+            L10n.makeToast(this, "Не удалось открыть выбор фото", Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -2188,7 +2234,7 @@ public class AiEraserActivity extends Activity {
                             canvasView.setFaceLockOverlayRect(null);
                             canvasView.setBitmaps(decoded, originalBitmap, true, false);
                             emptyStateCard.setVisibility(View.GONE);
-                            tvStatusTelemetry.setText(decoded.getWidth() + "×" + decoded.getHeight() + " · AI-СТУДИЯ PRO");
+                            tvStatusTelemetry.setText(decoded.getWidth() + " × " + decoded.getHeight());
                             updateFloatingHint();
                             updateActionButtons();
                             if (AiModelManager.isSuiteReady(AiEraserActivity.this)) {
@@ -2212,7 +2258,7 @@ public class AiEraserActivity extends Activity {
                             isBusy = false;
                             tvStatusTelemetry.setText("ОШИБКА ФОТО");
                             if (history.isEmpty()) emptyStateCard.setVisibility(View.VISIBLE);
-                            Toast.makeText(AiEraserActivity.this,
+                            L10n.makeToast(AiEraserActivity.this,
                                     "Ошибка чтения фото: " + (t.getMessage() != null ? t.getMessage() : "недоступно"),
                                     Toast.LENGTH_LONG).show();
                             updateActionButtons();
@@ -2315,7 +2361,7 @@ public class AiEraserActivity extends Activity {
             return;
         }
         if (!canvasView.hasMask()) {
-            Toast.makeText(this, "Закрасьте область, которую нужно скрыть", Toast.LENGTH_SHORT).show();
+            L10n.makeToast(this, "Закрасьте область, которую нужно скрыть", Toast.LENGTH_SHORT).show();
             return;
         }
         final Bitmap maskCopy = canvasView.copyMaskBitmap();
@@ -2325,13 +2371,12 @@ public class AiEraserActivity extends Activity {
         isBusy = true;
         canvasView.setProcessing(true);
         btnErase.setText(useMosaic ? "Мозаика..." : "Размытие...");
-        tvStatusTelemetry.setText(useMosaic ? "ПРИВАТНОСТЬ · МОЗАИКА..." : "ПРИВАТНОСТЬ · БЛЮР...");
+        tvStatusTelemetry.setText(useMosaic ? "Мозаика…" : "Размытие…");
         updateActionButtons();
 
         worker.execute(new Runnable() {
             @Override
             public void run() {
-                long t0 = SystemClock.elapsedRealtime();
                 Bitmap outBmp = null;
                 String err = null;
                 try {
@@ -2343,7 +2388,6 @@ public class AiEraserActivity extends Activity {
                 }
                 final Bitmap finalBmp = outBmp;
                 final String finalErr = err;
-                final long elapsedMs = Math.max(1L, SystemClock.elapsedRealtime() - t0);
                 main.post(new Runnable() {
                     @Override
                     public void run() {
@@ -2355,7 +2399,7 @@ public class AiEraserActivity extends Activity {
                         }
                         if (finalBmp == null) {
                             tvStatusTelemetry.setText("ОШИБКА ОБРАБОТКИ");
-                            Toast.makeText(AiEraserActivity.this,
+                            L10n.makeToast(AiEraserActivity.this,
                                     "Ошибка блюра: " + (finalErr != null ? finalErr : "неизвестно"),
                                     Toast.LENGTH_SHORT).show();
                             updateFloatingHint();
@@ -2368,10 +2412,7 @@ public class AiEraserActivity extends Activity {
                         AiSmartSegmenter.invalidateEmbeddingCache();
                         canvasView.clearDetectedPeople();
                         canvasView.setBitmaps(finalBmp, originalBitmap, false, true);
-                        tvStatusTelemetry.setText(String.format(Locale.US,
-                                "%d×%d · %s ЗА %d мс",
-                                finalBmp.getWidth(), finalBmp.getHeight(),
-                                useMosaic ? "МОЗАИКА" : "БЛЮР", elapsedMs));
+                        tvStatusTelemetry.setText(useMosaic ? "Мозаика готова" : "Размытие готово");
                         updateFloatingHint();
                         updateActionButtons();
                     }
@@ -2497,11 +2538,11 @@ public class AiEraserActivity extends Activity {
             return;
         }
         if (studioMode == AiPromptPresets.STUDIO_SCENE && !canvasView.hasMask()) {
-            Toast.makeText(this, "Нажмите «Авто-человек» или выделите объект, который оставить", Toast.LENGTH_SHORT).show();
+            L10n.makeToast(this, "Нажмите «Авто-человек» или выделите объект, который оставить", Toast.LENGTH_SHORT).show();
             return;
         }
         if (studioMode == AiPromptPresets.STUDIO_REPLACE && !canvasView.hasMask()) {
-            Toast.makeText(this, "Тапните или закрасьте область на фото для замены", Toast.LENGTH_SHORT).show();
+            L10n.makeToast(this, "Тапните или закрасьте область на фото для замены", Toast.LENGTH_SHORT).show();
             return;
         }
         if (!ProLicenseManager.canRunAiEraser(this)) {
@@ -2592,7 +2633,7 @@ public class AiEraserActivity extends Activity {
                         }
                         if (!res.ok || res.resultBitmap == null) {
                             tvStatusTelemetry.setText("ОШИБКА AI-СТУДИИ");
-                            Toast.makeText(AiEraserActivity.this,
+                            L10n.makeToast(AiEraserActivity.this,
                                     "Ошибка генерации: " + (res.errorMessage != null ? res.errorMessage : "неизвестно"),
                                     Toast.LENGTH_LONG).show();
                             updateFloatingHint();
@@ -2638,11 +2679,11 @@ public class AiEraserActivity extends Activity {
         }
         if (!AiModelManager.isLamaReady(this)) {
             refreshModelPanel();
-            Toast.makeText(this, "Сначала загрузите AI-пакет Pro", Toast.LENGTH_SHORT).show();
+            L10n.makeToast(this, "Сначала загрузите AI-пакет Pro", Toast.LENGTH_SHORT).show();
             return;
         }
         if (!canvasView.hasMask()) {
-            Toast.makeText(this, "Нажмите на объект или обведите его", Toast.LENGTH_SHORT).show();
+            L10n.makeToast(this, "Нажмите на объект или обведите его", Toast.LENGTH_SHORT).show();
             return;
         }
 
@@ -2706,7 +2747,7 @@ public class AiEraserActivity extends Activity {
                         }
                         if (!res.ok || res.resultBitmap == null) {
                             tvStatusTelemetry.setText("ОШИБКА ОБРАБОТКИ");
-                            Toast.makeText(AiEraserActivity.this,
+                            L10n.makeToast(AiEraserActivity.this,
                                     (runUltra ? "Ошибка Ultra AI: " : "Ошибка LaMa: ")
                                             + (res.errorMessage != null ? res.errorMessage : "неизвестно"),
                                     Toast.LENGTH_LONG).show();
@@ -2890,10 +2931,10 @@ public class AiEraserActivity extends Activity {
                         updateActionButtons();
                         if (finalOk) {
                             HapticEngine.playReactorIgnite(AiEraserActivity.this, true);
-                            Toast.makeText(AiEraserActivity.this,
+                            L10n.makeToast(AiEraserActivity.this,
                                     "Сохранено в Галерею (Pictures/KaiserAI)", Toast.LENGTH_LONG).show();
                         } else {
-                            Toast.makeText(AiEraserActivity.this,
+                            L10n.makeToast(AiEraserActivity.this,
                                     "Ошибка сохранения: " + finalErr, Toast.LENGTH_LONG).show();
                         }
                     }
@@ -2932,7 +2973,7 @@ public class AiEraserActivity extends Activity {
                         isBusy = false;
                         updateActionButtons();
                         if (finalErr != null) {
-                            Toast.makeText(AiEraserActivity.this, "Ошибка экспорта: " + finalErr, Toast.LENGTH_LONG).show();
+                            L10n.makeToast(AiEraserActivity.this, "Ошибка экспорта: " + finalErr, Toast.LENGTH_LONG).show();
                             return;
                         }
                         try {
@@ -2944,7 +2985,7 @@ public class AiEraserActivity extends Activity {
                             share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                             startActivity(Intent.createChooser(share, "Поделиться фото"));
                         } catch (Throwable t) {
-                            Toast.makeText(AiEraserActivity.this, "Нет приложения для отправки фото", Toast.LENGTH_SHORT).show();
+                            L10n.makeToast(AiEraserActivity.this, "Нет приложения для отправки фото", Toast.LENGTH_SHORT).show();
                         }
                     }
                 });
@@ -2961,6 +3002,19 @@ public class AiEraserActivity extends Activity {
 
     private void updateActionButtons() {
         boolean hasImg = getCurrentBitmap() != null;
+        // Blur and mosaic run on the CPU, even before the optional model download.
+        boolean localPrivacy = privacyModeActive && studioMode == AiPromptPresets.STUDIO_ERASER;
+        modelDownloadPanel.setVisibility(suiteReady || localPrivacy ? View.GONE : View.VISIBLE);
+        editorControlsPanel.setVisibility(hasImg && (suiteReady || localPrivacy) ? View.VISIBLE : View.GONE);
+        studioModeBar.setVisibility(suiteReady ? View.VISIBLE : View.GONE);
+        eraserModeBar.setVisibility(suiteReady && studioMode == AiPromptPresets.STUDIO_ERASER
+                ? View.VISIBLE : View.GONE);
+        openModels.setVisibility(!suiteReady && localPrivacy ? View.VISIBLE : View.GONE);
+        usePrivacy.setEnabled(!isBusy);
+        tvStatusTelemetry.setVisibility(hasImg || isBusy ? View.VISIBLE : View.GONE);
+        btnShare.setVisibility(hasImg ? View.VISIBLE : View.GONE);
+        btnSave.setVisibility(historyIndex > 0 ? View.VISIBLE : View.GONE);
+        btnCompare.setVisibility(historyIndex > 0 ? View.VISIBLE : View.GONE);
         boolean hasMask = canvasView != null && canvasView.hasMask();
         boolean ultraReady = AiModelManager.isUltraReady(this);
         boolean canUndo = !isBusy && (historyIndex > 0 || (canvasView != null && canvasView.canUndoMask()));
@@ -2996,6 +3050,7 @@ public class AiEraserActivity extends Activity {
         refreshCompareChip();
         setEnabledAlpha(btnShare, canShare);
         setEnabledAlpha(btnSave, canSave);
+        btnUltraToggle.setVisibility(studioMode == AiPromptPresets.STUDIO_ERASER && !privacyModeActive ? View.VISIBLE : View.GONE);
         setEnabledAlpha(btnClearMask, !isBusy && hasMask);
         setEnabledAlpha(btnAutoSubject, !isBusy && hasImg && AiModelManager.isPeopleReady(this));
         setEnabledAlpha(btnErase, canRunPrimary);

@@ -35,7 +35,7 @@ final class ScreenCaptureShareHelper {
     static void launchExternalAssistantApp(
             final Context context,
             String[] candidatePackages,
-            String[] voiceActivities,
+            Uri voiceUri,
             String customVoiceAction,
             final String missingToast
     ) {
@@ -58,27 +58,15 @@ final class ScreenCaptureShareHelper {
                 }
             }
         }
-        if (voiceActivities != null) {
-            for (String pkg : candidatePackages) {
-                for (String cls : voiceActivities) {
-                    try {
-                        Intent ai = new Intent();
-                        ai.setComponent(new ComponentName(pkg, cls));
-                        ai.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-                        if (ai.resolveActivity(pm) != null) {
-                            appCtx.startActivity(ai);
-                            return;
-                        }
-                    } catch (Throwable ignored) {
-                    }
-                }
-            }
-        }
         for (String pkg : candidatePackages) {
             try {
-                Intent assist = new Intent(Intent.ACTION_ASSIST);
+                // Keep voice links inside the selected app. Unsupported links fall
+                // through to its launcher, without opening a browser or another assistant.
+                Intent assist = voiceUri != null
+                        ? new Intent(Intent.ACTION_VIEW, voiceUri)
+                        : new Intent(Intent.ACTION_ASSIST).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
                 assist.setPackage(pkg);
-                assist.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                assist.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 if (assist.resolveActivity(pm) != null) {
                     appCtx.startActivity(assist);
                     return;
@@ -100,7 +88,7 @@ final class ScreenCaptureShareHelper {
         new Handler(Looper.getMainLooper()).post(new Runnable() {
             @Override
             public void run() {
-                android.widget.Toast.makeText(appCtx, missingToast, android.widget.Toast.LENGTH_SHORT).show();
+                L10n.makeToast(appCtx, missingToast, android.widget.Toast.LENGTH_SHORT).show();
             }
         });
     }

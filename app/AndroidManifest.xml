@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.kaiserdev.geminitrigger"
-    android:versionCode="64"
-    android:versionName="6.2.3-by-kaiser">
+    android:versionCode="81"
+    android:versionName="6.4.8-by-kaiser">
 
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="34" />
 
@@ -17,6 +17,7 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_LOCATION_EXTRA_COMMANDS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
@@ -25,6 +26,14 @@
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 
     <queries>
+        <package android:name="ru.kaistudio.aurora" />
+        <package android:name="ru.kaistudio.lumi" />
+        <package android:name="ru.kaistudio.anime" />
+        <package android:name="ru.kaistudio.animeheroes" />
+        <package android:name="com.bbk.launcher2" />
+        <package android:name="com.bbk.theme" />
+        <package android:name="rk.android.app.themedicons.vivo" />
+        <package android:name="rk.android.app.themedicons.vivo.beta" />
         <package android:name="com.google.android.googlequicksearchbox" />
         <package android:name="com.google.android.apps.bard" />
         <package android:name="com.openai.chatgpt" />
@@ -128,6 +137,8 @@
         <package android:name="com.aloha.browser" />
         <package android:name="com.vivaldi.browser" />
         <package android:name="com.android.vending" />
+        <package android:name="com.google.android.gms" />
+        <package android:name="com.google.android.gsf" />
         <package android:name="ru.vk.store" />
 
         <!-- Мессенджеры, почта и банки для OriginOS Push Booster -->
@@ -231,6 +242,43 @@
         <intent>
             <action android:name="android.intent.action.ASSIST" />
         </intent>
+        <!-- Additional individual review candidates, no broad package visibility -->
+        <package android:name="com.ss.android.ugc.live" />
+        <package android:name="com.youku.phone" />
+        <package android:name="com.qiyi.video" />
+        <package android:name="tv.danmaku.bili" />
+        <package android:name="com.sina.weibo" />
+        <package android:name="com.xingin.xhs" />
+        <package android:name="com.baidu.searchbox" />
+        <package android:name="com.alibaba.wireless" />
+        <package android:name="com.taobao.taobao" />
+        <package android:name="com.jingdong.app.mall" />
+        <package android:name="com.xunmeng.pinduoduo" />
+        <package android:name="com.dianping.v1" />
+        <package android:name="com.zhihu.android" />
+        <package android:name="com.ximalaya.ting.android" />
+        <package android:name="com.netease.cloudmusic" />
+        <package android:name="com.tencent.qqmusic" />
+        <package android:name="com.kugou.android" />
+        <package android:name="com.UCMobile" />
+        <package android:name="com.vivo.musicmixcard" />
+        <package android:name="com.vivo.healthwidget" />
+        <package android:name="com.vivo.favorite" />
+        <package android:name="com.vivo.livewallpaper.behaviorcity" />
+        <package android:name="com.vivo.livewallpaper.behaviormountain" />
+        <package android:name="com.vivo.livewallpaper.behaviorskylight" />
+        <intent>
+            <action android:name="org.adw.launcher.THEMES" />
+        </intent>
+        <intent>
+            <action android:name="com.novalauncher.THEME" />
+        </intent>
+        <intent>
+            <action android:name="com.anddoes.launcher.THEME" />
+        </intent>
+        <intent>
+            <action android:name="com.gau.go.launcherex.theme" />
+        </intent>
     </queries>
 
     <application
@@ -255,10 +303,49 @@
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
         <activity
+            android:name=".GlobalReviewActivity"
+            android:exported="false"
+            android:directBootAware="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+
+        <activity
+            android:name=".PushPermissionsActivity"
+            android:exported="false"
+            android:directBootAware="false"
+            android:windowSoftInputMode="adjustResize|stateHidden"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+
+        <activity
+            android:name=".FullGuideActivity"
+            android:exported="false"
+            android:directBootAware="false"
+            android:windowSoftInputMode="adjustResize|stateHidden"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+
+        <activity
+            android:name=".PersonalizationActivity"
+            android:label="KaiAssist · Aurora"
+            android:icon="@drawable/aurora_kai"
+            android:directBootAware="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.novalauncher.THEME" />
+                <action android:name="org.adw.launcher.THEMES" />
+                <action android:name="com.anddoes.launcher.THEME" />
+                <action android:name="com.teslacoilsw.launcher.THEME" />
+                <action android:name="com.gau.go.launcherex.theme" />
+                <action android:name="com.fede.launcher.THEME_ICONPACK" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <activity
             android:name=".InfoActivity"
             android:label="@string/app_name"
             android:icon="@mipmap/ic_launcher"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+            android:configChanges="keyboard|keyboardHidden|navigation"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -453,6 +540,18 @@
         </service>
 
         <service
+            android:name=".MobileNetworkTileService"
+            android:label="@string/mobile_net_tile_name"
+            android:icon="@drawable/ic_qs_dns"
+            android:directBootAware="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
             android:name=".GeminiPowerService"
             android:label="@string/a11y_name"
             android:description="@string/a11y_desc"
@@ -487,6 +586,24 @@
             android:name=".UpdateAlarmReceiver"
             android:enabled="true"
             android:exported="false" />
+
+        <receiver android:name=".GlassHome" android:label="Lumi · Экран 4 × 6" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/lumi_page" />
+        </receiver>
+        <receiver android:name=".GlassHome$Dock" android:label="Lumi · Панель 4 × 1" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/lumi_dock" />
+        </receiver>
+
+        <receiver android:name=".GlassHome$Wide" android:label="Lumi · Экран 5 × 9" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/lumi_page_5x9" />
+        </receiver>
+        <receiver android:name=".GlassHome$WideDock" android:label="Lumi · Панель 5 × 1" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/lumi_dock_5x9" />
+        </receiver>
 
         <receiver
             android:name=".KaiAssistWidgetProvider"
@@ -540,6 +657,19 @@
             android:name=".KaiserAssistSessionService"
             android:permission="android.permission.BIND_VOICE_INTERACTION"
             android:exported="false" />
+
+        <service
+            android:name=".KaiKeyboardService"
+            android:label="KaiКлавиатура"
+            android:permission="android.permission.BIND_INPUT_METHOD"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/kai_keyboard_method" />
+        </service>
 
         <provider
             android:name=".UpdateFileProvider"

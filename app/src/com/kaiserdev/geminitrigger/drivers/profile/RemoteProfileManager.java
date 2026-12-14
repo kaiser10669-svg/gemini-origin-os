@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import com.kaiserdev.geminitrigger.BootReceiver;
 import com.kaiserdev.geminitrigger.OnlineLogManager;
 import com.kaiserdev.geminitrigger.drivers.DeviceFingerprint;
 import com.kaiserdev.geminitrigger.drivers.OemDriverRegistry;
@@ -18,6 +19,8 @@ import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -131,8 +134,8 @@ public final class RemoteProfileManager {
 
         // 1. Parse validated cloud cache if present
         EffectiveDriverConfig cachedCfg = null;
-        File cache = getCacheFile(appCtx);
-        if (cache.exists() && cache.length() > 0L && cache.length() <= MAX_PROFILE_BYTES) {
+        File cache = BootReceiver.isUserStorageUnlocked(appCtx) ? getCacheFile(appCtx) : null;
+        if (cache != null && cache.exists() && cache.length() > 0L && cache.length() <= MAX_PROFILE_BYTES) {
             String cachedJson = readFileUtf8(cache);
             if (cachedJson != null) {
                 try {
@@ -283,7 +286,19 @@ public final class RemoteProfileManager {
         EXEC.execute(new Runnable() {
             @Override
             public void run() {
-                SharedPreferences sp = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+                // The accessibility service may connect before the first unlock after a reboot.
+                // ACTION_USER_UNLOCKED retries this without consuming the sync interval.
+                SharedPreferences sp;
+                try {
+                    if (!BootReceiver.isUserStorageUnlocked(appCtx)) {
+                        postCallback(callback, false, null, "Проверка после разблокировки");
+                        return;
+                    }
+                    sp = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+                } catch (IllegalStateException unavailable) {
+                    postCallback(callback, false, null, "Проверка после разблокировки");
+                    return;
+                }
                 long now = System.currentTimeMillis();
                 long lastSync = sp.getLong(KEY_LAST_SYNC_TS, 0L);
                 int failStreak = sp.getInt(KEY_FAIL_STREAK, 0);
@@ -311,19 +326,16 @@ public final class RemoteProfileManager {
                     }
 
                     int code = conn.getResponseCode();
-                    sp.edit()
-                            .putLong(KEY_LAST_SYNC_TS, now)
-                            .putLong(KEY_LAST_FAIL_TS, 0L)
-                            .putInt(KEY_FAIL_STREAK, 0)
-                            .apply();
-
-                    if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
+                    if (code == HttpURLConnection.HTTP_NOT_MODIFIED && !etag.isEmpty()
+                            && getCacheFile(appCtx).isFile()) {
+                        markSyncSuccessful(sp, now, etag);
                         Log.i(TAG, "HTTP 304 Not Modified (ETag=" + etag + ") — cache untouched");
                         OnlineLogManager.recordInfo(appCtx, "prof", "304_etag");
                         postCallback(callback, false, OemDriverRegistry.getActiveConfig(appCtx), "Профиль актуален (304)");
                         return;
                     }
                     if (code != HttpURLConnection.HTTP_OK) {
+                        markSyncFailed(sp, now, failStreak);
                         // Silent offline/404 fallback — never logs Error
                         Log.i(TAG, "HTTP " + code + " — keeping local profile");
                         OnlineLogManager.recordWarn(appCtx, "prof", "http_" + code);
@@ -334,6 +346,7 @@ public final class RemoteProfileManager {
 
                     String body = readStreamLimitedUtf8(conn.getInputStream(), MAX_PROFILE_BYTES);
                     if (body == null) {
+                        markSyncFailed(sp, now, failStreak);
                         postCallback(callback, false, OemDriverRegistry.getActiveConfig(appCtx), "Профиль отклонён (размер)");
                         return;
                     }
@@ -342,28 +355,22 @@ public final class RemoteProfileManager {
                     ProfileMerger.parseAndValidateRoot(body);
 
                     if (!writeAtomicCache(appCtx, body)) {
+                        markSyncFailed(sp, now, failStreak);
                         postCallback(callback, false, OemDriverRegistry.getActiveConfig(appCtx), "Ошибка записи кэша");
                         return;
                     }
 
                     String newEtag = conn.getHeaderField("ETag");
-                    if (newEtag != null && !newEtag.trim().isEmpty()) {
-                        sp.edit().putString(KEY_ETAG, newEtag.trim()).apply();
-                    }
-
                     EffectiveDriverConfig hot = hotReloadFromStorage(appCtx);
+                    markSyncSuccessful(sp, now, newEtag);
                     Log.i(TAG, "HTTP 200 OK (ETag=" + (newEtag != null ? newEtag.trim() : "none")
                             + ") -> atomic cache saved & hot-reloaded v" + hot.profileVersion);
                     OnlineLogManager.recordInfo(appCtx, "prof", "200_v" + hot.profileVersion);
                     postCallback(callback, true, hot, "Профиль обновлён до v" + hot.profileVersion);
                 } catch (Throwable silentOffline) {
                     // Exponential backoff + warn only on first failure in streak or manual check (0 Log.e!)
-                    int nextStreak = Math.min(10, failStreak + 1);
-                    sp.edit()
-                            .putLong(KEY_LAST_FAIL_TS, now)
-                            .putInt(KEY_FAIL_STREAK, nextStreak)
-                            .apply();
-                    if (forceManual || nextStreak == 1) {
+                    markSyncFailed(sp, now, failStreak);
+                    if (forceManual || failStreak == 0) {
                         OnlineLogManager.recordWarn(appCtx, "prof", "err:" + silentOffline.getClass().getSimpleName());
                     }
                     postCallback(callback, false, OemDriverRegistry.getActiveConfig(appCtx), "Офлайн · локальный профиль");
@@ -379,6 +386,17 @@ public final class RemoteProfileManager {
         });
     }
 
+    private static void markSyncSuccessful(SharedPreferences sp, long now, String etag) {
+        sp.edit().putLong(KEY_LAST_SYNC_TS, now)
+                .remove(KEY_LAST_FAIL_TS).remove(KEY_FAIL_STREAK)
+                .putString(KEY_ETAG, etag == null ? "" : etag.trim()).apply();
+    }
+
+    private static void markSyncFailed(SharedPreferences sp, long now, int streak) {
+        sp.edit().putLong(KEY_LAST_FAIL_TS, now)
+                .putInt(KEY_FAIL_STREAK, Math.min(10, streak + 1)).apply();
+    }
+
     private static boolean writeAtomicCache(Context appCtx, String content) {
         File dir = appCtx.getFilesDir();
         File tmp = new File(dir, CACHE_TMP_NAME);
@@ -390,17 +408,9 @@ public final class RemoteProfileManager {
             fos.getFD().sync();
             fos.close();
             fos = null;
-            if (target.exists() && !target.delete()) {
-                // fallback overwrite on platforms where renameTo does not replace
-            }
-            if (tmp.renameTo(target)) {
-                return true;
-            }
-            // Fallback copy if atomic rename failed
-            fos = new FileOutputStream(target, false);
-            fos.write(content.getBytes(StandardCharsets.UTF_8));
-            fos.getFD().sync();
-            tmp.delete();
+            // Same-directory rename keeps the previous profile intact on any write failure.
+            Files.move(tmp.toPath(), target.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             return true;
         } catch (Throwable ignored) {
             try {

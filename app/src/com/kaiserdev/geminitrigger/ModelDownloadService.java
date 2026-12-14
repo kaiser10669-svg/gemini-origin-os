@@ -236,13 +236,13 @@ public class ModelDownloadService extends Service {
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
         b.setSmallIcon(R.drawable.ic_qs_gemini)
-                .setContentTitle(title)
-                .setContentText(content)
+                .setContentTitle(L10n.tr(title))
+                .setContentText(L10n.tr(content))
                 .setContentIntent(openPi)
                 .setOnlyAlertOnce(true)
                 .setOngoing(true)
                 .setProgress(1000, permille, indeterminate)
-                .addAction(new Notification.Action.Builder(0, "Пауза", pausePi).build());
+                .addAction(new Notification.Action.Builder(0, L10n.tr("Пауза"), pausePi).build());
         return b.build();
     }
 
@@ -258,8 +258,8 @@ public class ModelDownloadService extends Service {
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
         b.setSmallIcon(R.drawable.ic_qs_gemini)
-                .setContentTitle(title)
-                .setContentText(content)
+                .setContentTitle(L10n.tr(title))
+                .setContentText(L10n.tr(content))
                 .setContentIntent(openPi)
                 .setAutoCancel(true);
         return b.build();
@@ -283,12 +283,12 @@ public class ModelDownloadService extends Service {
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
         b.setSmallIcon(R.drawable.ic_qs_gemini)
-                .setContentTitle(title)
-                .setContentText(content)
-                .setStyle(new Notification.BigTextStyle().bigText(content))
+                .setContentTitle(L10n.tr(title))
+                .setContentText(L10n.tr(content))
+                .setStyle(new Notification.BigTextStyle().bigText(L10n.tr(content)))
                 .setContentIntent(openPi)
                 .setAutoCancel(true)
-                .addAction(new Notification.Action.Builder(0, "Повторить", retryPi).build());
+                .addAction(new Notification.Action.Builder(0, L10n.tr("Повторить"), retryPi).build());
         return b.build();
     }
 }

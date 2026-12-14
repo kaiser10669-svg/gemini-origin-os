@@ -23,7 +23,7 @@ public class ProcessTextActivity extends Activity {
                 if (cm != null) {
                     cm.setPrimaryClip(ClipData.newPlainText("Gemini Query", text));
                 }
-                Toast.makeText(this, "Текст скопирован в буфер для Gemini", Toast.LENGTH_SHORT).show();
+                L10n.makeToast(this, "Текст скопирован в буфер для Gemini", Toast.LENGTH_SHORT).show();
                 GeminiPowerService.performHaptic(this);
                 shouldLaunch = true;
             }

@@ -62,6 +62,8 @@ public final class OriginOsDebloatEngine {
             "moe.shizuku.privileged.api",
             // Gemini by kaiser trigger loop
             "com.vivo.ai.copilot",
+            "com.vivo.ai.base.copilot",
+            "com.vivo.ai.copilot.shortcut.component",
             "com.vivo.agent",
             "com.vivo.SmartKey",
             "com.vivo.vtouch",
@@ -69,6 +71,8 @@ public final class OriginOsDebloatEngine {
             "com.vivo.quickpay",
             "com.vivo.pay",
             "com.vivo.aiengine",
+            "com.vivo.bluelm",
+            "com.vivo.aigc",
             "com.vivo.voicewakeup",
             "com.vivo.voicerecognition",
             "com.vivo.ai.gptagent",
@@ -93,6 +97,8 @@ public final class OriginOsDebloatEngine {
             "com.vivo.dr",
             "com.vivo.epm",
             "com.vivo.vms",
+            "com.vivo.musicwidgetmix",
+            "com.vivo.healthwidget",
             "com.vivo.pushservice",
             "com.vivo.secime.service",
             "com.vivo.easyshare",
@@ -172,7 +178,6 @@ public final class OriginOsDebloatEngine {
             "com.vivo.desktopstickers",
             "com.vivo.pcsuite",
             "com.vivo.email",
-            "com.vivo.musicwidgetmix",
             "com.vivo.browser.novel.widget",
             "com.vivo.healthcode",
             "com.xtc.originwidget",
@@ -332,7 +337,7 @@ public final class OriginOsDebloatEngine {
         }
 
         public int getTotalUndoAvailable() {
-            return Math.max(storedUndoCount, allDisabledKnown.size());
+            return storedUndoCount;
         }
     }
 
@@ -840,9 +845,10 @@ public final class OriginOsDebloatEngine {
                     Set<String> disabledSet = new LinkedHashSet<>(sp.getStringSet(KEY_DISABLED_HISTORY, Collections.<String>emptySet()));
                     Set<String> mutedSet = new LinkedHashSet<>(sp.getStringSet(KEY_MUTED_HISTORY, Collections.<String>emptySet()));
 
-                    // Also include any known debloat candidates currently disabled on device (e.g. if cleaned earlier via PC script)
-                    AuditReport report = scanSystem(context);
-                    disabledSet.addAll(report.allDisabledKnown);
+                    // Only roll back actions actually recorded by KaiAssist. A user or the
+                    // firmware may have intentionally disabled other listed packages.
+                    Set<String> pendingDisabled = new LinkedHashSet<>(disabledSet);
+                    Set<String> pendingMuted = new LinkedHashSet<>(mutedSet);
 
                     if (disabledSet.isEmpty() && mutedSet.isEmpty()) {
                         postComplete(callback, true, "Нет отключённых или замороженных пакетов для возврата.");
@@ -862,7 +868,7 @@ public final class OriginOsDebloatEngine {
                             ShizukuHelper.ExecResult res = ShizukuHelper.exec(cmd.toString());
                             if (res.stdout != null) {
                                 for (String line : res.stdout.split("\n")) {
-                                    if (line.trim().startsWith("EN:")) {
+                                    if (line.trim().startsWith("EN:") && pendingDisabled.remove(line.trim().substring(3))) {
                                         restoredCount++;
                                     }
                                 }
@@ -876,18 +882,21 @@ public final class OriginOsDebloatEngine {
                         StringBuilder cmd = new StringBuilder();
                         for (String pkg : mutedSet) {
                             cmd.append(buildUnmuteSnippet(pkg));
-                            unmutedCount++;
                         }
-                        ShizukuHelper.exec(cmd.toString());
+                        ShizukuHelper.ExecResult result = ShizukuHelper.exec(cmd.toString());
+                        if (result.stdout != null) for (String line : result.stdout.split("\n")) {
+                            if (line.trim().startsWith("UNMUTE:") && pendingMuted.remove(line.trim().substring(7))) unmutedCount++;
+                        }
                     }
 
                     sp.edit()
-                            .remove(KEY_DISABLED_HISTORY)
-                            .remove(KEY_MUTED_HISTORY)
+                            .putStringSet(KEY_DISABLED_HISTORY, pendingDisabled)
+                            .putStringSet(KEY_MUTED_HISTORY, pendingMuted)
                             .apply();
 
-                    postComplete(callback, true,
-                            "Откат выполнен: включено обратно " + restoredCount
+                    boolean complete = pendingDisabled.isEmpty() && pendingMuted.isEmpty();
+                    postComplete(callback, complete,
+                            (complete ? "Восстановлено " : "Часть изменений осталась. Восстановлено ") + restoredCount
                                     + " пакетов, сняты фоновые ограничения с " + unmutedCount + " служб.");
                 } catch (Throwable t) {
                     postComplete(callback, false, "Ошибка отката: " + t.getMessage());
@@ -897,6 +906,38 @@ public final class OriginOsDebloatEngine {
     }
 
     /** Toggles a single known package (disable/mute vs restore) with full anti-brick guards. */
+    /** Strict single-package action. A denied disable must not silently change other settings. */
+    static void switchReviewedPackage(Context context,String pkg,boolean disable,DebloatCallback callback) {
+        EXECUTOR.execute(() -> {
+            try {
+                if (!GlobalReviewActivity.canSwitch(pkg) || PROTECTED_PACKAGES.contains(pkg)
+                        || !ShizukuHelper.isBinderAlive() || !ShizukuHelper.hasPermission()) {
+                    postComplete(callback,false,"Изменение недоступно");
+                    return;
+                }
+                PackageInfo info=getPkgInfo(context.getPackageManager(),pkg);
+                if (info==null || info.applicationInfo==null || isSystemBound(info)
+                        || info.applicationInfo.enabled!=disable) {
+                    postComplete(callback,false,"Состояние изменилось или компонент связан с системой");
+                    return;
+                }
+                String operation=disable ? "disable-user" : "enable";
+                String expected=disable ? "-d" : "-e";
+                ShizukuHelper.ExecResult result=ShizukuHelper.exec("timeout 6 pm "+operation+" --user 0 "+pkg
+                        +" >/dev/null 2>&1; pm list packages "+expected+" --user 0 "+pkg);
+                boolean done=false;
+                if(result.stdout!=null) for(String line:result.stdout.split("\n")) {
+                    if(("package:"+pkg).equals(line.trim())) done=true;
+                }
+                if(done) {
+                    if(disable) saveHistory(context,Collections.singleton(pkg),Collections.emptySet());
+                    else removeFromHistory(context,pkg);
+                }
+                postComplete(callback,done,done ? (disable ? "Отключено" : "Включено") : "Система не подтвердила изменение");
+            } catch (Exception ex) { postComplete(callback,false,"Не удалось изменить состояние"); }
+        });
+    }
+
     public static void toggleSinglePackage(final Context context, final String pkg, final boolean restoreEnable,
                                            final DebloatCallback callback) {
         EXECUTOR.execute(new Runnable() {
@@ -921,12 +962,20 @@ public final class OriginOsDebloatEngine {
                     String label = getPackageLabel(pm, pkg);
                     if (restoreEnable) {
                         postProgress(callback, "Включение «" + label + "»...");
-                        StringBuilder cmd = new StringBuilder();
-                        if (!isBgMuteOnly && !isSystemBound(pi)) {
-                            cmd.append(buildEnableSnippet(pkg));
+                        boolean enable = !pi.applicationInfo.enabled && !isBgMuteOnly && !isSystemBound(pi);
+                        boolean unmute = context.getSharedPreferences(PREFS_NAME,Context.MODE_PRIVATE)
+                                .getStringSet(KEY_MUTED_HISTORY,Collections.emptySet()).contains(pkg);
+                        if (!enable && !unmute) {
+                            postComplete(callback,false,"Нет доступного действия для этого пакета.");
+                            return;
                         }
-                        cmd.append(buildUnmuteSnippet(pkg));
-                        ShizukuHelper.exec(cmd.toString());
+                        String cmd = (enable ? buildEnableSnippet(pkg) : "") + (unmute ? buildUnmuteSnippet(pkg) : "");
+                        ShizukuHelper.ExecResult result = ShizukuHelper.exec(cmd);
+                        List<String> lines = Arrays.asList((result.stdout == null ? "" : result.stdout).split("\n"));
+                        if ((enable && !lines.contains("EN:" + pkg)) || (unmute && !lines.contains("UNMUTE:" + pkg))) {
+                            postComplete(callback,false,"Система не подтвердила восстановление.");
+                            return;
+                        }
                         removeFromHistory(context, pkg);
                         postComplete(callback, true, "Восстановлено: " + label);
                         return;
@@ -998,16 +1047,16 @@ public final class OriginOsDebloatEngine {
     }
 
     private static String buildEnableSnippet(String pkg) {
-        return "cmd package install-existing " + pkg + " >/dev/null 2>&1; "
-                + "OUT=$(timeout 5 pm enable " + pkg + " 2>&1); "
-                + "case \"$OUT\" in *enabled*) echo \"EN:" + pkg + "\" ;; esac; ";
+        return "timeout 5 pm enable --user 0 " + pkg + " >/dev/null 2>&1; "
+                + "pm list packages -e --user 0 " + pkg + " | grep -Fxq 'package:" + pkg + "' && echo EN:" + pkg + "; ";
     }
 
     private static String buildUnmuteSnippet(String pkg) {
-        return "cmd appops set " + pkg + " RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1; "
-                + "cmd appops set " + pkg + " RUN_IN_BACKGROUND allow >/dev/null 2>&1; "
-                + "cmd appops set " + pkg + " POST_NOTIFICATION allow >/dev/null 2>&1; "
-                + "am set-standby-bucket " + pkg + " active >/dev/null 2>&1; ";
+        return "cmd appops set " + pkg + " RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1 && "
+                + "cmd appops set " + pkg + " RUN_IN_BACKGROUND allow >/dev/null 2>&1 && "
+                + "cmd appops set " + pkg + " POST_NOTIFICATION allow >/dev/null 2>&1 && "
+                + "am set-standby-bucket " + pkg + " active >/dev/null 2>&1 && "
+                + "echo UNMUTE:" + pkg + "; ";
     }
 
     private static void removeFromHistory(Context context, String pkg) {

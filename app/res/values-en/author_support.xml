@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="author_support_title">Thank the author</string>
+    <string name="author_support_summary">Non-commercial project · optional</string>
+    <string name="author_support_modal_title">KaiAssist · KAI Studio</string>
+    <string name="author_support_body">KaiAssist is a non-commercial project: every feature is open for everyone, with no ads and no subscriptions. If the app proved useful, you can leave feedback in Telegram or support development if you wish.</string>
+    <string name="author_support_terms">Any contribution is purely optional and unlocks no extra features.</string>
+    <string name="author_support_open">Say thanks via CloudTips ↗</string>
+    <string name="author_support_telegram">Message in Telegram @kaiStudi</string>
+    <string name="author_support_methods">SBP or card · You choose the amount</string>
+    <string name="author_support_browser_missing">A browser is needed to open the page. Install or enable a browser and try again.</string>
+</resources>

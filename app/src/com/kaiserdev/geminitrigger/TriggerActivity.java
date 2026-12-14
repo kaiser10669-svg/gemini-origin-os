@@ -259,6 +259,7 @@ public class TriggerActivity extends Activity {
                 @Override
                 public void run() {
                     try {
+                        if (ChatGptPowerSession.isChatGptService(appCtx)) return;
                         String gsaVis = "com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService";
                         ShizukuHelper.exec(appCtx, "cmd role add-role-holder --user 0 android.app.role.ASSISTANT com.google.android.googlequicksearchbox");
                         ShizukuHelper.exec(appCtx, "settings put secure voice_interaction_service " + gsaVis);
@@ -290,7 +291,7 @@ public class TriggerActivity extends Activity {
     public static void launchGeminiIntentOnly(final Context context, final boolean isLocked, final int invocationType, final int flags) {
         // 0. Guard against OEM reset of voice_interaction_service back to Jovi/Breeno (prevents infinite loop!)
         boolean googleVisActive = VoiceAssistInvoker.isGoogleVoiceInteractionActive(context);
-        if (!googleVisActive) {
+        if (!googleVisActive && !ChatGptPowerSession.isChatGptService(context)) {
             boolean restored = restoreGoogleAssistantSettingsIfPermitted(context);
             if (restored) {
                 googleVisActive = VoiceAssistInvoker.isGoogleVoiceInteractionActive(context);
@@ -383,7 +384,9 @@ public class TriggerActivity extends Activity {
                 SETTINGS_EXECUTOR.execute(new Runnable() {
                     @Override
                     public void run() {
-                        ShizukuHelper.exec("input keyevent 219");
+                        if (VoiceAssistInvoker.isGoogleVoiceInteractionActive(context)) {
+                            ShizukuHelper.exec("input keyevent 219");
+                        }
                     }
                 });
                 lastLaunchState = "shizuku_assist_key";
@@ -451,6 +454,7 @@ public class TriggerActivity extends Activity {
         KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
         boolean isLocked = km != null && km.isKeyguardLocked();
         Intent in = getIntent();
+        final boolean fromVoiceTile = in != null && in.getBooleanExtra("from_voice_tile", false);
         final int invType = in != null
                 ? in.getIntExtra("inv_type", VoiceAssistInvoker.DEFAULT_INVOCATION_TYPE)
                 : VoiceAssistInvoker.DEFAULT_INVOCATION_TYPE;
@@ -467,7 +471,11 @@ public class TriggerActivity extends Activity {
             MAIN_HANDLER.postDelayed(new Runnable() {
                 @Override
                 public void run() {
-                    launchGeminiOverlay(appCtx, invType, flags);
+                    if (fromVoiceTile) {
+                        GeminiPowerService.launchVoiceShortcut(appCtx, "tile_voice");
+                    } else {
+                        launchGeminiOverlay(appCtx, invType, flags);
+                    }
                 }
             }, 50L);
             return;

@@ -74,6 +74,7 @@ public final class OriginOsTweaksEngine {
     public static final int MENU_VIVO_BG_POWER = 2;
     public static final int MENU_DEV_OPTIONS = 3;
     public static final int MENU_DEFAULT_APPS = 4;
+    public static final int MENU_MOBILE_NETWORK_3G_4G = 5;
 
     // Optimization Modes
     public static final int OPT_TRIM_CACHE = 0;
@@ -690,6 +691,46 @@ public final class OriginOsTweaksEngine {
         return false;
     }
 
+    public static boolean isClockSecondsEnabled(Context context) {
+        try {
+            return Settings.Secure.getInt(context.getContentResolver(), "clock_seconds", 0) == 1;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static boolean setClockSecondsEnabled(Context context, final boolean enabled) {
+        final int val = enabled ? 1 : 0;
+        try {
+            if (context.checkCallingOrSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
+                    == PackageManager.PERMISSION_GRANTED) {
+                Settings.Secure.putInt(context.getContentResolver(), "clock_seconds", val);
+                return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        if (ShizukuHelper.isBinderAlive() && ShizukuHelper.hasPermission()) {
+            EXECUTOR.execute(new Runnable() {
+                @Override
+                public void run() {
+                    ShizukuHelper.exec("settings put secure clock_seconds " + val);
+                }
+            });
+            return true;
+        }
+        return false;
+    }
+
+    public static Intent buildMobileNetworkIntent() {
+        Intent intent = new Intent();
+        intent.setComponent(new ComponentName(
+                "com.android.settings",
+                "com.android.settings.Settings$MobileNetworkActivity"
+        ));
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return intent;
+    }
+
     public static void applyDpiPreset(final int targetDpi, final OpCallback cb) {
         EXECUTOR.execute(new Runnable() {
             @Override
@@ -880,7 +921,7 @@ public final class OriginOsTweaksEngine {
     public static void launchHiddenMenu(final Context context, final int menuId) {
         if (menuId == MENU_DEV_OPTIONS) {
             if (tryStartAction(context, Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) return;
-            Toast.makeText(context, "Включите режим разработчика: О телефоне → 7 тапов по версии ПО", Toast.LENGTH_LONG).show();
+            L10n.makeToast(context, "Включите режим разработчика: О телефоне → 7 тапов по версии ПО", Toast.LENGTH_LONG).show();
             return;
         }
         if (menuId == MENU_DEFAULT_APPS) {
@@ -893,6 +934,39 @@ public final class OriginOsTweaksEngine {
             if (spec.bgPowerComponents.length > 0 && tryLaunchComponentChain(context, spec.bgPowerComponents)) return;
             if (tryStartAction(context, Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) return;
             tryStartAction(context, Settings.ACTION_SETTINGS);
+            return;
+        }
+        if (menuId == MENU_MOBILE_NETWORK_3G_4G) {
+            final String[][] candidates = new String[][]{
+                    {"com.android.settings", "com.android.settings.Settings$MobileNetworkActivity"},
+                    {"com.android.settings", "com.android.settings.network.telephony.MobileNetworkActivity"}
+            };
+            if (tryLaunchComponentChain(context, candidates)) return;
+            if (ShizukuHelper.isBinderAlive() && ShizukuHelper.hasPermission()) {
+                EXECUTOR.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        ShizukuHelper.ExecResult r = ShizukuHelper.exec(
+                                "am start -n 'com.android.settings/com.android.settings.Settings$MobileNetworkActivity'"
+                                        + " || am start -a android.settings.DATA_ROAMING_SETTINGS"
+                        );
+                        if (r.exitCode != 0) {
+                            MAIN.post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    if (!tryStartAction(context, Settings.ACTION_DATA_ROAMING_SETTINGS)) {
+                                        tryStartAction(context, Settings.ACTION_NETWORK_OPERATOR_SETTINGS);
+                                    }
+                                }
+                            });
+                        }
+                    }
+                });
+                return;
+            }
+            if (tryStartAction(context, Settings.ACTION_DATA_ROAMING_SETTINGS)) return;
+            if (tryStartAction(context, Settings.ACTION_NETWORK_OPERATOR_SETTINGS)) return;
+            L10n.makeToast(context, "Не удалось открыть настройки 3G / 4G сети", Toast.LENGTH_LONG).show();
             return;
         }
         if (menuId == MENU_RADIO_5G) {
@@ -914,7 +988,7 @@ public final class OriginOsTweaksEngine {
                             MAIN.post(new Runnable() {
                                 @Override
                                 public void run() {
-                                    Toast.makeText(context, "Наберите *#*#4636#*#* в звонилке для меню 4G/5G", Toast.LENGTH_LONG).show();
+                                    L10n.makeToast(context, "Наберите *#*#4636#*#* в звонилке для меню 4G/5G", Toast.LENGTH_LONG).show();
                                 }
                             });
                         }
@@ -922,7 +996,7 @@ public final class OriginOsTweaksEngine {
                 });
                 return;
             }
-            Toast.makeText(context, "Для прямого входа в RadioInfo нужен Shizuku (или наберите *#*#4636#*#*)", Toast.LENGTH_LONG).show();
+            L10n.makeToast(context, "Для прямого входа в RadioInfo нужен Shizuku (или наберите *#*#4636#*#*)", Toast.LENGTH_LONG).show();
             return;
         }
         if (menuId == MENU_VIVO_ENGINEER) {
@@ -938,7 +1012,7 @@ public final class OriginOsTweaksEngine {
                             MAIN.post(new Runnable() {
                                 @Override
                                 public void run() {
-                                    Toast.makeText(context, "Инженерное меню: наберите " + dialCode + " в звонилке", Toast.LENGTH_LONG).show();
+                                    L10n.makeToast(context, "Инженерное меню: наберите " + dialCode + " в звонилке", Toast.LENGTH_LONG).show();
                                 }
                             });
                         }
@@ -946,7 +1020,7 @@ public final class OriginOsTweaksEngine {
                 });
                 return;
             }
-            Toast.makeText(context, "Инженерное меню: нужен Shizuku (или наберите " + dialCode + " в звонилке)", Toast.LENGTH_LONG).show();
+            L10n.makeToast(context, "Инженерное меню: нужен Shizuku (или наберите " + dialCode + " в звонилке)", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -1256,22 +1330,36 @@ public final class OriginOsTweaksEngine {
             dozeIgnored = pm != null && pm.isIgnoringBatteryOptimizations(context.getPackageName());
         } catch (Throwable ignored) {
         }
-        boolean assistantOk = false;
+        String assistantName = null;
         try {
-            String curAsst = Settings.Secure.getString(context.getContentResolver(), "assistant");
-            assistantOk = curAsst != null && (curAsst.contains("googlequicksearchbox") || curAsst.contains(context.getPackageName()));
-        } catch (Throwable ignored) {
+            String component = Settings.Secure.getString(context.getContentResolver(), "voice_interaction_service");
+            if (component == null || component.trim().isEmpty()) {
+                component = Settings.Secure.getString(context.getContentResolver(), "assistant");
+            }
+            android.content.ComponentName parsed = component == null ? null
+                    : android.content.ComponentName.unflattenFromString(component);
+            if (parsed != null) {
+                String pkg = parsed.getPackageName();
+                if (pkg.equals(context.getPackageName())) assistantName = "KaiAssist";
+                else if (pkg.equals("com.google.android.googlequicksearchbox")) assistantName = "Google / Gemini";
+                else if (pkg.equals("com.openai.chatgpt")) assistantName = "ChatGPT";
+                else if (pkg.equals("ai.perplexity.app.android")) assistantName = "Perplexity";
+                else if (pkg.equals("com.yandex.searchapp") || pkg.equals("ru.yandex.searchplugin")
+                        || pkg.equals("com.yandex.aliceapp") || pkg.equals("com.yandex.browser")) assistantName = "Алиса";
+            }
+        } catch (RuntimeException ignored) {
         }
         boolean shizukuOk = ShizukuHelper.isBinderAlive() && ShizukuHelper.hasPermission();
         boolean notifOk = UpdateNotificationHelper.hasNotificationPermission(context);
 
-        audit.items.add(new ReadinessItem("Служба спец. возможностей", a11y ? "Активна" : "Требует включения", a11y, 1));
-        audit.items.add(new ReadinessItem("Системные права WRITE_SECURE", writeSecure ? "Выданы" : "Настройте через Shizuku / ПК", writeSecure, 2));
-        audit.items.add(new ReadinessItem("Ассистент Google по умолчанию", assistantOk ? "Назначен Google/Gemini" : "По умолчанию китайский ИИ", assistantOk, 3));
-        audit.items.add(new ReadinessItem("Защита батареи (Doze Whitelist)", dozeIgnored ? "В белом списке" : "Система может усыплять", dozeIgnored, 4));
-        audit.items.add(new ReadinessItem("Уведомления об обновлениях", notifOk ? "Разрешены (JobScheduler)" : "Включите в настройках", notifOk, 6));
-        audit.items.add(new ReadinessItem("Права поверх окон (Overlay)", overlayPerm ? "Разрешено" : "Нужно для планки/окон", overlayPerm, 5));
-        audit.items.add(new ReadinessItem("Привилегии Shizuku UserService", shizukuOk ? "Подключён" : "Опционально для Лаб/очистки", shizukuOk, 2));
+        audit.items.add(new ReadinessItem("Служба жестов", a11y ? "Активна" : "Включите службу", a11y, 1));
+        audit.items.add(new ReadinessItem("Системные права", writeSecure ? "Выданы" : "Нужна настройка", writeSecure, 2));
+        audit.items.add(new ReadinessItem("Ассистент Android",
+                assistantName != null ? assistantName : "Проверьте выбор", assistantName != null, 3));
+        audit.items.add(new ReadinessItem("Работа в фоне", dozeIgnored ? "Разрешена" : "Ограничена", dozeIgnored, 4));
+        audit.items.add(new ReadinessItem("Уведомления", notifOk ? "Разрешены" : "Выключены", notifOk, 6));
+        audit.items.add(new ReadinessItem("Поверх окон", overlayPerm ? "Разрешено" : "Нет доступа", overlayPerm, 5));
+        audit.items.add(new ReadinessItem("Shizuku", shizukuOk ? "Подключён" : "Нет связи", shizukuOk, 2));
 
         int passed = 0;
         for (ReadinessItem it : audit.items) {

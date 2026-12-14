@@ -5,6 +5,7 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.provider.Settings;
+import com.kaiserdev.geminitrigger.VoiceAssistInvoker;
 import com.kaiserdev.geminitrigger.drivers.profile.EffectiveDriverConfig;
 
 /**
@@ -22,6 +23,10 @@ public final class OemSettingsHelper {
     }
 
     public static void restoreBaseGoogleVis(ContentResolver cr) {
+        // Boot, unlock and the periodic OEM reconciliation must respect a selected
+        // ChatGPT service. The caller still applies the OEM power button settings.
+        if (cr == null || VoiceAssistInvoker.isChatGptVoiceInteractionValue(
+                Settings.Secure.getString(cr, "voice_interaction_service"))) return;
         putSecureString(cr, "assistant", GSA_VIS);
         putSecureString(cr, "voice_interaction_service", GSA_VIS);
         putSecureString(cr, "voice_recognition_service", GSA_REC);

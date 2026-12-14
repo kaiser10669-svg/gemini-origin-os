@@ -1,0 +1,25 @@
+<resources>
+    <category title="Aurora" />
+    <item drawable="aurora_phone" />
+    <item drawable="aurora_camera" />
+    <item drawable="aurora_gallery" />
+    <item drawable="aurora_browser" />
+    <item drawable="aurora_music" />
+    <item drawable="aurora_weather" />
+    <item drawable="aurora_messages" />
+    <item drawable="aurora_clock" />
+    <item drawable="aurora_files" />
+    <item drawable="aurora_settings" />
+    <item drawable="aurora_calendar" />
+    <item drawable="aurora_calculator" />
+    <item drawable="aurora_contacts" />
+    <item drawable="aurora_voice" />
+    <item drawable="aurora_store" />
+    <item drawable="aurora_theme" />
+    <item drawable="aurora_chat" />
+    <item drawable="aurora_mail" />
+    <item drawable="aurora_video" />
+    <item drawable="aurora_maps" />
+    <item drawable="aurora_kai" />
+    <item drawable="aurora_search" />
+</resources>

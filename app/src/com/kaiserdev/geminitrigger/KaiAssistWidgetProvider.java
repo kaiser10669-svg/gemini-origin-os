@@ -42,9 +42,7 @@ public class KaiAssistWidgetProvider extends AppWidgetProvider {
             MasterToggleTileService.requestSync(context);
             requestUpdate(context);
         } else if (ACTION_LAUNCH_VOICE.equals(action)) {
-            GeminiPowerService.performHaptic(context);
-            GeminiPowerService.recordTriggerHistory("widget", "Голосовой Gemini", "desktop_widget");
-            TriggerActivity.launchGeminiOverlay(context);
+            GeminiPowerService.launchVoiceShortcut(context, "widget");
         }
     }
 
@@ -77,8 +75,8 @@ public class KaiAssistWidgetProvider extends AppWidgetProvider {
             rv.setImageViewResource(R.id.w_status_dot,
                     active ? R.drawable.dot_widget_active : R.drawable.dot_widget_paused);
             rv.setTextViewText(R.id.w_status_text,
-                    !masterOn ? "Пауза" : (alive ? "Активен" : "Ожидание"));
-            rv.setTextViewText(R.id.w_master_label, masterOn ? "Пауза" : "Включить");
+                    L10n.tr(!masterOn ? "Пауза" : (alive ? "Активен" : "Ожидание")));
+            rv.setTextViewText(R.id.w_master_label, L10n.tr(masterOn ? "Пауза" : "Включить"));
 
             int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -103,8 +101,10 @@ public class KaiAssistWidgetProvider extends AppWidgetProvider {
             rv.setOnClickPendingIntent(R.id.w_btn_search,
                     PendingIntent.getActivity(ctx, 41003, ctsIn, piFlags));
 
-            // 3. AI Studio
-            Intent studioIn = new Intent(ctx, AiEraserActivity.class);
+            // 3. AI Studio (in Lite -> Push & Permissions)
+            Intent studioIn = BuildFlavor.IS_LITE
+                    ? new Intent(ctx, PushPermissionsActivity.class)
+                    : new Intent(ctx, AiEraserActivity.class);
             studioIn.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             rv.setOnClickPendingIntent(R.id.w_btn_studio,
                     PendingIntent.getActivity(ctx, 41004, studioIn, piFlags));

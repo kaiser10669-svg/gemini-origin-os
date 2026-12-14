@@ -24,18 +24,55 @@ public abstract class OriginOsBaseDriver implements OemInterceptionDriver {
             "com.vivo.ai.copilot",
             "com.vivo.agent",
             "com.vivo.ai.base.copilot",
-            "com.vivo.ai.gptagent",
             "com.vivo.ai.copilot.shortcut.component"
     )));
 
     protected static final List<String> DEFAULT_ASSISTANT_SETTINGS_HINTS = Collections.unmodifiableList(Arrays.asList(
             "setting",
             "preference",
+            "business.settings.",
+            "business.circletosearch.setting.",
+            "llm.setting.",
+            "auth.setting.",
             "voicewakeupactivity",
             "localmodel",
+            "localalgo",
+            "localalgorithm",
             "offlinemodel",
+            "offlineai",
             "modeldownload",
-            "chatactivity"
+            "modelstatus",
+            "modelgroup",
+            "llmdetail",
+            "llmdownload",
+            "chatactivity",
+            "largemodel",
+            "bigmodel",
+            "aimodel",
+            "modeldetail",
+            "modelinfo",
+            "modellist",
+            "modelmanage",
+            "erasemodel",
+            "multimodal",
+            "offlineservice",
+            "offlinemanage",
+            "downloadmodel",
+            "powerwakeup",
+            "powerkeywakeup",
+            "powerbuttonwakeup",
+            "keywakeup",
+            "wakeupoption",
+            "wakeupmode",
+            "buttonwake",
+            "buttonwakeup",
+            "presstime",
+            "morewake",
+            "gesturewakeup",
+            "systemnavigationwakeup",
+            "liftandtalk",
+            "prefmoreaifeature",
+            "morecustomsettings"
     ));
 
     protected static final Set<String> DEFAULT_WALLET_PKGS = Collections.unmodifiableSet(new HashSet<String>(Arrays.asList(
@@ -475,6 +512,7 @@ public abstract class OriginOsBaseDriver implements OemInterceptionDriver {
 
     @Override
     public boolean openVoiceWakeupSettings(Context ctx) {
+        com.kaiserdev.geminitrigger.GeminiPowerService.pauseCopilotInterceptTemporarily(90_000L);
         String[][] comps = new String[][]{
                 {"com.vivo.voicewakeup", "com.vivo.voicewakeup.activities.WakeupSettingsActivity"},
                 {"com.vivo.ai.copilot", "com.vivo.ai.copilot.setting.SettingsActivity"}
@@ -502,6 +540,15 @@ public abstract class OriginOsBaseDriver implements OemInterceptionDriver {
             i.setClassName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity");
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             ctx.startActivity(i);
+            return;
+        } catch (Throwable ignored) {
+        }
+        try {
+            Intent intent = new Intent("permission.intent.action.softPermissionDetail");
+            intent.setPackage("com.vivo.permissionmanager");
+            intent.putExtra("packagename", packageName);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(intent);
             return;
         } catch (Throwable ignored) {
         }

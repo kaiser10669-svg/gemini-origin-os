@@ -106,13 +106,13 @@ public final class GeminiDoctorDialog {
         hdrTxt.setLayoutParams(hLp);
 
         TextView tvTitle = new TextView(activity);
-        tvTitle.setText("Доктор Gemini");
+        tvTitle.setText("Диагностика");
         AppTypography.applyModalTitle(tvTitle);
         tvTitle.setTextSize(17f);
         hdrTxt.addView(tvTitle);
 
         final TextView tvSummary = new TextView(activity);
-        tvSummary.setText("Диагностика 6 системных узлов...");
+        tvSummary.setText("Проверяем службы и подключение…");
         tvSummary.setTextSize(11.5f);
         tvSummary.setTypeface(AppTypography.regular(activity));
         tvSummary.setTextColor(EliteUiComponents.COL_SECONDARY);
@@ -130,40 +130,29 @@ public final class GeminiDoctorDialog {
         ));
         LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        cbLp.setMargins(0, dpInt(dp, 14), 0, 0);
+        cbLp.setMargins(0, dpInt(dp, 12), 0, dpInt(dp, 8));
         checksBox.setLayoutParams(cbLp);
         card.addView(checksBox);
 
-        // Trigger history section
-        TextView tvHistLabel = new TextView(activity);
-        tvHistLabel.setText("Последние срабатывания");
-        tvHistLabel.setTextSize(11f);
-        tvHistLabel.setTypeface(AppTypography.semiBold(activity));
-        tvHistLabel.setTextColor(EliteUiComponents.COL_SECONDARY);
-        tvHistLabel.setPadding(dpInt(dp, 4), dpInt(dp, 12), 0, dpInt(dp, 6));
-        card.addView(tvHistLabel);
+        DetailSection passed = new DetailSection(activity, "Успешные проверки");
+        LinearLayout passedBox = new LinearLayout(activity);
+        passedBox.setOrientation(LinearLayout.VERTICAL);
+        passed.addDetail(passedBox);
+        passed.setVisibility(View.GONE);
+        card.addView(passed);
 
+        DetailSection history = new DetailSection(activity, "Журнал жестов");
         final LinearLayout histBox = new LinearLayout(activity);
         histBox.setOrientation(LinearLayout.VERTICAL);
-        histBox.setPadding(dpInt(dp, 12), dpInt(dp, 9), dpInt(dp, 12), dpInt(dp, 9));
-        histBox.setBackground(new EliteUiComponents.MachinedGlassDrawable(
-                dp, 14f, EliteUiComponents.COL_WELL, EliteUiComponents.COL_WELL,
-                0x16FFFFFF, 0x0AFFFFFF, 0x04FFFFFF
-        ));
-        card.addView(histBox);
+        history.addDetail(histBox);
+        card.addView(history);
+        DetailSection restore = new DetailSection(activity, "Восстановление");
+        restore.addText("Повторно применить системные настройки Google, службы жестов и уведомлений об обновлениях.");
+        card.addView(restore);
 
         final Runnable[] runScanHolder = new Runnable[1];
 
-        // Action Bar
-        LinearLayout btnBar = new LinearLayout(activity);
-        btnBar.setOrientation(LinearLayout.HORIZONTAL);
-        btnBar.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams bbLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        bbLp.setMargins(0, dpInt(dp, 14), 0, 0);
-        btnBar.setLayoutParams(bbLp);
-
-        TextView btnTest = makePill(activity, dp, "Тест ИИ", false);
+        TextView btnTest = makePill(activity, dp, "Запустить Gemini", false);
         btnTest.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -172,20 +161,16 @@ public final class GeminiDoctorDialog {
                 TriggerActivity.launchGeminiOverlay(activity);
             }
         });
-        btnBar.addView(btnTest);
-
-        final TextView btnRepair = makePill(activity, dp, "Починить всё", true);
-        LinearLayout.LayoutParams rpLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        rpLp.setMargins(dpInt(dp, 8), 0, 0, 0);
-        btnRepair.setLayoutParams(rpLp);
+        final TextView btnRepair = makePill(activity, dp, "Восстановить", true);
+        btnRepair.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         btnRepair.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 HapticEngine.playClick(activity, v);
                 btnRepair.setEnabled(false);
                 btnRepair.setText("Восстановление...");
-                tvSummary.setText("Применяю авто-ремонт узлов Gemini и OTA...");
+                tvSummary.setText("Восстанавливаем настройки…");
                 EXEC.execute(new Runnable() {
                     @Override
                     public void run() {
@@ -205,47 +190,45 @@ public final class GeminiDoctorDialog {
                             public void run() {
                                 if (activity.isFinishing() || activity.isDestroyed()) return;
                                 btnRepair.setEnabled(true);
-                                btnRepair.setText("Починить всё");
+                                btnRepair.setText("Восстановить");
                                 if (onAfterRepair != null) {
                                     onAfterRepair.run();
                                 }
                                 if (runScanHolder[0] != null) {
                                     runScanHolder[0].run();
                                 }
-                                Toast.makeText(activity, "Авто-восстановление выполнено", Toast.LENGTH_SHORT).show();
+                                restore.setExpanded(false);
                             }
                         });
                     }
                 });
             }
         });
-        btnBar.addView(btnRepair);
-        card.addView(btnBar);
-
-        TextView btnClose = makePill(activity, dp, "Закрыть", false);
-        LinearLayout.LayoutParams clLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        clLp.setMargins(0, dpInt(dp, 8), 0, 0);
-        btnClose.setLayoutParams(clLp);
+        restore.addDetail(btnRepair);
+        LinearLayout btnBar = new LinearLayout(activity);
+        btnBar.setGravity(Gravity.CENTER_VERTICAL);
+        btnBar.setPadding(0, dpInt(dp, 6), 0, 0);
+        btnBar.addView(btnTest, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.4f));
+        TextView btnClose = makePill(activity, dp, "Закрыть", true);
+        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        closeLp.setMarginStart(dpInt(dp, 8));
         btnClose.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 dialog.dismiss();
             }
         });
-        card.addView(btnClose);
+        btnBar.addView(btnClose, closeLp);
+        card.addView(btnBar);
 
         runScanHolder[0] = new Runnable() {
             @Override
             public void run() {
                 populateTriggerHistory(activity, dp, histBox);
                 checksBox.removeAllViews();
-                TextView loading = new TextView(activity);
-                loading.setText("Проверка Google App, VIS, DNS, Accessibility и OTA...");
-                loading.setTextSize(12f);
-                loading.setTextColor(EliteUiComponents.COL_SECONDARY);
-                loading.setPadding(0, dpInt(dp, 6), 0, dpInt(dp, 6));
-                checksBox.addView(loading);
+                checksBox.setVisibility(View.GONE);
+                passed.setVisibility(View.GONE);
+                tvSummary.setText("Проверяем службы и подключение…");
 
                 EXEC.execute(new Runnable() {
                     @Override
@@ -258,24 +241,25 @@ public final class GeminiDoctorDialog {
                                     return;
                                 }
                                 checksBox.removeAllViews();
+                                passedBox.removeAllViews();
                                 int okCount = 0;
-                                for (int i = 0; i < items.size(); i++) {
-                                    CheckItem it = items.get(i);
-                                    if (it.state == 0) okCount++;
-                                    if (i > 0) {
-                                        View div = new View(activity);
-                                        div.setBackgroundColor(0x14FFFFFF);
-                                        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
-                                                LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, (int) (0.7f * dp)));
-                                        dlp.setMargins(0, dpInt(dp, 7), 0, dpInt(dp, 7));
-                                        div.setLayoutParams(dlp);
-                                        checksBox.addView(div);
+                                for (CheckItem item : items) {
+                                    LinearLayout destination = item.state == 0 ? passedBox : checksBox;
+                                    if (item.state == 0) okCount++;
+                                    if (destination.getChildCount() != 0) {
+                                        View divider = new View(activity);
+                                        divider.setBackgroundColor(0x14FFFFFF);
+                                        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                                                LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, (int) dp));
+                                        lp.setMargins(0, dpInt(dp, 7), 0, dpInt(dp, 7));
+                                        destination.addView(divider, lp);
                                     }
-                                    checksBox.addView(buildCheckRow(activity, dp, it));
+                                    destination.addView(buildCheckRow(activity, dp, item));
                                 }
+                                checksBox.setVisibility(okCount == items.size() ? View.GONE : View.VISIBLE);
+                                passed.setVisibility(okCount == 0 ? View.GONE : View.VISIBLE);
                                 tvSummary.setText(okCount == items.size()
-                                        ? "Все " + items.size() + " узлов в норме · последний вызов: " + TriggerActivity.getLastLaunchState()
-                                        : "В норме " + okCount + " из " + items.size() + " · нажмите «Починить всё»");
+                                        ? "Все проверки пройдены" : "Пройдено " + okCount + " из " + items.size());
                                 tvSummary.setTextColor(okCount == items.size()
                                         ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_LED_AMBER);
                             }
@@ -297,7 +281,7 @@ public final class GeminiDoctorDialog {
                     LinearLayout.LayoutParams.WRAP_CONTENT
             );
         }
-        dialog.show();
+        L10n.show(dialog);
         runScanHolder[0].run();
     }
 
@@ -315,7 +299,7 @@ public final class GeminiDoctorDialog {
             String ver = pi.versionName != null ? pi.versionName : "?";
             if (ver.length() > 14) ver = ver.substring(0, 14);
             if (enabled) {
-                out.add(new CheckItem("Google App (Gemini)", "Активен · v" + ver + " · защита мик. OK", 0));
+                out.add(new CheckItem("Приложение Google", "Установлена версия " + ver, 0));
             } else {
                 out.add(new CheckItem("Google App (Gemini)", "Заморожен/отключён системой — разморозьте", 2));
             }
@@ -326,20 +310,22 @@ public final class GeminiDoctorDialog {
         // 2. VoiceInteractionService binding
         boolean visOk = VoiceAssistInvoker.isGoogleVoiceInteractionActive(ctx);
         if (visOk) {
-            out.add(new CheckItem("Привязка ассистента (VIS)", "Google VIS активен · авто-самолечение OK", 0));
+            out.add(new CheckItem("Голосовая служба", "Подключена служба Google", 0));
+        } else if (ChatGptPowerSession.isChatGptService(ctx)) {
+            out.add(new CheckItem("Голосовая служба", "Выбран ChatGPT. Для поиска по экрану нужен Google.", 0));
         } else {
-            out.add(new CheckItem("Привязка ассистента (VIS)", "Сбито на " + RomProfile.getVoiceAssistantName(ctx) + " · требуется починка", 2));
+            out.add(new CheckItem("Голосовая служба", "Проверьте выбор Google для поиска по экрану", 1));
         }
 
         // 3. Accessibility service live
         boolean a11yAlive = GeminiPowerService.instance != null;
         boolean masterOn = GeminiPowerService.isMasterEnabled(ctx);
         if (a11yAlive && masterOn) {
-            out.add(new CheckItem("Служба перехвата", "Жива в памяти · мост активен", 0));
+            out.add(new CheckItem("Служба жестов", "Работает", 0));
         } else if (!masterOn) {
-            out.add(new CheckItem("Служба перехвата", "Главный рубильник на паузе", 1));
+            out.add(new CheckItem("Служба жестов", "На паузе. Включите жесты на главной.", 1));
         } else {
-            out.add(new CheckItem("Служба перехвата", "Не запущена (нужны Спец. возможности)", 2));
+            out.add(new CheckItem("Служба жестов", "Включите KaiAssist в специальных возможностях", 2));
         }
 
         // 4. WRITE_SECURE_SETTINGS & Shizuku
@@ -349,7 +335,7 @@ public final class GeminiDoctorDialog {
         if (hasWss) {
             out.add(new CheckItem("Системные права", "Запись выдана" + (shizOk ? " · Shizuku онлайн" : ""), 0));
         } else if (shizOk) {
-            out.add(new CheckItem("Системные права", "Shizuku готов — нажмите «Починить всё»", 1));
+            out.add(new CheckItem("Системные права", "Запустите автонастройку через Shizuku", 1));
         } else {
             out.add(new CheckItem("Системные права", "Нет WRITE_SECURE_SETTINGS (нужен Shizuku / ADB)", 1));
         }
@@ -379,7 +365,7 @@ public final class GeminiDoctorDialog {
         // 6. OTA Push Notification Health
         String notifErr = UpdateNotificationHelper.getNotificationBlockReason(ctx);
         if (notifErr == null) {
-            out.add(new CheckItem("Уведомления обновлений OTA", "Разрешены · канал активен · Doze-будильник OK", 0));
+            out.add(new CheckItem("Уведомления об обновлениях", "Разрешены", 0));
         } else {
             out.add(new CheckItem("Уведомления обновлений OTA", notifErr, 1));
         }
@@ -446,12 +432,25 @@ public final class GeminiDoctorDialog {
         return row;
     }
 
+    private static String sourceLabel(String source) {
+        switch (source) {
+            case "power_hold": return "Удержание питания";
+            case "back_tap": return "Касание крышки";
+            case "bottom_pill": return "Нижняя планка";
+            case "home_voice": return "Главная";
+            case "tile_voice": return "Шторка";
+            case "widget": return "Виджет";
+            case "wallet_double": return "Двойное нажатие";
+            default: return source;
+        }
+    }
+
     private static void populateTriggerHistory(Context ctx, float dp, LinearLayout box) {
         box.removeAllViews();
         List<GeminiPowerService.TriggerLogEntry> hist = GeminiPowerService.getRecentTriggerHistory();
         if (hist.isEmpty()) {
             TextView empty = new TextView(ctx);
-            empty.setText("Пока нет записей в этой сессии · вызовите любой жест или кнопку питания");
+            empty.setText("В этом сеансе жестов ещё не было.");
             empty.setTextSize(11f);
             empty.setTextColor(EliteUiComponents.COL_TERTIARY);
             box.addView(empty);
@@ -462,11 +461,17 @@ public final class GeminiDoctorDialog {
         for (int i = 0; i < limit; i++) {
             GeminiPowerService.TriggerLogEntry e = hist.get(i);
             TextView tv = new TextView(ctx);
-            String line = fmt.format(new Date(e.timeMs)) + "  ·  " + e.action
-                    + (e.source.isEmpty() ? "" : (" (" + e.source + ")"));
-            tv.setText(line);
-            tv.setTextSize(11f);
-            tv.setTypeface(AppTypography.monoMedium(ctx));
+            String action = e.action;
+            for (int j = 0; j < GeminiPowerService.TRIGGER_ACTION_LABELS.length; j++) {
+                if (GeminiPowerService.TRIGGER_ACTION_LABELS[j].equals(action)) {
+                    action = InfoModalsHelper.shortActionName(j);
+                    break;
+                }
+            }
+            tv.setText(fmt.format(new Date(e.timeMs)) + "  " + action
+                    + (e.source.isEmpty() ? "" : " · " + sourceLabel(e.source)));
+            tv.setTextSize(12.5f);
+            tv.setTypeface(AppTypography.medium(ctx));
             tv.setTextColor(i == 0 ? EliteUiComponents.COL_INK : EliteUiComponents.COL_SECONDARY);
             tv.setPadding(0, i == 0 ? 0 : dpInt(dp, 3), 0, 0);
             box.addView(tv);

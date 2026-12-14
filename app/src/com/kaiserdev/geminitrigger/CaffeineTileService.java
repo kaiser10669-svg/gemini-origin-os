@@ -42,7 +42,7 @@ public class CaffeineTileService extends TileService {
             new Handler(Looper.getMainLooper()).post(new Runnable() {
                 @Override
                 public void run() {
-                    Toast.makeText(getApplicationContext(),
+                    L10n.makeToast(getApplicationContext(),
                             "Выдайте разрешение «Изменение системных настроек» или подключите Shizuku",
                             Toast.LENGTH_SHORT).show();
                 }
@@ -60,9 +60,9 @@ public class CaffeineTileService extends TileService {
         }
         boolean active = OriginOsTweaksEngine.isCaffeineActive(this);
         tile.setState(active ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
-        tile.setLabel("Кофеин");
+        tile.setLabel(L10n.tr("Кофеин"));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            tile.setSubtitle(active ? "30 мин (вкл)" : "Экран штатно");
+            tile.setSubtitle(L10n.tr(active ? "30 мин (вкл)" : "Экран штатно"));
         }
         try {
             tile.updateTile();

@@ -69,6 +69,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
     private volatile int profileHotReloadCount = 0;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final ChatGptPowerSession chatGpt = new ChatGptPowerSession(this, handler);
     private final GoogleVoiceSessionHelper voiceSession = new GoogleVoiceSessionHelper(
             this,
             handler,
@@ -211,6 +212,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
     public static final String PREF_BOTTOM_PILL_LANDSCAPE_HIDE = "pref_bottom_pill_landscape_hide";
     public static final String PREF_BOTTOM_PILL_EXCLUDED_PACKAGES = "pref_bottom_pill_excluded_packages";
     public static final String PREF_POWER_HOLD_ACTION = "pref_power_hold_action";
+    public static final String PREF_CHATGPT_VOICE_APP = "pref_chatgpt_voice_app";
     public static final String PREF_LIVE_VIDEO_BG = "pref_live_video_bg";
     public static final String PREF_BG_THEME = "pref_bg_theme";
     public static final String PREF_BG_STYLE_V39 = "pref_bg_style_v39";
@@ -235,7 +237,9 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
             "com.layla",
             "com.chatterui",
             "com.danemadsen.maid",
-            "com.ollamachat"
+            "com.ollamachat",
+            "com.alibaba.mnnllm.android",
+            "io.github.shinhyo.ollama.talk"
     ));
 
     // Configurable multi-action trigger IDs (15 shared actions)
@@ -277,7 +281,26 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
 
     private static volatile boolean masterEnabledCache = true;
     private static volatile boolean masterCacheLoaded = false;
+    private static volatile long copilotInterceptPausedUntilMs = 0L;
     private static volatile Set<String> excludedPackagesCache = null;
+
+    /**
+     * Temporarily pauses native Copilot interception (e.g. while user configures BlueLM
+     * power-button wake-up or downloads Vivo offline Large AI Models) without stopping
+     * the AccessibilityService or other triggers.
+     */
+    public static void pauseCopilotInterceptTemporarily(long durationMs) {
+        long clamped = Math.max(0L, Math.min(300_000L, durationMs));
+        copilotInterceptPausedUntilMs = SystemClock.elapsedRealtime() + clamped;
+    }
+
+    public static boolean isCopilotInterceptTemporarilyPaused() {
+        long until = copilotInterceptPausedUntilMs;
+        if (until <= 0L) return false;
+        if (SystemClock.elapsedRealtime() < until) return true;
+        copilotInterceptPausedUntilMs = 0L;
+        return false;
+    }
     private static volatile Set<String> bottomPillExcludedPackagesCache = null;
 
     // Unified CTS cross-trigger debounce
@@ -307,6 +330,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
     private BottomPillOverlayController bottomPillController;
     private BroadcastReceiver screenStateReceiver;
     private boolean screenReceiverRegistered = false;
+    private boolean waitingForFirstUnlock;
     private int backTapTriggerCount = 0;
     private int bottomPillTriggerCount = 0;
     private long lastTriggerHealCheckMs = 0L;
@@ -376,6 +400,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
 
     public static boolean isMasterEnabled(Context context) {
         if (!masterCacheLoaded && context != null) {
+            if (!BootReceiver.isUserStorageUnlocked(context)) return false;
             masterEnabledCache = isPrefEnabled(context, PREF_MASTER_ENABLED, true);
             masterCacheLoaded = true;
         }
@@ -666,7 +691,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
     private final Runnable ctsVerifyRetryRunnable = new Runnable() {
         @Override
         public void run() {
-            if (!masterEnabledCache) {
+            if (!masterEnabledCache || chatGpt.isActive()) {
                 return;
             }
             if (!isScreenInteractiveNow() || isKeyguardLockedNow()) {
@@ -728,6 +753,16 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         }
         long now = SystemClock.elapsedRealtime();
         GeminiPowerService svc = instance;
+        if (svc != null && svc.chatGpt.finish()) {
+            // Wait for Android to rebind Google before requesting screen context.
+            svc.handler.postDelayed(() -> {
+                if (masterEnabledCache && !svc.chatGpt.isActive() && !svc.isKeyguardLockedNow()
+                        && VoiceAssistInvoker.isGoogleVoiceInteractionActive(svc)) {
+                    triggerCircleToSearchUnified(svc, source);
+                }
+            }, 150L);
+            return true;
+        }
         boolean autoTrigger = "power_wallet".equals(source) || "vtouch".equals(source)
                 || "back_tap".equals(source) || "bottom_pill".equals(source);
         if (svc != null && autoTrigger && svc.engine().isInCtsExitCooldown(now)) {
@@ -801,6 +836,42 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         return TRIGGER_ACTION_LABELS[0];
     }
 
+    // Voice shortcuts follow the selected assistant, never an unrelated power action.
+    public static int voiceShortcutAction(int powerAction) {
+        switch (powerAction) {
+            case ACTION_CHATGPT:
+            case ACTION_PERPLEXITY:
+            case ACTION_ALICE:
+                return powerAction;
+            default:
+                return ACTION_GEMINI;
+        }
+    }
+
+    public static boolean useChatGptPanel(String source, boolean voiceInApp) {
+        return !voiceInApp && ("power_hold".equals(source) || "home_voice".equals(source)
+                || "widget".equals(source) || "tile_voice".equals(source));
+    }
+
+    public static boolean useLockedChatGptVoice(String source) {
+        // Do not turn arbitrary broadcasts or exported activity launches into privileged key presses.
+        return "power_hold".equals(source) || "tile_voice".equals(source);
+    }
+
+    static boolean chatGptVoiceInApp(Context context) {
+        return isPrefEnabled(context, PREF_CHATGPT_VOICE_APP, false);
+    }
+
+    public static void launchVoiceShortcut(Context context, String source) {
+        int action = voiceShortcutAction(getPrefInt(context, PREF_POWER_HOLD_ACTION, ACTION_GEMINI));
+        if (action == ACTION_GEMINI) {
+            recordTriggerHistory(source, getTriggerActionLabel(action), "voice_shortcut");
+            TriggerActivity.launchGeminiOverlay(context);
+            return;
+        }
+        executeConfiguredTriggerAction(context, action, source);
+    }
+
     // ---- Shared 15-action trigger dispatcher ----
 
     public static void executeConfiguredTriggerAction(final Context context, int action, final String source) {
@@ -848,7 +919,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                 new Handler(Looper.getMainLooper()).post(new Runnable() {
                     @Override
                     public void run() {
-                        android.widget.Toast.makeText(
+                        L10n.makeToast(
                                 context.getApplicationContext(), msg, android.widget.Toast.LENGTH_SHORT).show();
                     }
                 });
@@ -864,7 +935,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                 new Handler(Looper.getMainLooper()).post(new Runnable() {
                     @Override
                     public void run() {
-                        android.widget.Toast.makeText(
+                        L10n.makeToast(
                                 context.getApplicationContext(),
                                 ok ? "Буфер обмена очищен" : "Не удалось очистить буфер",
                                 android.widget.Toast.LENGTH_SHORT
@@ -893,16 +964,22 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                 }
                 break;
             }
-            case ACTION_CHATGPT:
+            case ACTION_CHATGPT: {
                 performHaptic(context);
-                ScreenCaptureShareHelper.launchExternalAssistantApp(
-                        context,
-                        new String[]{"com.openai.chatgpt"},
-                        new String[]{"com.openai.voice.assistant.AssistantActivity"},
-                        null,
-                        "ChatGPT не установлен"
-                );
+                GeminiPowerService svc = instance;
+                if (ChatGptLockedVoice.lockedOrScreenOff(context)) {
+                    if (svc != null) svc.chatGpt.finish();
+                    if (useLockedChatGptVoice(source)) ChatGptLockedVoice.request(context);
+                    break;
+                }
+                boolean panel = useChatGptPanel(source, chatGptVoiceInApp(context));
+                if (panel && svc != null && masterEnabledCache && svc.chatGpt.tryShow()) break;
+                // The in-app conversation belongs to ChatGPT. Never bind a temporary
+                // voice service or track its windows when starting this route.
+                if (svc != null) svc.chatGpt.finish();
+                ChatGptPowerSession.openApp(context);
                 break;
+            }
             case ACTION_PERPLEXITY:
                 performHaptic(context);
                 ScreenCaptureShareHelper.launchExternalAssistantApp(
@@ -1431,6 +1508,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
 
     private void applyMasterSwitchStateInternal(boolean enabled) {
         if (!enabled) {
+            chatGpt.finish();
             handler.removeCallbacksAndMessages(null);
             pillContextSyncScheduled = false;
             voiceSession.cancelSession();
@@ -1525,7 +1603,14 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                     return;
                 }
                 String action = intent.getAction();
+                if (waitingForFirstUnlock) {
+                    if (BootReceiver.isUserStorageUnlocked(GeminiPowerService.this)) {
+                        initializeAfterUnlock();
+                    }
+                    return;
+                }
                 if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                    chatGpt.finish();
                     handler.removeCallbacks(unlockReconcileRunnable);
                     if (backTapDetector != null) {
                         backTapDetector.setScreenInteractive(false);
@@ -1608,6 +1693,16 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
+        if (!BootReceiver.isUserStorageUnlocked(this)) {
+            waitingForFirstUnlock = true;
+            registerScreenStateReceiver();
+            if (!BootReceiver.isUserStorageUnlocked(this)) return;
+        }
+        initializeAfterUnlock();
+    }
+
+    private void initializeAfterUnlock() {
+        waitingForFirstUnlock = false;
         instance = this;
         OemDriverRegistry.ensureInitialized(this);
         driver();
@@ -1621,6 +1716,9 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         boolean masterOn = isMasterEnabled(this);
         getExcludedPackages(this);
         VoiceAssistInvoker.warmUp();
+        if (ShizukuHelper.isShizukuInstalled(this)) {
+            ShizukuHelper.requestBinderAsync(this);
+        }
         applyMasterSwitchStateInternal(masterOn);
         eng.seedInitialForegroundApp();
         RemoteProfileManager.syncIfDueAsync(this, false, null);
@@ -1640,6 +1738,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
 
     @Override
     public void onDestroy() {
+        chatGpt.finish();
         OnlineLogManager.recordInfo(this, "svc", "down");
         OemDriverRegistry.removeConfigUpdateListener(profileUpdateListener);
         OemExecutionEngine eng = activeEngine;
@@ -1681,11 +1780,22 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event == null || !masterEnabledCache) {
+        if (event == null || waitingForFirstUnlock) {
             return;
         }
         CharSequence pkgCs = event.getPackageName();
         String pkg = pkgCs != null ? pkgCs.toString() : "";
+        if (AutoStartAutomationEngine.isActive()) {
+            AutoStartAutomationEngine.onAccessibilityEvent(this, event, pkg);
+        }
+        if (BlueLmPowerWakeupEngine.isActive()) {
+            BlueLmPowerWakeupEngine.onAccessibilityEvent(this, event, pkg);
+            return;
+        }
+        if (!masterEnabledCache) {
+            return;
+        }
+        if (chatGpt.isActive()) chatGpt.onWindowEvent(event, pkg);
         engine().onAccessibilityEvent(event, pkg, event.getEventType());
     }
 
@@ -1937,6 +2047,9 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                 + ",killAsst:" + cfg.killSwitchAssistantIntercept);
         writer.println("masterEnabled=" + masterEnabledCache);
         writer.println("powerHoldAction=" + getPrefInt(this, PREF_POWER_HOLD_ACTION, ACTION_GEMINI));
+        writer.println("chatGptPowerSession=" + chatGpt.isActive());
+        writer.println("chatGptVoiceInApp=" + chatGptVoiceInApp(this));
+        writer.println("chatGptLockedVoice=" + ChatGptLockedVoice.lastResult());
         writer.println("voiceContentEventsEnabled=" + voiceContentEventsEnabled);
         writer.println("foregroundAppBlacklisted=" + foregroundAppBlacklisted);
         writer.println("excludedPackagesCount=" + getExcludedPackages(this).size());
