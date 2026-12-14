@@ -7,6 +7,8 @@ import android.content.Context;
 import android.os.SystemClock;
 import android.util.Log;
 import java.io.File;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.nio.LongBuffer;
 import java.util.Arrays;
@@ -14,39 +16,46 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Ultra-Low-Power 3-Stage Offline Neural Custom Wake-Word Engine ("Привет Кай" / any phrase):
+ * Ultra-Low-Power 3-Stage Offline Neural Custom Wake-Word Engine v2 ("Привет Кай" / any phrase):
  *
- *  Stage 0 (Eco Gate, ~6 us, ZERO ONNX, ZERO allocations):
- *           - Adaptive RMS noise-floor gate skips ONNX completely during silence/quiet room
- *           - Allows 128 ms (2048-sample) idle AudioRecord batching (4x fewer CPU wakeups!)
- *  Stage 1 (Silero VAD v5, 2.1 MB, 1 LITTLE-core thread, allow_spinning=0):
- *           - Runs ONLY when Stage-0 detects voice-level energy
- *  Stage 2 (openWakeWord Mel 1.0 MB + Google 96d Speech Embedding 1.3 MB, 1 thread, allow_spinning=0):
- *           - Runs ONLY while Silero VAD confirms active human speech + 480 ms hangover
- *  Stage 3 (WakeWordMatcher multi-template banded Subsequence DTW + split-half & contrast guard)
+ *  Stage 0 (Eco Voice-Band Gate, ~10 us, ZERO ONNX, ZERO allocations):
+ *           - 280-3400 Hz biquad voice-band filter + ZCR + impulse crest guard
+ *           - Attenuates road noise, wind, sub-bass & desk clicks BEFORE waking Silero VAD
+ *           - 3-tier idle AudioRecord batching: 128 ms -> 256 ms (4s) -> 384 ms (25s, 2.6 wakeups/s!)
+ *  Stage 1 (Silero VAD v5, 2.1 MB, 1 LITTLE-core thread, zero-spin, persistent DirectFloatBuffer OnnxTensors)
+ *  Stage 2 (openWakeWord Mel 1.0 MB + Google 96d Speech Embedding 1.3 MB + Continuous Talk Backoff)
+ *  Stage 3 (WakeWordMatcher v2 Zero-Alloc DTW + Warp/Coverage Penalties + Channel-B Speaker-Mean
+ *           Cancellation + KWV2 Hard-Negative Bank + 2-Frame Peak Confirmation with ~76 ms fast-path)
  */
 public final class CustomWakeWordEngine {
 
     private static final String TAG = "CustomWakeWordEngine";
 
     public static final int SAMPLE_RATE = 16000;
-    public static final int VAD_CHUNK_SAMPLES = 512;     // 32 ms active chunk
-    public static final int IDLE_BATCH_CHUNKS = 4;       // 128 ms (2048 samples) eco idle batch
+    public static final int VAD_CHUNK_SAMPLES = 512;         // 32 ms active speech chunk
+    public static final int IDLE_BATCH_CHUNKS = 4;           // 128 ms (7.8 wakeups/s)
     public static final int IDLE_BATCH_SAMPLES = VAD_CHUNK_SAMPLES * IDLE_BATCH_CHUNKS;
-    public static final int VAD_CONTEXT_SAMPLES = 64;    // 4 ms required by Silero VAD v5
-    public static final int STEP_SAMPLES = 1280;         // 80 ms openWakeWord stride
-    public static final int MEL_OVERLAP_SAMPLES = 480;   // 160 * 3 exact streaming lookback
-    public static final int MEL_BINS = 32;
-    public static final int EMB_WINDOW_FRAMES = 76;      // 760 ms receptive field
-    public static final int EMB_STRIDE_FRAMES = 8;       // 80 ms stride
-    public static final int MAX_MEL_BUFFER_FRAMES = 140; // ~1.4 s rolling mel frames
-    public static final int MAX_EMB_RING = 34;           // ~2.72 s rolling embeddings
-    public static final int PRE_ROLL_SAMPLES = 2560;     // 160 ms speech onset pre-roll
+    public static final int DEEP_IDLE_BATCH_SAMPLES = VAD_CHUNK_SAMPLES * 8;   // 256 ms (3.9 wakeups/s)
+    public static final int ULTRA_IDLE_BATCH_SAMPLES = VAD_CHUNK_SAMPLES * 12; // 384 ms (2.6 wakeups/s)
+    public static final long DEEP_IDLE_QUIET_MS = 4_000L;
+    public static final long ULTRA_IDLE_QUIET_MS = 25_000L;
 
-    private static final float VAD_SPEECH_ONSET = 0.36f;
-    private static final float VAD_SPEECH_STAY = 0.24f;
-    private static final int VAD_HANGOVER_CHUNKS = 15;   // ~480 ms trailing speech window
-    private static final int STAGE0_WARMUP_CHUNKS = 10;  // ~320 ms VAD keep-warm after energy burst
+    public static final int VAD_CONTEXT_SAMPLES = 64;        // 4 ms required by Silero VAD v5
+    public static final int STEP_SAMPLES = 1280;             // 80 ms openWakeWord stride
+    public static final int MEL_OVERLAP_SAMPLES = 480;       // 160 * 3 exact streaming lookback
+    public static final int MEL_BINS = 32;
+    public static final int EMB_WINDOW_FRAMES = 76;          // 760 ms receptive field
+    public static final int EMB_STRIDE_FRAMES = 8;           // 80 ms stride
+    public static final int MAX_MEL_BUFFER_FRAMES = 140;     // ~1.4 s rolling mel frames
+    public static final int MAX_EMB_RING = 34;               // ~2.72 s rolling embeddings
+    public static final int PRE_ROLL_SAMPLES = 2560;         // 160 ms speech onset pre-roll
+
+    private static final float VAD_SPEECH_ONSET = 0.38f;
+    private static final float VAD_SPEECH_STAY = 0.25f;
+    private static final int VAD_HANGOVER_CHUNKS = 14;       // ~448 ms trailing speech window
+    private static final int STAGE0_WARMUP_CHUNKS = 6;       // ~192 ms VAD keep-warm after voice burst
+    private static final long CONTINUOUS_TALK_BACKOFF_MS = 3200L;
+    private static final int MIN_SPEAKER_MEAN_SAMPLES = 25;
     private static final long TRIGGER_COOLDOWN_MS = 2600L;
 
     public static final class StreamTelemetry {
@@ -61,11 +70,22 @@ public final class CustomWakeWordEngine {
         public final long inferMs;
         public final boolean ecoSkippedOnnx;
         public final int onnxCallsPerSec;
+        public final int activeBatchMs;
+        public final boolean speakerMediaBoosted;
 
         public StreamTelemetry(float vadProb, boolean speechActive, float matchScore,
                 float firstHalfScore, float secondHalfScore, float threshold,
                 float bgBaseline, boolean triggered, long inferMs,
                 boolean ecoSkippedOnnx, int onnxCallsPerSec) {
+            this(vadProb, speechActive, matchScore, firstHalfScore, secondHalfScore, threshold,
+                    bgBaseline, triggered, inferMs, ecoSkippedOnnx, onnxCallsPerSec, 128, false);
+        }
+
+        public StreamTelemetry(float vadProb, boolean speechActive, float matchScore,
+                float firstHalfScore, float secondHalfScore, float threshold,
+                float bgBaseline, boolean triggered, long inferMs,
+                boolean ecoSkippedOnnx, int onnxCallsPerSec,
+                int activeBatchMs, boolean speakerMediaBoosted) {
             this.vadProb = vadProb;
             this.speechActive = speechActive;
             this.matchScore = matchScore;
@@ -77,7 +97,24 @@ public final class CustomWakeWordEngine {
             this.inferMs = inferMs;
             this.ecoSkippedOnnx = ecoSkippedOnnx;
             this.onnxCallsPerSec = onnxCallsPerSec;
+            this.activeBatchMs = activeBatchMs;
+            this.speakerMediaBoosted = speakerMediaBoosted;
         }
+    }
+
+    /** Pure-JVM adaptive batch-size scheduler (32 ms active -> 128 ms -> 256 ms -> 384 ms ultra idle). */
+    public static int resolveRecommendedBatchSamples(
+            boolean ecoEnabled, boolean speechOrWarmup, long quietElapsedMs) {
+        if (!ecoEnabled || speechOrWarmup) {
+            return VAD_CHUNK_SAMPLES;
+        }
+        if (quietElapsedMs >= ULTRA_IDLE_QUIET_MS) {
+            return ULTRA_IDLE_BATCH_SAMPLES;
+        }
+        if (quietElapsedMs >= DEEP_IDLE_QUIET_MS) {
+            return DEEP_IDLE_BATCH_SAMPLES;
+        }
+        return IDLE_BATCH_SAMPLES;
     }
 
     private final Object lock = new Object();
@@ -85,7 +122,18 @@ public final class CustomWakeWordEngine {
     private OrtSession vadSession;
     private OrtSession melSession;
     private OrtSession embSession;
-    private OnnxTensor reusableSrTensor; // Created once, reused across all VAD calls
+
+    // Persistent direct-buffer OnnxTensors (zero JNI createTensor/close allocations in hot loop!)
+    private FloatBuffer vadInputDirect;
+    private FloatBuffer vadStateDirect;
+    private FloatBuffer melStepDirect;
+    private FloatBuffer embSingleDirect;
+    private OnnxTensor reusableSrTensor;
+    private OnnxTensor reusableVadInputTensor;
+    private OnnxTensor reusableVadStateTensor;
+    private OnnxTensor reusableMelStepTensor;
+    private OnnxTensor reusableEmbSingleTensor;
+
     private String vadInputName = "input";
     private String vadStateName = "state";
     private String vadSrName = "sr";
@@ -93,7 +141,7 @@ public final class CustomWakeWordEngine {
     private String embInputName = "input_1";
     private boolean initialized = false;
 
-    // Reusable zero-GC buffers for hot streaming loop
+    // Reusable zero-GC buffers
     private final float[] vadContext = new float[VAD_CONTEXT_SAMPLES];
     private final float[] vadState = new float[2 * 1 * 128];
     private final float[] vadInputBuf = new float[VAD_CONTEXT_SAMPLES + VAD_CHUNK_SAMPLES];
@@ -103,15 +151,31 @@ public final class CustomWakeWordEngine {
     private final Map<String, OnnxTensor> reusableVadInputs = new HashMap<String, OnnxTensor>(3);
     private final Map<String, OnnxTensor> reusableMelInputs = new HashMap<String, OnnxTensor>(1);
     private final Map<String, OnnxTensor> reusableEmbInputs = new HashMap<String, OnnxTensor>(1);
+    private final WakeWordMatcher.DtwScratch dtwScratch = new WakeWordMatcher.DtwScratch();
+    private final WakeWordMatcher.BandpassFilter bandpassFilter = new WakeWordMatcher.BandpassFilter();
 
     private boolean speechActive = false;
     private int hangoverLeft = 0;
+    private long continuousSpeechStartMs = 0L;
+    private float segmentPeakScore = 0f;
 
-    // Stage-0 adaptive eco acoustic gate state
+    // Stage-0 adaptive voice-band gate
     private volatile boolean ecoGateEnabled = true;
-    private float noiseFloorRms = 115f;
+    private volatile boolean speakerMediaActive = false;
+    private float noiseFloorRms = 95f;
     private int stage0WarmupLeft = 0;
+    private int stage0ConsecutiveHits = 0;
     private long lastSpeechActivityMs = 0L;
+    private int lastBatchMs = 128;
+
+    // Peak confirmation & false-positive capture
+    private int pendingConfirmFrames = 0;
+    private float[][] lastTriggeredSequence;
+
+    // Online speaker/room background voice mean vector (Channel-B timbre cancellation)
+    private final float[] speakerMeanAccum = new float[WakeWordMatcher.EMB_DIM];
+    private final float[] speakerMeanNorm = new float[WakeWordMatcher.EMB_DIM];
+    private int speakerMeanSamples = 0;
 
     // Rolling ONNX calls/sec telemetry
     private long onnxSecWindowStartMs = 0L;
@@ -133,7 +197,7 @@ public final class CustomWakeWordEngine {
     private final float[][] embBuf = new float[MAX_EMB_RING][WakeWordMatcher.EMB_DIM];
     private int embBufLen = 0;
 
-    // Active templates & adaptive background speech baseline
+    // Active templates & adaptive background baseline
     private volatile WakeWordMatcher.TemplateBundle activeBundle;
     private volatile int sensitivity = WakeWordMatcher.SENSITIVITY_BALANCED;
     private float bgBaseline = 0.42f;
@@ -155,20 +219,39 @@ public final class CustomWakeWordEngine {
     }
 
     public boolean isSpeechOrWarmupActive() {
-        return speechActive || stage0WarmupLeft > 0;
+        return speechActive || stage0WarmupLeft > 0 || stage0ConsecutiveHits > 0;
     }
 
     public long getLastSpeechActivityMs() {
         return lastSpeechActivityMs;
     }
 
+    public int getRecommendedBatchSamples(long nowMs) {
+        long ref = lastSpeechActivityMs > 0L ? lastSpeechActivityMs : onnxSecWindowStartMs;
+        long quietMs = ref > 0L ? Math.max(0L, nowMs - ref) : 0L;
+        return resolveRecommendedBatchSamples(ecoGateEnabled, isSpeechOrWarmupActive(), quietMs);
+    }
+
     public void setEcoGateEnabled(boolean enabled) {
         this.ecoGateEnabled = enabled;
     }
 
+    public void setSpeakerMediaActive(boolean active) {
+        this.speakerMediaActive = active;
+    }
+
+    public float[][] getLastTriggeredSequence() {
+        synchronized (lock) {
+            return lastTriggeredSequence;
+        }
+    }
+
+    private static FloatBuffer allocateDirectFloatBuffer(int count) {
+        return ByteBuffer.allocateDirect(count * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+    }
+
     private OrtSession.SessionOptions createEcoSessionOptions() throws Exception {
         OrtSession.SessionOptions opts = new OrtSession.SessionOptions();
-        // Strictly 1 thread + ZERO busy-spinning: eliminates idle worker threads & keeps work on LITTLE cores
         opts.setIntraOpNumThreads(1);
         opts.setInterOpNumThreads(1);
         opts.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
@@ -200,8 +283,24 @@ public final class CustomWakeWordEngine {
                 vadSession = env.createSession(vadFile.getAbsolutePath(), opts);
                 melSession = env.createSession(melFile.getAbsolutePath(), opts);
                 embSession = env.createSession(embFile.getAbsolutePath(), opts);
+
                 reusableSrTensor = OnnxTensor.createTensor(
                         env, LongBuffer.wrap(new long[]{(long) SAMPLE_RATE}), new long[]{});
+
+                // Persistent DirectFloatBuffers -> zero-copy, zero JNI createTensor/close churn
+                vadInputDirect = allocateDirectFloatBuffer(VAD_CONTEXT_SAMPLES + VAD_CHUNK_SAMPLES);
+                vadStateDirect = allocateDirectFloatBuffer(vadState.length);
+                melStepDirect = allocateDirectFloatBuffer(MEL_OVERLAP_SAMPLES + STEP_SAMPLES);
+                embSingleDirect = allocateDirectFloatBuffer(EMB_WINDOW_FRAMES * MEL_BINS);
+
+                reusableVadInputTensor = OnnxTensor.createTensor(env, vadInputDirect,
+                        new long[]{1L, (long) (VAD_CONTEXT_SAMPLES + VAD_CHUNK_SAMPLES)});
+                reusableVadStateTensor = OnnxTensor.createTensor(env, vadStateDirect,
+                        new long[]{2L, 1L, 128L});
+                reusableMelStepTensor = OnnxTensor.createTensor(env, melStepDirect,
+                        new long[]{1L, (long) (MEL_OVERLAP_SAMPLES + STEP_SAMPLES)});
+                reusableEmbSingleTensor = OnnxTensor.createTensor(env, embSingleDirect,
+                        new long[]{1L, (long) EMB_WINDOW_FRAMES, (long) MEL_BINS, 1L});
 
                 if (!melSession.getInputNames().isEmpty()) {
                     melInputName = melSession.getInputNames().iterator().next();
@@ -215,9 +314,20 @@ public final class CustomWakeWordEngine {
                     else if (n.equals("sr")) vadSrName = n;
                 }
 
+                reusableVadInputs.clear();
+                reusableVadInputs.put(vadInputName, reusableVadInputTensor);
+                reusableVadInputs.put(vadStateName, reusableVadStateTensor);
+                reusableVadInputs.put(vadSrName, reusableSrTensor);
+
+                reusableMelInputs.clear();
+                reusableMelInputs.put(melInputName, reusableMelStepTensor);
+
+                reusableEmbInputs.clear();
+                reusableEmbInputs.put(embInputName, reusableEmbSingleTensor);
+
                 resetStreamStateLocked();
                 initialized = true;
-                Log.i(TAG, "Initialized Eco KWS ONNX sessions (1-thread, zero-spin, Stage-0 RMS gate)");
+                Log.i(TAG, "Initialized Eco KWS v2 ONNX sessions (DirectBuffer zero-copy, 280-3400Hz bandpass, Channel-B)");
                 return true;
             } catch (Throwable t) {
                 Log.e(TAG, "Failed to initialize KWS ONNX sessions", t);
@@ -246,10 +356,15 @@ public final class CustomWakeWordEngine {
     private void resetStreamStateLocked() {
         Arrays.fill(vadContext, 0f);
         Arrays.fill(vadState, 0f);
+        bandpassFilter.reset();
         speechActive = false;
         hangoverLeft = 0;
+        continuousSpeechStartMs = 0L;
+        segmentPeakScore = 0f;
         stage0WarmupLeft = 0;
-        noiseFloorRms = 115f;
+        stage0ConsecutiveHits = 0;
+        pendingConfirmFrames = 0;
+        noiseFloorRms = 95f;
         preRollCount = 0;
         pcmQueueLen = 0;
         hasMelTailOverlap = false;
@@ -273,11 +388,26 @@ public final class CustomWakeWordEngine {
 
     private void releaseLocked() {
         initialized = false;
+        reusableVadInputs.clear();
+        reusableMelInputs.clear();
+        reusableEmbInputs.clear();
+        closeQuietly(reusableVadInputTensor);
+        closeQuietly(reusableVadStateTensor);
+        closeQuietly(reusableMelStepTensor);
+        closeQuietly(reusableEmbSingleTensor);
         closeQuietly(reusableSrTensor);
         closeQuietly(vadSession);
         closeQuietly(melSession);
         closeQuietly(embSession);
+        reusableVadInputTensor = null;
+        reusableVadStateTensor = null;
+        reusableMelStepTensor = null;
+        reusableEmbSingleTensor = null;
         reusableSrTensor = null;
+        vadInputDirect = null;
+        vadStateDirect = null;
+        melStepDirect = null;
+        embSingleDirect = null;
         vadSession = null;
         melSession = null;
         embSession = null;
@@ -311,7 +441,6 @@ public final class CustomWakeWordEngine {
         return lastOnnxCallsPerSec;
     }
 
-    /** Runs Silero VAD v5 on a single 512-sample (32 ms) 16 kHz PCM chunk. */
     public float runVadChunk(short[] pcm512) {
         synchronized (lock) {
             if (!initialized || vadSession == null || pcm512 == null || pcm512.length < VAD_CHUNK_SAMPLES) {
@@ -328,19 +457,16 @@ public final class CustomWakeWordEngine {
         }
         System.arraycopy(vadInputBuf, VAD_CHUNK_SAMPLES, vadContext, 0, VAD_CONTEXT_SAMPLES);
 
-        OnnxTensor tInput = null;
-        OnnxTensor tState = null;
         OrtSession.Result res = null;
         try {
             recordOnnxCallLocked(SystemClock.elapsedRealtime());
-            tInput = OnnxTensor.createTensor(env, FloatBuffer.wrap(vadInputBuf),
-                    new long[]{1L, (long) (VAD_CONTEXT_SAMPLES + VAD_CHUNK_SAMPLES)});
-            tState = OnnxTensor.createTensor(env, FloatBuffer.wrap(vadState), new long[]{2L, 1L, 128L});
+            vadInputDirect.rewind();
+            vadInputDirect.put(vadInputBuf);
+            vadInputDirect.rewind();
 
-            reusableVadInputs.clear();
-            reusableVadInputs.put(vadInputName, tInput);
-            reusableVadInputs.put(vadStateName, tState);
-            reusableVadInputs.put(vadSrName, reusableSrTensor);
+            vadStateDirect.rewind();
+            vadStateDirect.put(vadState);
+            vadStateDirect.rewind();
 
             res = vadSession.run(reusableVadInputs);
             OnnxTensor outProb = (OnnxTensor) res.get(0);
@@ -360,34 +486,39 @@ public final class CustomWakeWordEngine {
             return 0f;
         } finally {
             closeQuietly(res);
-            closeQuietly(tInput);
-            closeQuietly(tState);
         }
     }
 
-    /**
-     * Runs melspectrogram.onnx on raw int16 samples cast to float32 (exact openWakeWord convention)
-     * and applies mandatory (x / 10.0f) + 2.0f affine normalization.
-     */
     private float[][] runMelSpectrogramLocked(short[] pcm, int offset, int length, boolean useReusable) {
         if (melSession == null || length < 512) return null;
-        float[] raw = (useReusable && length == reusableStepRaw.length) ? reusableStepRaw : new float[length];
-        for (int i = 0; i < length; i++) {
-            raw[i] = (float) pcm[offset + i];
-        }
-        OnnxTensor tIn = null;
+        boolean fastDirect = useReusable && length == reusableStepRaw.length && melStepDirect != null;
+        OnnxTensor tTemp = null;
         OrtSession.Result res = null;
         try {
             recordOnnxCallLocked(SystemClock.elapsedRealtime());
-            tIn = OnnxTensor.createTensor(env, FloatBuffer.wrap(raw), new long[]{1L, (long) length});
-            reusableMelInputs.clear();
-            reusableMelInputs.put(melInputName, tIn);
-            res = melSession.run(reusableMelInputs);
+            if (fastDirect) {
+                for (int i = 0; i < length; i++) {
+                    reusableStepRaw[i] = (float) pcm[offset + i];
+                }
+                melStepDirect.rewind();
+                melStepDirect.put(reusableStepRaw);
+                melStepDirect.rewind();
+                res = melSession.run(reusableMelInputs);
+            } else {
+                float[] raw = new float[length];
+                for (int i = 0; i < length; i++) {
+                    raw[i] = (float) pcm[offset + i];
+                }
+                tTemp = OnnxTensor.createTensor(env, FloatBuffer.wrap(raw), new long[]{1L, (long) length});
+                Map<String, OnnxTensor> map = new HashMap<String, OnnxTensor>(1);
+                map.put(melInputName, tTemp);
+                res = melSession.run(map);
+            }
+
             OnnxTensor out = (OnnxTensor) res.get(0);
             FloatBuffer fb = out.getFloatBuffer();
             fb.rewind();
-            int total = fb.remaining();
-            int nFrames = total / MEL_BINS;
+            int nFrames = fb.remaining() / MEL_BINS;
             if (nFrames <= 0) return null;
             float[][] frames = new float[nFrames][MEL_BINS];
             for (int f = 0; f < nFrames; f++) {
@@ -402,15 +533,15 @@ public final class CustomWakeWordEngine {
             return null;
         } finally {
             closeQuietly(res);
-            closeQuietly(tIn);
+            closeQuietly(tTemp);
         }
     }
 
-    /** Runs Google speech_embedding (embedding_model.onnx) on a batch of [B, 76, 32, 1] mel windows. */
     private float[][] runEmbeddingsBatchLocked(float[][][] windows) {
         if (embSession == null || windows == null || windows.length == 0) return null;
         int batch = windows.length;
-        float[] flat = (batch == 1) ? reusableSingleEmbFlat : new float[batch * EMB_WINDOW_FRAMES * MEL_BINS];
+        boolean fastSingle = (batch == 1 && embSingleDirect != null);
+        float[] flat = fastSingle ? reusableSingleEmbFlat : new float[batch * EMB_WINDOW_FRAMES * MEL_BINS];
         int p = 0;
         for (int b = 0; b < batch; b++) {
             float[][] w = windows[b];
@@ -419,15 +550,23 @@ public final class CustomWakeWordEngine {
                 p += MEL_BINS;
             }
         }
-        OnnxTensor tIn = null;
+        OnnxTensor tTemp = null;
         OrtSession.Result res = null;
         try {
             recordOnnxCallLocked(SystemClock.elapsedRealtime());
-            tIn = OnnxTensor.createTensor(env, FloatBuffer.wrap(flat),
-                    new long[]{(long) batch, (long) EMB_WINDOW_FRAMES, (long) MEL_BINS, 1L});
-            reusableEmbInputs.clear();
-            reusableEmbInputs.put(embInputName, tIn);
-            res = embSession.run(reusableEmbInputs);
+            if (fastSingle) {
+                embSingleDirect.rewind();
+                embSingleDirect.put(flat);
+                embSingleDirect.rewind();
+                res = embSession.run(reusableEmbInputs);
+            } else {
+                tTemp = OnnxTensor.createTensor(env, FloatBuffer.wrap(flat),
+                        new long[]{(long) batch, (long) EMB_WINDOW_FRAMES, (long) MEL_BINS, 1L});
+                Map<String, OnnxTensor> map = new HashMap<String, OnnxTensor>(1);
+                map.put(embInputName, tTemp);
+                res = embSession.run(map);
+            }
+
             OnnxTensor out = (OnnxTensor) res.get(0);
             FloatBuffer fb = out.getFloatBuffer();
             fb.rewind();
@@ -444,13 +583,13 @@ public final class CustomWakeWordEngine {
             return null;
         } finally {
             closeQuietly(res);
-            closeQuietly(tIn);
+            closeQuietly(tTemp);
         }
     }
 
     /**
-     * Extracts a clean, VAD-trimmed neural speech embedding sequence (T x 96)
-     * from a single enrollment recording (16 kHz mono PCM16).
+     * Extracts a clean, VAD-trimmed neural speech embedding sequence (T x 96) without injecting
+     * artificial zero-silence margins that could distort phrase boundaries.
      */
     public float[][] extractEnrollmentTemplate(short[] rawPcm) {
         synchronized (lock) {
@@ -468,7 +607,7 @@ public final class CustomWakeWordEngine {
             try {
                 for (int off = 0; off + VAD_CHUNK_SAMPLES <= rawPcm.length; off += VAD_CHUNK_SAMPLES) {
                     float prob = runVadChunkLocked(rawPcm, off);
-                    if (prob >= 0.32f) {
+                    if (prob >= 0.34f) {
                         if (firstSpeechSample < 0) firstSpeechSample = off;
                         lastSpeechSample = off + VAD_CHUNK_SAMPLES;
                         speechChunks++;
@@ -483,15 +622,28 @@ public final class CustomWakeWordEngine {
                 return null;
             }
 
-            int pad = 2560; // 160 ms
+            // Use real surrounding acoustic context (~120 ms) before resorting to minimal padding
+            int pad = 1920; // 120 ms
             int start = Math.max(0, firstSpeechSample - pad);
             int end = Math.min(rawPcm.length, lastSpeechSample + pad);
-            int trimmedLen = end - start;
-
-            int minSamples = 16800;
+            int minSamples = 14400; // ~0.90 s needed for >=2 embedding windows
             int maxSamples = 40000;
-            if (trimmedLen > maxSamples) trimmedLen = maxSamples;
 
+            if (end - start < minSamples) {
+                int missing = minSamples - (end - start);
+                int takeLeft = Math.min(start, missing / 2);
+                start -= takeLeft;
+                int takeRight = Math.min(rawPcm.length - end, missing - takeLeft);
+                end += takeRight;
+                if (end - start < minSamples && start > 0) {
+                    start = Math.max(0, end - minSamples);
+                }
+            }
+            if (end - start > maxSamples) {
+                end = start + maxSamples;
+            }
+
+            int trimmedLen = end - start;
             short[] clip;
             if (trimmedLen < minSamples) {
                 clip = new short[minSamples];
@@ -520,12 +672,9 @@ public final class CustomWakeWordEngine {
         }
     }
 
-    /**
-     * Processes a batch of N * 512 samples (either 1 chunk = 32 ms during active speech,
-     * or 4 chunks = 128 ms during eco idle silence for 4x fewer CPU wakeups!).
-     */
     public StreamTelemetry processStreamBatch(short[] pcm, int sampleCount) {
         synchronized (lock) {
+            lastBatchMs = Math.max(32, (sampleCount * 1000) / SAMPLE_RATE);
             StreamTelemetry last = null;
             for (int off = 0; off + VAD_CHUNK_SAMPLES <= sampleCount; off += VAD_CHUNK_SAMPLES) {
                 last = processStreamChunkLocked(pcm, off);
@@ -537,7 +686,7 @@ public final class CustomWakeWordEngine {
             WakeWordMatcher.TemplateBundle b = activeBundle;
             float thr = WakeWordMatcher.resolveThreshold(sensitivity, b != null ? b.consistency : 0.80f);
             return new StreamTelemetry(0f, false, 0f, 0f, 0f, thr, bgBaseline, false, 0L, true,
-                    currentOnnxRateLocked(SystemClock.elapsedRealtime()));
+                    currentOnnxRateLocked(SystemClock.elapsedRealtime()), lastBatchMs, speakerMediaActive);
         }
     }
 
@@ -557,41 +706,95 @@ public final class CustomWakeWordEngine {
         }
     }
 
+    private void updateSpeakerBaselineLocked(float[] emb, float alpha) {
+        if (emb == null || emb.length != WakeWordMatcher.EMB_DIM) return;
+        if (speakerMeanSamples == 0) {
+            System.arraycopy(emb, 0, speakerMeanAccum, 0, WakeWordMatcher.EMB_DIM);
+        } else {
+            float keep = 1f - alpha;
+            for (int i = 0; i < WakeWordMatcher.EMB_DIM; i++) {
+                speakerMeanAccum[i] = keep * speakerMeanAccum[i] + alpha * emb[i];
+            }
+        }
+        speakerMeanSamples++;
+        if (speakerMeanSamples >= MIN_SPEAKER_MEAN_SAMPLES) {
+            System.arraycopy(speakerMeanAccum, 0, speakerMeanNorm, 0, WakeWordMatcher.EMB_DIM);
+            WakeWordMatcher.l2NormalizeInPlace(speakerMeanNorm);
+        }
+    }
+
+    private void snapshotTriggeredSequenceLocked(int matchedSpan, int matchedEnd) {
+        int end = (matchedEnd > 0 && matchedEnd <= embBufLen) ? matchedEnd : embBufLen;
+        int span = (matchedSpan >= 3 && matchedSpan <= end) ? matchedSpan : Math.min(end, 14);
+        if (span < 3) {
+            lastTriggeredSequence = null;
+            return;
+        }
+        int start = Math.max(0, end - span);
+        int count = end - start;
+        float[][] snap = new float[count][WakeWordMatcher.EMB_DIM];
+        for (int i = 0; i < count; i++) {
+            System.arraycopy(embBuf[start + i], 0, snap[i], 0, WakeWordMatcher.EMB_DIM);
+        }
+        lastTriggeredSequence = snap;
+    }
+
     private StreamTelemetry processStreamChunkLocked(short[] pcm, int offset) {
         WakeWordMatcher.TemplateBundle bundle = activeBundle;
         float threshold = WakeWordMatcher.resolveThreshold(
                 sensitivity, bundle != null ? bundle.consistency : 0.80f);
+        if (speakerMediaActive) {
+            threshold = Math.min(0.89f, threshold + 0.045f);
+        }
         long t0 = SystemClock.elapsedRealtime();
         if (!initialized || pcm == null || offset + VAD_CHUNK_SAMPLES > pcm.length) {
-            return new StreamTelemetry(0f, false, 0f, 0f, 0f, threshold, bgBaseline, false, 0L, true, 0);
+            return new StreamTelemetry(0f, false, 0f, 0f, 0f, threshold, bgBaseline, false, 0L, true, 0,
+                    lastBatchMs, speakerMediaActive);
         }
 
-        // ---- STAGE 0: Pure-Java Adaptive RMS Energy Gate (~6 us, 0 ONNX calls in silence!) ----
+        // ---- STAGE 0: Pure-Java 280-3400 Hz Voice Bandpass + ZCR + Crest Gate (~10 us, 0 ONNX!) ----
         if (ecoGateEnabled && !speechActive) {
-            float rms = WakeWordMatcher.computeChunkRms(pcm, offset, VAD_CHUNK_SAMPLES);
-            boolean energyHit = WakeWordMatcher.shouldWakeOnnxVad(rms, noiseFloorRms, sensitivity);
-            noiseFloorRms = WakeWordMatcher.updateNoiseFloor(noiseFloorRms, rms);
-            if (energyHit) {
-                stage0WarmupLeft = STAGE0_WARMUP_CHUNKS;
-            } else if (stage0WarmupLeft > 0) {
-                stage0WarmupLeft--;
-                if (stage0WarmupLeft == 0) {
-                    // Reset VAD LSTM state cleanly when returning to deep eco silence
-                    Arrays.fill(vadState, 0f);
+            WakeWordMatcher.AcousticStats stats = bandpassFilter.analyzeChunk(pcm, offset, VAD_CHUNK_SAMPLES);
+            boolean voiceEnergyHit = WakeWordMatcher.shouldWakeOnnxVadVoiceBand(stats, noiseFloorRms, sensitivity);
+            noiseFloorRms = WakeWordMatcher.updateNoiseFloor(noiseFloorRms, stats.bandRms);
+
+            if (voiceEnergyHit) {
+                stage0ConsecutiveHits++;
+                // Strong voice onset wakes immediately; soft burst requires 2 consecutive chunks (64 ms)
+                boolean strongOnset = stats.bandRms >= Math.max(220f, noiseFloorRms * 2.35f) && stats.crestFactor < 6.8f;
+                if (stage0ConsecutiveHits >= 2 || strongOnset) {
+                    stage0WarmupLeft = STAGE0_WARMUP_CHUNKS;
+                } else {
+                    pushPreRollLocked(pcm, offset);
+                    return new StreamTelemetry(0f, false, 0f, 0f, 0f, threshold, bgBaseline, false,
+                            SystemClock.elapsedRealtime() - t0, true, currentOnnxRateLocked(t0),
+                            lastBatchMs, speakerMediaActive);
                 }
             } else {
-                pushPreRollLocked(pcm, offset);
-                return new StreamTelemetry(0f, false, 0f, 0f, 0f, threshold, bgBaseline, false,
-                        SystemClock.elapsedRealtime() - t0, true, currentOnnxRateLocked(t0));
+                stage0ConsecutiveHits = 0;
+                if (stage0WarmupLeft > 0) {
+                    stage0WarmupLeft--;
+                    if (stage0WarmupLeft == 0) {
+                        Arrays.fill(vadState, 0f);
+                    }
+                } else {
+                    pushPreRollLocked(pcm, offset);
+                    return new StreamTelemetry(0f, false, 0f, 0f, 0f, threshold, bgBaseline, false,
+                            SystemClock.elapsedRealtime() - t0, true, currentOnnxRateLocked(t0),
+                            lastBatchMs, speakerMediaActive);
+                }
             }
         }
 
-        // ---- STAGE 1: Silero VAD v5 ----
+        // ---- STAGE 1: Silero VAD v5 (persistent DirectBuffer tensor) ----
         float vadProb = runVadChunkLocked(pcm, offset);
         if (vadProb >= VAD_SPEECH_ONSET || (speechActive && vadProb >= VAD_SPEECH_STAY)) {
             lastSpeechActivityMs = t0;
             if (!speechActive) {
                 speechActive = true;
+                continuousSpeechStartMs = t0;
+                segmentPeakScore = 0f;
+                pendingConfirmFrames = 0;
                 pcmQueueLen = 0;
                 if (preRollCount > 0) {
                     System.arraycopy(preRoll, 0, pcmQueue, 0, preRollCount);
@@ -608,6 +811,9 @@ public final class CustomWakeWordEngine {
             hangoverLeft--;
             if (hangoverLeft <= 0) {
                 speechActive = false;
+                continuousSpeechStartMs = 0L;
+                segmentPeakScore = 0f;
+                pendingConfirmFrames = 0;
                 pcmQueueLen = 0;
                 hasMelTailOverlap = false;
                 melBufLen = 0;
@@ -623,10 +829,11 @@ public final class CustomWakeWordEngine {
 
         if (!speechActive) {
             return new StreamTelemetry(vadProb, false, 0f, 0f, 0f, threshold, bgBaseline, false,
-                    SystemClock.elapsedRealtime() - t0, false, currentOnnxRateLocked(t0));
+                    SystemClock.elapsedRealtime() - t0, false, currentOnnxRateLocked(t0),
+                    lastBatchMs, speakerMediaActive);
         }
 
-        // ---- STAGE 2: Mel + Google 96-dim Speech Embeddings + Stage 3 DTW ----
+        // ---- STAGE 2: Mel + Google 96d + Continuous Talk Backoff + Stage 3 DTW 2.0 ----
         if (pcmQueueLen + VAD_CHUNK_SAMPLES > pcmQueue.length) {
             int drop = (pcmQueueLen + VAD_CHUNK_SAMPLES) - pcmQueue.length;
             System.arraycopy(pcmQueue, drop, pcmQueue, 0, pcmQueueLen - drop);
@@ -639,6 +846,15 @@ public final class CustomWakeWordEngine {
         float bestScore = lastMatchScore;
         float bestFirst = lastFirstHalf;
         float bestSecond = lastSecondHalf;
+
+        // Continuous Talk Backoff: during long uninterrupted conversations/videos (>3.2 s)
+        // with low match scores, halve Stage-2 embedding rate to save ~50% active CPU!
+        boolean talkBackoff = ecoGateEnabled
+                && continuousSpeechStartMs > 0L
+                && (t0 - continuousSpeechStartMs) >= CONTINUOUS_TALK_BACKOFF_MS
+                && segmentPeakScore < (threshold - 0.12f)
+                && pendingConfirmFrames == 0;
+        int effEmbStride = talkBackoff ? (EMB_STRIDE_FRAMES * 2) : EMB_STRIDE_FRAMES;
 
         while (pcmQueueLen >= STEP_SAMPLES) {
             if (hasMelTailOverlap) {
@@ -663,7 +879,7 @@ public final class CustomWakeWordEngine {
                 melFramesSinceLastEmb += newMel.length;
             }
 
-            if (melBufLen >= EMB_WINDOW_FRAMES && melFramesSinceLastEmb >= EMB_STRIDE_FRAMES) {
+            if (melBufLen >= EMB_WINDOW_FRAMES && melFramesSinceLastEmb >= effEmbStride) {
                 melFramesSinceLastEmb = 0;
                 float[][][] win = new float[1][EMB_WINDOW_FRAMES][];
                 int startF = melBufLen - EMB_WINDOW_FRAMES;
@@ -675,9 +891,11 @@ public final class CustomWakeWordEngine {
                     appendEmbeddingLocked(embOut[0]);
 
                     if (bundle != null && !bundle.templates.isEmpty()) {
+                        float[] activeSpeakerMean = (speakerMeanSamples >= MIN_SPEAKER_MEAN_SAMPLES)
+                                ? speakerMeanNorm : null;
                         WakeWordMatcher.Decision dec = WakeWordMatcher.evaluateMultiTemplate(
-                                embBuf, embBufLen, bundle.templates, bgBaseline,
-                                sensitivity, bundle.consistency);
+                                embBuf, embBufLen, bundle, bgBaseline,
+                                sensitivity, speakerMediaActive, activeSpeakerMean, dtwScratch);
                         bestScore = dec.consensusScore;
                         bestFirst = dec.firstHalfScore;
                         bestSecond = dec.secondHalfScore;
@@ -685,25 +903,61 @@ public final class CustomWakeWordEngine {
                         lastMatchScore = bestScore;
                         lastFirstHalf = bestFirst;
                         lastSecondHalf = bestSecond;
+                        if (bestScore > segmentPeakScore) {
+                            segmentPeakScore = bestScore;
+                        }
 
                         long now = SystemClock.elapsedRealtime();
+                        boolean confirmedTrigger = false;
                         if (dec.triggered && (now - lastTriggerMs) >= TRIGGER_COOLDOWN_MS) {
+                            // Fast-path (~76 ms) on high-margin clean match; 2-frame confirm on borderline or speaker media
+                            boolean strongPeak = !speakerMediaActive
+                                    && dec.consensusScore >= (dec.threshold + 0.055f)
+                                    && dec.discriminativeScore >= 0.60f;
+                            if (strongPeak || pendingConfirmFrames >= 1) {
+                                confirmedTrigger = true;
+                            } else {
+                                pendingConfirmFrames = 1;
+                            }
+                        } else if (pendingConfirmFrames > 0) {
+                            // Second frame sustained near threshold confirms borderline genuine wake word
+                            if (dec.consensusScore >= (dec.threshold - 0.018f)
+                                    && dec.discriminativeScore >= 0.50f
+                                    && (now - lastTriggerMs) >= TRIGGER_COOLDOWN_MS) {
+                                confirmedTrigger = true;
+                            } else {
+                                pendingConfirmFrames = 0;
+                            }
+                        }
+
+                        if (confirmedTrigger) {
                             lastTriggerMs = now;
+                            pendingConfirmFrames = 0;
                             triggered = true;
-                            Log.i(TAG, String.format("WAKE WORD '%s' TRIGGERED! score=%.3f (h1=%.3f h2=%.3f thr=%.3f bg=%.3f)",
+                            snapshotTriggeredSequenceLocked(dec.bestMatchedSpan, dec.bestMatchedEnd);
+                            Log.i(TAG, String.format(
+                                    "WAKE WORD '%s' TRIGGERED! score=%.3f (h1=%.3f h2=%.3f disc=%.3f neg=%.3f thr=%.3f bg=%.3f media=%b)",
                                     bundle.phrase, dec.consensusScore, dec.firstHalfScore,
-                                    dec.secondHalfScore, dec.threshold, bgBaseline));
+                                    dec.secondHalfScore, dec.discriminativeScore, dec.hardNegativeScore,
+                                    dec.threshold, bgBaseline, speakerMediaActive));
                             speechActive = false;
+                            continuousSpeechStartMs = 0L;
+                            segmentPeakScore = 0f;
                             hangoverLeft = 0;
                             stage0WarmupLeft = 0;
+                            stage0ConsecutiveHits = 0;
                             pcmQueueLen = 0;
                             melBufLen = 0;
                             embBufLen = 0;
                             break;
-                        } else if (dec.consensusScore > 0.15f && dec.consensusScore < dec.threshold - 0.05f) {
-                            bgBaseline = 0.96f * bgBaseline + 0.04f * dec.consensusScore;
+                        } else if (dec.consensusScore > 0.14f && dec.consensusScore < dec.threshold - 0.04f) {
+                            // Faster upward adaptation on ambient look-alike speech + online Channel-B speaker mean
+                            boolean nearMiss = dec.consensusScore >= dec.threshold - 0.14f;
+                            float bgAlpha = nearMiss ? 0.08f : 0.045f;
+                            bgBaseline = (1f - bgAlpha) * bgBaseline + bgAlpha * dec.consensusScore;
                             if (bgBaseline < 0.28f) bgBaseline = 0.28f;
-                            if (bgBaseline > 0.60f) bgBaseline = 0.60f;
+                            if (bgBaseline > 0.70f) bgBaseline = 0.70f;
+                            updateSpeakerBaselineLocked(embOut[0], nearMiss ? 0.055f : 0.025f);
                         }
                     }
                 }
@@ -712,7 +966,8 @@ public final class CustomWakeWordEngine {
 
         long nowEnd = SystemClock.elapsedRealtime();
         return new StreamTelemetry(vadProb, speechActive, bestScore, bestFirst, bestSecond,
-                threshold, bgBaseline, triggered, nowEnd - t0, false, currentOnnxRateLocked(nowEnd));
+                threshold, bgBaseline, triggered, nowEnd - t0, false, currentOnnxRateLocked(nowEnd),
+                lastBatchMs, speakerMediaActive);
     }
 
     private void appendMelFramesLocked(float[][] frames) {

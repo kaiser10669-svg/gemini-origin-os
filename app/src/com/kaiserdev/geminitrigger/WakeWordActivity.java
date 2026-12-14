@@ -81,6 +81,7 @@ public final class WakeWordActivity extends Activity {
     private TextView liveTelemetryText;
     private View liveVadBarFill;
     private View liveMatchBarFill;
+    private TextView falsePositiveBtn;
     private TextView modelsStatusText;
     private TextView modelsActionBtn;
     private ProgressBar modelsProgressBar;
@@ -371,7 +372,7 @@ public final class WakeWordActivity extends Activity {
             ecoT.setTypeface(Typeface.DEFAULT_BOLD);
             ecoTexts.addView(ecoT);
             TextView ecoS = new TextView(this);
-            ecoS.setText("0 ONNX в тишине · 128 мс батч · сон в кармане и на столе (проснётся по движению) · пауза ≤15%");
+            ecoS.setText("280–3400 Гц голосовой фильтр · 0 ONNX в тишине · батч до 384 мс · защита от динамика · карман/стол");
             ecoS.setTextColor(COL_MUTED);
             ecoS.setTextSize(11.5f);
             ecoTexts.addView(ecoS);
@@ -421,6 +422,21 @@ public final class WakeWordActivity extends Activity {
             liveMatchBarFill = makeMeterFill(COL_GREEN);
             matchTrack.addView(liveMatchBarFill);
             meterBox.addView(matchTrack);
+
+            falsePositiveBtn = makeActionButton("🚫 Это было ложное — больше не реагировать", COL_CORAL);
+            falsePositiveBtn.setVisibility(View.GONE);
+            falsePositiveBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    boolean saved = WakeWordService.markLastTriggerAsFalsePositive(WakeWordActivity.this);
+                    Toast.makeText(WakeWordActivity.this,
+                            saved ? "Запомнил ложное срабатывание — больше на это не отреагирует"
+                                    : "Нет недавнего срабатывания для блокировки",
+                            Toast.LENGTH_LONG).show();
+                    refreshUiState();
+                }
+            });
+            meterBox.addView(falsePositiveBtn);
             cardCustom.addView(meterBox);
 
             // Phrase picker (Free = "Привет Кай", Custom phrases = KaiAssist PRO)
@@ -811,9 +827,11 @@ public final class WakeWordActivity extends Activity {
             if (enrollStatusText != null && enrollBtn != null) {
                 if (hasTemplates && bundleAllowed) {
                     int pct = Math.round(bundle.consistency * 100f);
+                    int negCount = bundle.hardNegatives != null ? bundle.hardNegatives.size() : 0;
+                    String negTag = negCount > 0 ? (" · анти-ложных: " + negCount) : "";
                     enrollStatusText.setText(String.format(Locale.US,
-                            "✓ Шаг 2 · Голос записан для «%s» (%d образца · точность %d%%)",
-                            bundle.phrase, bundle.templates.size(), pct));
+                            "✓ Шаг 2 · Голос записан для «%s» (%d образца · точность %d%%%s)",
+                            bundle.phrase, bundle.templates.size(), pct, negTag));
                     enrollStatusText.setTextColor(COL_GREEN);
                     enrollBtn.setText("Перезаписать голос для «" + phrase + "» (3 раза)");
                 } else if (hasTemplates && !bundleAllowed) {
@@ -957,6 +975,10 @@ public final class WakeWordActivity extends Activity {
                 }
             });
 
+            if (falsePositiveBtn != null) {
+                falsePositiveBtn.setVisibility(WakeWordService.hasPendingFalsePositiveSample()
+                        ? View.VISIBLE : View.GONE);
+            }
             if (liveTelemetryText != null && !runningNow) {
                 liveTelemetryText.setText(WakeWordService.getLastStatusText()
                         + (WakeWordService.getTriggerCount() > 0
@@ -992,23 +1014,30 @@ public final class WakeWordActivity extends Activity {
                         0, 5));
             }
         }
+        if (falsePositiveBtn != null) {
+            falsePositiveBtn.setVisibility(WakeWordService.hasPendingFalsePositiveSample()
+                    ? View.VISIBLE : View.GONE);
+        }
         if (liveTelemetryText != null) {
             if (t.ecoSkippedOnnx) {
                 String curPhrase = WakeWordMatcher.resolveEffectivePhrase(
                         GeminiPowerService.getPrefString(this,
                                 GeminiPowerService.PREF_WAKE_WORD_PHRASE, WakeWordMatcher.DEFAULT_FREE_PHRASE),
                         ProLicenseManager.isProActive(this));
+                int batchMs = t.activeBatchMs > 0 ? t.activeBatchMs : 128;
                 liveTelemetryText.setText(String.format(Locale.US,
-                        "🌿 Эко-тишина · ONNX спит (%d вызов/с · 128 мс батч) · скажите «%s»",
-                        t.onnxCallsPerSec, curPhrase));
+                        "🌿 Эко-тишина · ONNX спит (%d вызов/с · %d мс батч) · скажите «%s»",
+                        t.onnxCallsPerSec, batchMs, curPhrase));
             } else {
+                String mediaTag = t.speakerMediaBoosted ? " · дин." : "";
                 liveTelemetryText.setText(String.format(Locale.US,
-                        "%s · речь %d%% · совпадение %d%% (порог %d%% · %d ONNX/с)",
+                        "%s · речь %d%% · совпадение %d%% (порог %d%% · %d ONNX/с%s)",
                         t.triggered ? "✓ СРАБОТАЛО!" : (t.speechActive ? "🎙 Речь…" : statusText),
                         Math.round(t.vadProb * 100f),
                         Math.round(t.matchScore * 100f),
                         Math.round(t.threshold * 100f),
-                        t.onnxCallsPerSec));
+                        t.onnxCallsPerSec,
+                        mediaTag));
             }
         }
     }

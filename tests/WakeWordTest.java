@@ -163,6 +163,163 @@ public final class WakeWordTest {
         check(!VivoNativeAiHelper.isEraserUnbanPermitted(false), "Vivo NPU AI Eraser unban blocked when PRO is inactive");
         check(VivoNativeAiHelper.isEraserUnbanPermitted(true), "Vivo NPU AI Eraser unban permitted when PRO is active");
 
+        // 10) Stage-0 280-3400 Hz Voice Bandpass + Crest + ZCR gate (rejects car rumble & desk clicks)
+        WakeWordMatcher.BandpassFilter bp = new WakeWordMatcher.BandpassFilter();
+        short[] carRumble = new short[512];
+        for (int i = 0; i < 512; i++) carRumble[i] = (short) Math.round(1500.0 * Math.sin(2.0 * Math.PI * 80.0 * i / 16000.0));
+        // Settle filter over 2 chunks
+        bp.analyzeChunk(carRumble, 0, 512);
+        WakeWordMatcher.AcousticStats rumbleStats = bp.analyzeChunk(carRumble, 0, 512);
+        check(rumbleStats.bandRms < rumbleStats.rawRms * 0.25f,
+                "280-3400 Hz bandpass attenuates 80 Hz engine rumble by >12 dB (" + rumbleStats.bandRms + " vs " + rumbleStats.rawRms + ")");
+
+        bp.reset();
+        short[] deskClick = new short[512];
+        deskClick[120] = 28000;
+        deskClick[121] = -24000;
+        WakeWordMatcher.AcousticStats clickStats = bp.analyzeChunk(deskClick, 0, 512);
+        check(clickStats.crestFactor > 8.5f, "Sharp desk click exhibits high crest factor (" + clickStats.crestFactor + ")");
+
+        bp.reset();
+        short[] voiceFormant = new short[512];
+        for (int i = 0; i < 512; i++) {
+            double v = 1200.0 * Math.sin(2.0 * Math.PI * 750.0 * i / 16000.0)
+                    + 900.0 * Math.sin(2.0 * Math.PI * 1450.0 * i / 16000.0);
+            voiceFormant[i] = (short) Math.round(v);
+        }
+        bp.analyzeChunk(voiceFormant, 0, 512);
+        WakeWordMatcher.AcousticStats voiceStats = bp.analyzeChunk(voiceFormant, 0, 512);
+        check(WakeWordMatcher.shouldWakeOnnxVadVoiceBand(voiceStats, 100f, WakeWordMatcher.SENSITIVITY_BALANCED),
+                "Speech formant signal (750+1450 Hz) cleanly wakes Stage-0 voice-band gate");
+
+        // 11) Channel-B Speaker-Timbre Cancellation (blocks ordinary speech from the exact same voice!)
+        float[] speakerVoice = new float[96];
+        speakerVoice[0] = 1f;
+        WakeWordMatcher.l2NormalizeInPlace(speakerVoice);
+
+        float[][] sameSpeakerTrue = new float[10][96];
+        float[][] sameSpeakerFalse = new float[10][96];
+        for (int f = 0; f < 10; f++) {
+            // Heavy 87% speaker timbre dominance: raw cosine between ANY two phrases of this voice is ~0.76!
+            sameSpeakerTrue[f][0] = 0.87f;
+            sameSpeakerTrue[f][10 + f] = 0.493f;
+            WakeWordMatcher.l2NormalizeInPlace(sameSpeakerTrue[f]);
+
+            // Different word spoken by the EXACT same speaker
+            sameSpeakerFalse[f][0] = 0.87f;
+            sameSpeakerFalse[f][40 + f] = 0.493f;
+            WakeWordMatcher.l2NormalizeInPlace(sameSpeakerFalse[f]);
+        }
+        List<float[][]> spkTemplates = new ArrayList<float[][]>();
+        spkTemplates.add(sameSpeakerTrue);
+        spkTemplates.add(sameSpeakerTrue);
+        spkTemplates.add(sameSpeakerTrue);
+        WakeWordMatcher.TemplateBundle spkBundle = new WakeWordMatcher.TemplateBundle(
+                "Привет Кай", spkTemplates, 0.92f, 1L);
+        WakeWordMatcher.DtwScratch scratch = new WakeWordMatcher.DtwScratch();
+
+        WakeWordMatcher.Decision decSpkFalseNoChB = WakeWordMatcher.evaluateMultiTemplate(
+                sameSpeakerFalse, sameSpeakerFalse.length, spkBundle, 0.42f,
+                WakeWordMatcher.SENSITIVITY_BALANCED, false, null, scratch);
+        WakeWordMatcher.Decision decSpkTrue = WakeWordMatcher.evaluateMultiTemplate(
+                sameSpeakerTrue, sameSpeakerTrue.length, spkBundle, 0.42f,
+                WakeWordMatcher.SENSITIVITY_BALANCED, false, speakerVoice, scratch);
+        WakeWordMatcher.Decision decSpkFalse = WakeWordMatcher.evaluateMultiTemplate(
+                sameSpeakerFalse, sameSpeakerFalse.length, spkBundle, 0.42f,
+                WakeWordMatcher.SENSITIVITY_BALANCED, false, speakerVoice, scratch);
+        check(decSpkFalseNoChB.triggered,
+                "Without Channel-B, heavy same-speaker timbre (raw=" + decSpkFalseNoChB.consensusScore + ") would falsely trigger");
+        check(decSpkTrue.triggered && decSpkTrue.discriminativeScore > 0.90f,
+                "Channel-B keeps genuine wake phrase high (" + decSpkTrue.discriminativeScore + ")");
+        check(!decSpkFalse.triggered && decSpkFalse.discriminativeScore < 0.35f,
+                "Channel-B crushes same-speaker ordinary speech (" + decSpkFalse.discriminativeScore + ")");
+
+        // Also run quick latency benchmark on Zero-Alloc DTW 2.0 (100 evaluations)
+        long tBench0 = System.nanoTime();
+        for (int r = 0; r < 100; r++) {
+            WakeWordMatcher.evaluateMultiTemplate(
+                    sameSpeakerTrue, sameSpeakerTrue.length, spkBundle, 0.42f,
+                    WakeWordMatcher.SENSITIVITY_BALANCED, false, speakerVoice, scratch);
+        }
+        double usPerEval = (System.nanoTime() - tBench0) / 100_000.0;
+        System.out.println("Zero-Alloc DTW 2.0 + Channel-B avg: " + String.format(java.util.Locale.US, "%.1f us/eval", usPerEval));
+
+        // 12) DTW Warp & Coverage Penalty (blocks stretched 1-syllable fragment)
+        float[][] oneSyllableStretch = new float[8][96];
+        for (int f = 0; f < 8; f++) {
+            // Only the very first phoneme matches; remaining frames are unrelated noise
+            if (f == 0) {
+                System.arraycopy(sameSpeakerTrue[0], 0, oneSyllableStretch[f], 0, 96);
+            } else {
+                oneSyllableStretch[f][70 + (f % 10)] = 1f;
+            }
+        }
+        WakeWordMatcher.MatchResult stretchRes = WakeWordMatcher.scoreAlignedSlice(
+                oneSyllableStretch, 0, 8, sameSpeakerTrue, 5, scratch);
+        check(stretchRes.fullScore < 0.45f, "Stretched single-syllable fragment heavily penalized (" + stretchRes.fullScore + ")");
+
+        // 13) 3-Zone Structural Guard (matching start + end with mismatched middle rejected)
+        float[][] hollowMiddle = new float[10][96];
+        for (int f = 0; f < 10; f++) {
+            if (f >= 3 && f <= 6) {
+                hollowMiddle[f][80 + f] = 1f;
+            } else {
+                System.arraycopy(sameSpeakerTrue[f], 0, hollowMiddle[f], 0, 96);
+            }
+        }
+        WakeWordMatcher.Decision decHollow = WakeWordMatcher.evaluateMultiTemplate(
+                hollowMiddle, 10, spkBundle, 0.40f,
+                WakeWordMatcher.SENSITIVITY_BALANCED, false, null, scratch);
+        check(!decHollow.triggered, "3-zone guard blocks start+end match with mismatched middle");
+
+        // 14) Hard-Negative Bank (KWV2 save/reload & look-alike rejection)
+        float[][] lookAlike = new float[10][96];
+        for (int f = 0; f < 10; f++) {
+            // 82% similar to wake phrase -> would trigger before banning!
+            for (int k = 0; k < 96; k++) lookAlike[f][k] = 0.85f * sameSpeakerTrue[f][k];
+            lookAlike[f][60 + f] += 0.52f;
+            WakeWordMatcher.l2NormalizeInPlace(lookAlike[f]);
+        }
+        WakeWordMatcher.Decision beforeBan = WakeWordMatcher.evaluateMultiTemplate(
+                lookAlike, 10, spkBundle, 0.40f,
+                WakeWordMatcher.SENSITIVITY_BALANCED, false, null, scratch);
+        check(beforeBan.triggered, "Close look-alike triggers before hard-negative ban (" + beforeBan.consensusScore + ")");
+
+        WakeWordMatcher.TemplateBundle bannedBundle = WakeWordMatcher.withAddedHardNegative(spkBundle, lookAlike);
+        File kwv2File = File.createTempFile("kwv2_test_", ".bin");
+        try {
+            WakeWordMatcher.saveBundle(kwv2File, bannedBundle);
+            WakeWordMatcher.TemplateBundle loadedV2 = WakeWordMatcher.loadBundle(kwv2File);
+            check(loadedV2 != null && loadedV2.hardNegatives.size() == 1,
+                    "KWV2 save/load preserves hard-negative bank");
+            WakeWordMatcher.Decision afterBan = WakeWordMatcher.evaluateMultiTemplate(
+                    lookAlike, 10, loadedV2, 0.40f,
+                    WakeWordMatcher.SENSITIVITY_BALANCED, false, null, scratch);
+            WakeWordMatcher.Decision genuineAfterBan = WakeWordMatcher.evaluateMultiTemplate(
+                    sameSpeakerTrue, 10, loadedV2, 0.40f,
+                    WakeWordMatcher.SENSITIVITY_BALANCED, false, null, scratch);
+            check(!afterBan.triggered, "Banned look-alike is strictly rejected by KWV2 hard-negative bank");
+            check(genuineAfterBan.triggered, "Genuine wake phrase still triggers cleanly after adding hard negative");
+        } finally {
+            kwv2File.delete();
+        }
+
+        // 15) Speaker Media Boost + 3-Tier Ultra Idle Batch Scheduler
+        WakeWordMatcher.Decision mediaBoosted = WakeWordMatcher.evaluateMultiTemplate(
+                lookAlike, 10, spkBundle, 0.40f,
+                WakeWordMatcher.SENSITIVITY_BALANCED, true, null, scratch);
+        check(mediaBoosted.threshold > beforeBan.threshold + 0.04f,
+                "Speaker media playback elevates threshold by +0.045 (" + mediaBoosted.threshold + " vs " + beforeBan.threshold + ")");
+
+        check(com.kaiserdev.geminitrigger.CustomWakeWordEngine.resolveRecommendedBatchSamples(true, true, 50000L) == 512,
+                "Active speech uses 32 ms (512 samples)");
+        check(com.kaiserdev.geminitrigger.CustomWakeWordEngine.resolveRecommendedBatchSamples(true, false, 1000L) == 2048,
+                "Short silence uses 128 ms (2048 samples)");
+        check(com.kaiserdev.geminitrigger.CustomWakeWordEngine.resolveRecommendedBatchSamples(true, false, 6000L) == 4096,
+                "Deep silence (>=4s) uses 256 ms (4096 samples)");
+        check(com.kaiserdev.geminitrigger.CustomWakeWordEngine.resolveRecommendedBatchSamples(true, false, 30000L) == 6144,
+                "Ultra silence (>=25s) uses 384 ms (6144 samples = 2.6 wakeups/s)");
+
         System.out.println("WakeWordTest: " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
     }

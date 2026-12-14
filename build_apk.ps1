@@ -180,9 +180,9 @@ public final class CustomWakeWordEngine {
     public static final int VAD_CHUNK_SAMPLES = 512;
     public static final class StreamTelemetry {
         public float vadProb, matchScore, firstHalfScore, secondHalfScore, threshold, bgBaseline;
-        public boolean speechActive, triggered, ecoSkippedOnnx;
+        public boolean speechActive, triggered, ecoSkippedOnnx, speakerMediaBoosted;
         public long inferMs;
-        public int onnxCallsPerSec;
+        public int onnxCallsPerSec, activeBatchMs;
     }
     public static java.io.File getTemplatesFile(android.content.Context c) { return new java.io.File(c.getFilesDir(), "wakeword_templates.bin"); }
     public static WakeWordMatcher.TemplateBundle loadSavedTemplates(android.content.Context c) { return null; }
@@ -207,6 +207,8 @@ public class WakeWordService {
     public static boolean isRunning() { return false; }
     public static String getLastStatusText() { return "Недоступно в Lite"; }
     public static int getTriggerCount() { return 0; }
+    public static boolean hasPendingFalsePositiveSample() { return false; }
+    public static boolean markLastTriggerAsFalsePositive(android.content.Context c) { return false; }
     public static void syncState(android.content.Context c) {}
     public static void stopServiceSafe(android.content.Context c) {}
     public static void onScreenStateChanged(boolean on) {}

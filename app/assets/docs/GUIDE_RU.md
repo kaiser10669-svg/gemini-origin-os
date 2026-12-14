@@ -1,7 +1,7 @@
-# KaiAssist v6.4.9 — Полное руководство: установка с нуля и все функции от А до Я
+# KaiAssist v6.5.0 — Полное руководство: установка с нуля и все функции от А до Я
 
-**Актуальная версия:** `6.4.9-by-kaiser` (`versionCode 82`)  
-**Прямая загрузка:** [Full APK v6.4.9 (kaistudio.ru)](https://kaistudio.ru/dl/Gemini_by_kaiser_v6.4.9.apk) · [Lite APK v6.4.9 (kaistudio.ru)](https://kaistudio.ru/dl/KaiAssist_Lite_v6.4.9.apk) · [Мастер ПК Setup_Gemini_OriginOS.bat](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) · [Скрипт Пушей Fix_Push_Notifications.bat](https://kaistudio.ru/dl/Fix_Push_Notifications.bat)  
+**Актуальная версия:** `6.5.0-by-kaiser` (`versionCode 83`)  
+**Прямая загрузка:** [Full APK v6.5.0 (kaistudio.ru)](https://kaistudio.ru/dl/Gemini_by_kaiser_v6.5.0.apk) · [Lite APK v6.5.0 (kaistudio.ru)](https://kaistudio.ru/dl/KaiAssist_Lite_v6.5.0.apk) · [Мастер ПК Setup_Gemini_OriginOS.bat](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) · [Скрипт Пушей Fix_Push_Notifications.bat](https://kaistudio.ru/dl/Fix_Push_Notifications.bat)  
 **Редакции:** **Full** (весь функционал, AI-Студия Pro и офлайн «Привет Кай» ONNX) и **Lite** (~1,1 МБ — голос, Gemini, «Обвести и найти», Пуши 2.0, перехват `Hi Jovi`, 3G/4G, секунды, фикс кнопки питания X300 Pro / X500 Pro Max и разбан ИИ-ластика Vivo в PRO).  
 **Поддерживаемые ОС:** Android 11 – 17 · **Vivo / iQOO** (`OriginOS 4 / 5 / 6 / 7`) · **OPPO / OnePlus / Realme** (`ColorOS China`)  
 **Права Root и разблокировка загрузчика:** **НЕ требуются** (гарантия, банковские приложения Сбер / Т-Банк / Mir Pay, Widevine L1 и системные OTA-обновления прошивки сохраняются полностью).  
@@ -253,6 +253,7 @@
 ### Б. Фирменная фраза «Привет Кай» (бесплатно) и своя фраза (KaiAssist PRO)
 - **Бесплатно для всех:** фирменная фраза **«Привет Кай»**, режим **«⚡ Умный гибрид»**, 6-уровневый **«🌿 Эко-режим»** и аппаратный перехват **`Hi Jovi` / `Xiao V` (DSP Vivo)**.
 - **В режиме KaiAssist PRO:** разблокируется выбор любых других пресетов (`Окей Джимини`, `Джарвис`, `Эй Кай`) и ввод **любой своей фразы** на русском или английском языке (нажмите на любой пункт с замочком `🔒 PRO` — откроется окно активации по вашему Support ID или ключу).
+- **Анти-ложный движок v2 (v6.5.0):** голосовой полосовой фильтр `280–3400 Гц` отсекает гул авто и стуки до запуска ONNX (`0 ONNX/с`), постоянные `DirectBuffer`-тензоры и 3-уровневый **Ultra Idle до `384 мс` (`2,6` пробуждения CPU/с)** снижают расход в тишине, **Канал-B (вычитание тембра обычной речи)** и автоусиление при звуке с динамиков (YouTube/Reels) режут ложные срабатывания, а кнопка **«Ложное срабатывание»** в шторке/экране навсегда заносит фразу-паразит в локальный банк `KWV2`.
 
 ### В. Быстрая настройка за 10 секунд
 1. **Шаг 1 · Скачать нейромодели (4,4 МБ, один раз):** загружаются 3 открытые компактные модели (`Silero VAD v5` + `Mel` + `Google Speech Embedding 96d`) с проверкой целостности `SHA-256`. После загрузки всё работает **100% офлайн**, голосовые данные никуда не отправляются.

@@ -33,6 +33,7 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Log;
+import java.io.File;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -66,6 +67,8 @@ public class WakeWordService extends Service {
 
     private static final String ACTION_REFRESH = "com.kaiserdev.geminitrigger.WAKEWORD_REFRESH";
     private static final String ACTION_STOP = "com.kaiserdev.geminitrigger.WAKEWORD_STOP";
+    private static final String ACTION_MARK_FALSE = "com.kaiserdev.geminitrigger.WAKEWORD_MARK_FALSE";
+    private static final long FALSE_FEEDBACK_WINDOW_MS = 120_000L;
 
     public interface LiveListener {
         void onTelemetry(CustomWakeWordEngine.StreamTelemetry t, String statusText);
@@ -78,10 +81,17 @@ public class WakeWordService extends Service {
     private static volatile long lastTriggerElapsedMs = 0L;
     private static volatile float lastTriggerScore = 0f;
     private static volatile int triggerCount = 0;
+    private static volatile float[][] lastTriggeredSequence = null;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicBoolean workerActive = new AtomicBoolean(false);
+
+    private String lastNotifiedStatus = "";
+    private boolean lastNotifiedFalseBtn = false;
+    private int cachedBatteryPct = 100;
+    private boolean cachedCharging = false;
+    private long lastBatteryQueryMs = 0L;
 
     private CustomWakeWordEngine engine;
     private Thread audioThread;
@@ -170,6 +180,39 @@ public class WakeWordService extends Service {
         return lastTriggerElapsedMs;
     }
 
+    public static boolean hasPendingFalsePositiveSample() {
+        return lastTriggeredSequence != null && lastTriggeredSequence.length >= 3;
+    }
+
+    /**
+     * One-tap false-positive rejection: saves the exact embedding sequence that caused
+     * the last trigger into the KWV2 hard-negative bank and reloads the live engine immediately.
+     */
+    public static boolean markLastTriggerAsFalsePositive(Context ctx) {
+        if (ctx == null) return false;
+        float[][] seq = lastTriggeredSequence;
+        if (seq == null || seq.length < 3) return false;
+        try {
+            File f = CustomWakeWordEngine.getTemplatesFile(ctx);
+            WakeWordMatcher.TemplateBundle cur = WakeWordMatcher.loadBundle(f);
+            if (cur == null || cur.templates.isEmpty()) return false;
+            WakeWordMatcher.TemplateBundle updated = WakeWordMatcher.withAddedHardNegative(cur, seq);
+            WakeWordMatcher.saveBundle(f, updated);
+            lastTriggeredSequence = null;
+            WakeWordService svc = instance;
+            if (svc != null && svc.running.get()) {
+                svc.reloadConfigAndTemplates();
+                svc.updateStatus(lastStatusText);
+            }
+            Log.i(TAG, "Saved false-positive sequence into KWV2 hard-negative bank (total="
+                    + updated.hardNegatives.size() + ")");
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed to save hard negative: " + t.getMessage());
+            return false;
+        }
+    }
+
     public static boolean shouldServiceRun(Context ctx) {
         if (ctx == null || BuildFlavor.IS_LITE) return false;
         if (!GeminiPowerService.isMasterEnabled(ctx)) return false;
@@ -256,6 +299,19 @@ public class WakeWordService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+        if (intent != null && ACTION_MARK_FALSE.equals(intent.getAction())) {
+            boolean saved = markLastTriggerAsFalsePositive(this);
+            final String msg = saved
+                    ? "Запомнил ложное срабатывание — больше на это не отреагирует"
+                    : "Нет недавнего срабатывания для блокировки";
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    L10n.makeToast(WakeWordService.this, msg, android.widget.Toast.LENGTH_LONG).show();
+                }
+            });
+            return START_STICKY;
+        }
         if (!shouldServiceRun(this)) {
             stopSelf();
             return START_NOT_STICKY;
@@ -336,29 +392,62 @@ public class WakeWordService extends Service {
         return km != null && km.isKeyguardLocked();
     }
 
-    private int getBatteryLevelPct() {
+    private void refreshBatteryCacheIfStale(boolean force) {
+        long now = SystemClock.elapsedRealtime();
+        if (!force && lastBatteryQueryMs > 0L && (now - lastBatteryQueryMs) < 15_000L) {
+            return;
+        }
         try {
             Intent bat = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
             if (bat != null) {
                 int lvl = bat.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
                 int scale = bat.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
-                if (lvl >= 0 && scale > 0) return (lvl * 100) / scale;
+                if (lvl >= 0 && scale > 0) cachedBatteryPct = (lvl * 100) / scale;
+                cachedCharging = bat.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
+                lastBatteryQueryMs = now;
             }
         } catch (Throwable ignored) {
         }
-        return 100;
+    }
+
+    private int getBatteryLevelPct() {
+        refreshBatteryCacheIfStale(false);
+        return cachedBatteryPct;
     }
 
     private boolean isChargingNow() {
+        refreshBatteryCacheIfStale(false);
+        return cachedCharging;
+    }
+
+    private boolean isHeadsetOutputConnected() {
+        if (audioManager == null) return false;
         try {
-            Intent bat = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-            if (bat != null) {
-                int plugged = bat.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0);
-                return plugged != 0;
+            AudioDeviceInfo[] devs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS);
+            for (AudioDeviceInfo d : devs) {
+                int t = d.getType();
+                if (t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+                        || t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                        || t == AudioDeviceInfo.TYPE_WIRED_HEADSET
+                        || t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                        || t == AudioDeviceInfo.TYPE_USB_HEADSET
+                        || t == 26 /* TYPE_BLE_HEADSET */
+                        || t == 27 /* TYPE_BLE_SPEAKER */) {
+                    return true;
+                }
             }
         } catch (Throwable ignored) {
         }
         return false;
+    }
+
+    private boolean isSpeakerMediaPlayingNow() {
+        if (audioManager == null) return false;
+        try {
+            return audioManager.isMusicActive() && !isHeadsetOutputConnected();
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     private boolean isBluetoothAudioConnected() {
@@ -623,8 +712,8 @@ public class WakeWordService extends Service {
                 CustomWakeWordEngine.SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT);
-        // Large enough buffer for 128 ms eco batching with zero underruns
-        int bufSize = Math.max(minBuf * 2, CustomWakeWordEngine.IDLE_BATCH_SAMPLES * 4 * 2);
+        // Large enough buffer for 384 ms ultra-idle batching with zero underruns
+        int bufSize = Math.max(minBuf * 2, CustomWakeWordEngine.ULTRA_IDLE_BATCH_SAMPLES * 3 * 2);
 
         AudioRecord rec = null;
         try {
@@ -654,13 +743,18 @@ public class WakeWordService extends Service {
             ownAudioSessionId = rec.getAudioSessionId();
             rec.startRecording();
 
-            short[] batchBuf = new short[CustomWakeWordEngine.IDLE_BATCH_SAMPLES];
+            short[] batchBuf = new short[CustomWakeWordEngine.ULTRA_IDLE_BATCH_SAMPLES];
+            long lastMediaCheckMs = 0L;
             while (workerActive.get() && running.get()) {
-                // Eco idle batching: 128 ms (2048 samples = 7.8 wakeups/s) in silence,
-                // instantly drops to 32 ms (512 samples) the moment speech or voice energy appears!
-                int wantSamples = (isEcoEnabled() && !engine.isSpeechOrWarmupActive())
-                        ? CustomWakeWordEngine.IDLE_BATCH_SAMPLES
-                        : CustomWakeWordEngine.VAD_CHUNK_SAMPLES;
+                long loopNow = SystemClock.elapsedRealtime();
+                if (loopNow - lastMediaCheckMs >= 500L) {
+                    lastMediaCheckMs = loopNow;
+                    engine.setSpeakerMediaActive(isSpeakerMediaPlayingNow());
+                }
+
+                // 3-tier eco idle batching: 32 ms speech -> 128 ms -> 256 ms (4s) -> 384 ms (25s, 2.6 wakeups/s!)
+                int wantSamples = engine.getRecommendedBatchSamples(loopNow);
+                if (wantSamples > batchBuf.length) wantSamples = batchBuf.length;
 
                 int filled = 0;
                 while (filled < wantSamples && workerActive.get()) {
@@ -707,6 +801,9 @@ public class WakeWordService extends Service {
         lastTriggerElapsedMs = SystemClock.elapsedRealtime();
         lastMotionWakeMs = lastTriggerElapsedMs;
         pausedAfterTriggerUntilMs = lastTriggerElapsedMs + 4500L;
+        if (engine != null) {
+            lastTriggeredSequence = engine.getLastTriggeredSequence();
+        }
 
         AudioRecord rec = activeRecord;
         activeRecord = null;
@@ -734,9 +831,17 @@ public class WakeWordService extends Service {
 
     private void updateStatus(final String text) {
         lastStatusText = text;
+        final boolean showFalseBtn = hasPendingFalsePositiveSample()
+                && lastTriggerElapsedMs > 0L
+                && (SystemClock.elapsedRealtime() - lastTriggerElapsedMs) <= FALSE_FEEDBACK_WINDOW_MS;
         mainHandler.post(new Runnable() {
             @Override
             public void run() {
+                if (text.equals(lastNotifiedStatus) && showFalseBtn == lastNotifiedFalseBtn) {
+                    return;
+                }
+                lastNotifiedStatus = text;
+                lastNotifiedFalseBtn = showFalseBtn;
                 try {
                     NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
                     if (nm != null && running.get()) {
@@ -766,13 +871,24 @@ public class WakeWordService extends Service {
         Notification.Builder b = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
-        return b.setSmallIcon(R.drawable.ic_qs_gemini)
+        b.setSmallIcon(R.drawable.ic_qs_gemini)
                 .setContentTitle("KaiAssist · Голосовая активация")
                 .setContentText(status)
                 .setOngoing(true)
                 .setShowWhen(false)
-                .setContentIntent(pi)
-                .build();
+                .setContentIntent(pi);
+
+        boolean showFalseBtn = hasPendingFalsePositiveSample()
+                && lastTriggerElapsedMs > 0L
+                && (SystemClock.elapsedRealtime() - lastTriggerElapsedMs) <= FALSE_FEEDBACK_WINDOW_MS;
+        if (showFalseBtn) {
+            Intent falseIntent = new Intent(this, WakeWordService.class);
+            falseIntent.setAction(ACTION_MARK_FALSE);
+            PendingIntent falsePi = PendingIntent.getService(this, 1, falseIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            b.addAction(0, L10n.tr("Ложное срабатывание"), falsePi);
+        }
+        return b.build();
     }
 
     private void acquireWakeLock() {
@@ -852,8 +968,13 @@ public class WakeWordService extends Service {
                         || Intent.ACTION_POWER_CONNECTED.equals(act)) {
                     stationaryDeepSleep = false;
                     lastMotionWakeMs = SystemClock.elapsedRealtime();
+                    refreshBatteryCacheIfStale(true);
                 } else if (Intent.ACTION_SCREEN_OFF.equals(act)) {
                     lastMotionWakeMs = SystemClock.elapsedRealtime();
+                } else if (Intent.ACTION_POWER_DISCONNECTED.equals(act)
+                        || Intent.ACTION_BATTERY_LOW.equals(act)
+                        || Intent.ACTION_BATTERY_OKAY.equals(act)) {
+                    refreshBatteryCacheIfStale(true);
                 }
                 reconcileCaptureState();
             }
@@ -869,6 +990,8 @@ public class WakeWordService extends Service {
             f.addAction(Intent.ACTION_BATTERY_OKAY);
             f.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
             f.addAction(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED);
+            f.addAction(AudioManager.ACTION_HEADSET_PLUG);
+            f.addAction("android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED");
             if (Build.VERSION.SDK_INT >= 33) {
                 registerReceiver(envReceiver, f, Context.RECEIVER_EXPORTED);
             } else {

@@ -2448,3 +2448,8 @@ BlueLM · Кнопка питания (X300 Pro / X500 Pro Max)	BlueLM · Power 
 Слушаю микрофон — запись завершится сама, когда вы договорите.	Listening — recording stops automatically after you speak.
 Не удалось записать 3 чётких образца — попробуйте в тихом месте	Could not capture 3 clear samples — please try in a quiet place
 Перехват на паузе 90 с · открываем настройки Vivo	Intercept paused for 90s · opening Vivo settings
+280–3400 Гц голосовой фильтр · 0 ONNX в тишине · батч до 384 мс · защита от динамика · карман/стол	280–3400 Hz voice filter · 0 ONNX in silence · up to 384 ms batch · speaker guard · pocket/desk sleep
+🚫 Это было ложное — больше не реагировать	🚫 False trigger — remember & ignore
+Ложное срабатывание	False trigger
+Запомнил ложное срабатывание — больше на это не отреагирует	Saved false trigger — it will be ignored from now on
+Нет недавнего срабатывания для блокировки	No recent trigger to block
