@@ -212,6 +212,55 @@ public final class AiModelManager {
                     + ULTRA_UNET_ONNX.expectedSizeBytes
                     + ULTRA_UNET_DATA.expectedSizeBytes;
 
+    // ==================== TIER 3: OFFLINE CUSTOM WAKE WORD KWS (4.4 MB, Apache 2.0 / MIT) ====================
+
+    public static final ModelSpec MODEL_KWS_MEL = new ModelSpec(
+            "kws_melspectrogram",
+            "Акустический мел-спектрограф",
+            "kws/melspectrogram.onnx",
+            1087958L,
+            "ba2b0e0f8b7b875369a2c89cb13360ff53bac436f2895cced9f479fa65eb176f",
+            new String[]{
+                    "https://kaistudio.ru/dl/kws/melspectrogram.onnx",
+                    "https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/melspectrogram.onnx"
+            }
+    );
+
+    public static final ModelSpec MODEL_KWS_EMB = new ModelSpec(
+            "kws_speech_embedding",
+            "Нейро-эмбеддинги речи (Google 96d)",
+            "kws/embedding_model.onnx",
+            1326578L,
+            "70d164290c1d095d1d4ee149bc5e00543250a7316b59f31d056cff7bd3075c1f",
+            new String[]{
+                    "https://kaistudio.ru/dl/kws/embedding_model.onnx",
+                    "https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/embedding_model.onnx"
+            }
+    );
+
+    public static final ModelSpec MODEL_KWS_VAD = new ModelSpec(
+            "kws_silero_vad",
+            "Детектор речи Silero VAD v5",
+            "kws/silero_vad.onnx",
+            2204103L,
+            "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
+            new String[]{
+                    "https://kaistudio.ru/dl/kws/silero_vad.onnx",
+                    "https://raw.githubusercontent.com/snakers4/silero-vad/master/src/silero_vad/data/silero_vad.onnx"
+            }
+    );
+
+    public static final ModelSpec[] KWS_MODELS = new ModelSpec[]{
+            MODEL_KWS_MEL,
+            MODEL_KWS_EMB,
+            MODEL_KWS_VAD
+    };
+
+    public static final long TOTAL_KWS_BYTES =
+            MODEL_KWS_MEL.expectedSizeBytes
+                    + MODEL_KWS_EMB.expectedSizeBytes
+                    + MODEL_KWS_VAD.expectedSizeBytes;
+
     private static final String LEGACY_MIGAN_FILE = "kaiser_eraser_migan_v2.onnx";
 
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
@@ -309,6 +358,17 @@ public final class AiModelManager {
         return true;
     }
 
+    public static boolean isKwsReady(Context context) {
+        for (ModelSpec spec : KWS_MODELS) {
+            if (!isSpecReady(context, spec)) return false;
+        }
+        return true;
+    }
+
+    public static long getMissingKwsBytes(Context context) {
+        return getMissingBytesFor(context, KWS_MODELS, TOTAL_KWS_BYTES);
+    }
+
     public static boolean isModelReady(Context context) {
         return isSuiteReady(context);
     }
@@ -370,6 +430,11 @@ public final class AiModelManager {
     public static void downloadUltraAsync(Context context, DownloadCallback cb) {
         downloadGroupAsync(context, ULTRA_MODELS, TOTAL_ULTRA_BYTES,
                 "Генеративный Ultra AI (Realistic Vision 5.1) готов к работе!", false, true, cb);
+    }
+
+    public static void downloadKwsAsync(Context context, DownloadCallback cb) {
+        downloadGroupAsync(context, KWS_MODELS, TOTAL_KWS_BYTES,
+                "Нейромодели голосовой активации (4,4 МБ) готовы!", false, false, cb);
     }
 
     private static void downloadGroupAsync(
@@ -469,7 +534,9 @@ public final class AiModelManager {
                 return "Загрузка приостановлена (можно докачать позже)";
             }
             String urlStr = spec.urls[i];
-            String hostLbl = urlStr.contains("kaistudio.ru") ? "kaistudio.ru" : "зеркало HF";
+            String hostLbl = urlStr.contains("kaistudio.ru")
+                    ? "kaistudio.ru"
+                    : (urlStr.contains("github") ? "GitHub" : "зеркало HF");
             String prefix = "[" + stepNum + "/" + totalSteps + "] " + spec.displayName + " (" + hostLbl + ")";
 
             long existing = (tmp.exists() && tmp.length() > 0L && tmp.length() < spec.expectedSizeBytes)

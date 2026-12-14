@@ -116,9 +116,13 @@ public final class ChatGptLockedVoice {
     }
 
     private static boolean stillRequested(Context app, ComponentName target) {
+        int powerAct = GeminiPowerService.getPrefInt(app, GeminiPowerService.PREF_POWER_HOLD_ACTION,
+                GeminiPowerService.ACTION_GEMINI);
+        int wakeAct = GeminiPowerService.getPrefInt(app, GeminiPowerService.PREF_WAKE_WORD_ACTION, 0);
+        boolean wantsChatGpt = powerAct == GeminiPowerService.ACTION_CHATGPT
+                || wakeAct == GeminiPowerService.ACTION_CHATGPT;
         return target != null && GeminiPowerService.isMasterEnabled(app)
-                && GeminiPowerService.getPrefInt(app, GeminiPowerService.PREF_POWER_HOLD_ACTION,
-                        GeminiPowerService.ACTION_GEMINI) == GeminiPowerService.ACTION_CHATGPT
+                && wantsChatGpt
                 && lockedOrScreenOff(app) && VoiceInteractionService.isActiveService(app, target);
     }
 

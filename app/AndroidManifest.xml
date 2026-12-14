@@ -12,6 +12,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -461,6 +464,13 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".WakeWordActivity"
+            android:label="Голосовая активация"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+            android:screenOrientation="portrait"
+            android:exported="false" />
+
         <provider
             android:name=".ScreenshotProvider"
             android:authorities="com.kaiserdev.geminitrigger.provider"
@@ -638,6 +648,12 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps KaiAssist accessibility triggers and assistant bridge alive on aggressive OEM sleep managers (ColorOS Athena / OriginOS PEM)." />
         </service>
+
+        <service
+            android:name=".WakeWordService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="microphone" />
 
         <service
             android:name=".KaiserAssistInteractionService"

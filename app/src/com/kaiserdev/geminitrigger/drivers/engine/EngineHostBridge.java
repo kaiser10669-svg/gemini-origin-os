@@ -105,4 +105,12 @@ public interface EngineHostBridge {
     void bringAppTaskToFront(String pkg);
 
     void recordOnlineError(String tag, String msg);
+
+    default boolean isJoviVoiceInterceptEnabled() {
+        return true;
+    }
+
+    default void launchVoiceFromWakeWord(String source) {
+        launchGeminiVoice();
+    }
 }

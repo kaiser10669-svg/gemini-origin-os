@@ -97,6 +97,11 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
     private boolean pendingGeminiLaunchRetry = false;
     private String lastPowerCyclePath = "idle";
 
+    // Hi Jovi / Xiao V DSP voice-wakeup disambiguation (never triggers 2nd-hold Power Menu)
+    private long lastVoiceWakeupSignalMs = 0L;
+    private long lastLockedScreenOnMs = 0L;
+    private boolean pendingTriggerFromVoiceWakeup = false;
+
     // BottomPill vs native nav-bar long-press conflict guard
     private boolean bottomPillTouchingNow = false;
     private long lastBottomPillTouchDownMs = 0L;
@@ -191,6 +196,49 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
                 || "com.vivo.smartshot".equals(low)
                 || "com.vivo.nightpearl".equals(low)
                 || "com.vivo.floatingball".equals(low);
+    }
+
+    /**
+     * Pure-JVM helper distinguishing Vivo VoiceWakeup settings/training UI from
+     * an active "Hi Jovi" / "Xiao V" DSP wakeup event.
+     */
+    public static boolean isVoiceWakeupSettingsClass(String cls) {
+        if (cls == null || cls.isEmpty()) return false;
+        String low = cls.toLowerCase(Locale.ROOT);
+        return low.contains("setting")
+                || low.contains("train")
+                || low.contains("wordselect")
+                || low.contains("choose")
+                || low.contains("guide")
+                || low.contains("privacy");
+    }
+
+    /**
+     * Pure-JVM helper determining whether an incoming native Copilot trigger came from
+     * "Hi Jovi" / "Xiao V" DSP voice wakeup rather than a physical power-button hold.
+     */
+    public static boolean isVoiceWakeupCopilotTrigger(
+            long nowMs,
+            long lastVoiceWakeupSignalMs,
+            long lastLockedScreenOnMs,
+            boolean keyguardLocked,
+            String cls) {
+        if (lastVoiceWakeupSignalMs != 0L && (nowMs - lastVoiceWakeupSignalMs) >= 0L
+                && (nowMs - lastVoiceWakeupSignalMs) <= 3000L) {
+            return true;
+        }
+        if (keyguardLocked && lastLockedScreenOnMs != 0L && (nowMs - lastLockedScreenOnMs) >= 0L
+                && (nowMs - lastLockedScreenOnMs) <= 3500L) {
+            return true;
+        }
+        if (cls != null && !cls.isEmpty()) {
+            String low = cls.toLowerCase(Locale.ROOT);
+            if (low.contains("voicewakeup") || low.contains("audiowakeup")
+                    || low.contains("farfield") || low.contains("wakeupdialog")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -330,12 +378,14 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
 
     @Override
     public void onScreenOff() {
-        // Screen-off keeps existing state semantics identical to v6.2.1-vivo-baseline
+        pendingTriggerFromVoiceWakeup = false;
     }
 
     @Override
     public void onScreenOn(boolean unlockedHint) {
-        // Handled by host reconcileInteractiveTriggers identically to v6.2.1-vivo-baseline
+        if (!unlockedHint && host != null && host.isKeyguardLockedNow()) {
+            lastLockedScreenOnMs = SystemClock.elapsedRealtime();
+        }
     }
 
     @Override
@@ -357,6 +407,8 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
         pendingAssistantOverlayBacks = 0;
         pendingGeminiLaunchRetry = false;
         pendingPowerDialogRetry = false;
+        pendingTriggerFromVoiceWakeup = false;
+        lastVoiceWakeupSignalMs = 0L;
         occludedAssistantSweepUntilMs = 0L;
         occludedAssistantLastSweepMs = 0L;
         occludedAssistantSweepCount = 0;
@@ -404,7 +456,25 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
 
     @Override
     public void onAudioRecordingChanged(List<AudioRecordingConfiguration> configs) {
-        if (host == null || !host.isMasterEnabled() || host.isForegroundAppBlacklisted() || !powerDialogLikelyOpen) {
+        if (host == null || !host.isMasterEnabled() || host.isForegroundAppBlacklisted()) {
+            return;
+        }
+        // Detect DSP Hi Jovi / Xiao V voice-wakeup hotword/recognition session even before window appears
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && configs != null && !configs.isEmpty()) {
+            long now = SystemClock.elapsedRealtime();
+            boolean lockedOrRecentScreenOn = host.isKeyguardLockedNow()
+                    || (lastLockedScreenOnMs != 0L && (now - lastLockedScreenOnMs) <= 3500L);
+            for (AudioRecordingConfiguration c : configs) {
+                if (c == null) continue;
+                int src = c.getClientAudioSource();
+                // 1999 = MediaRecorder.AudioSource.HOTWORD (hidden AOSP constant used by VoiceWakeup DSP)
+                if (src == 1999 || (lockedOrRecentScreenOn && src == MediaRecorder.AudioSource.VOICE_RECOGNITION)) {
+                    lastVoiceWakeupSignalMs = now;
+                    break;
+                }
+            }
+        }
+        if (!powerDialogLikelyOpen) {
             return;
         }
         checkEarlyAssistantAudioBehindPowerDialog(configs);
@@ -614,6 +684,19 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
 
         CharSequence clsCs = event.getClassName();
         String cls = clsCs != null ? clsCs.toString() : "";
+
+        // Track com.vivo.voicewakeup: protect settings/voiceprint training, flag DSP wakeup signals
+        if ("com.vivo.voicewakeup".equals(pkg)) {
+            long nowVw = SystemClock.elapsedRealtime();
+            if (isVoiceWakeupSettingsClass(cls)) {
+                lastSettingsContextMs = nowVw;
+                copilotSettingsActive = true;
+                copilotSettingsIgnoreUntilMs = nowVw + 20_000L;
+            } else if (evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                    || evType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+                lastVoiceWakeupSignalMs = nowVw;
+            }
+        }
 
         // PRIORITY #0 (ZERO-IPC FAST PATH): Native Assistant (Jovi / Copilot) & Hardware Side-Key Guards
         if (!blacklisted && !pkg.isEmpty() && drv.isNativeAssistantPackage(pkg, cfg)) {
@@ -1407,9 +1490,20 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
             Log.i(TAG, "power_hold -> fast_debounce dt=" + sinceLastTrigger + "ms eff=" + effDebounce + "ms");
         }
 
+        // 1b. Disambiguate Hi Jovi / Xiao V DSP voice wakeup vs physical power button hold
+        boolean voiceWakeupTrigger = isVoiceWakeupCopilotTrigger(
+                now, lastVoiceWakeupSignalMs, lastLockedScreenOnMs, host.isKeyguardLockedNow(), cls);
+        if (voiceWakeupTrigger && !host.isJoviVoiceInterceptEnabled()) {
+            lastAssistantIgnoredEvent = pkg + "/" + cls + " [jovi_voice_disabled]";
+            Log.i(TAG, "asst_ignore jovi_voice_disabled ev=" + eventTypeTag(evType) + " cls=" + cls);
+            return;
+        }
+
         // 2. Second deliberate hold -> System Power Dialog (Shutdown / Reboot)
+        //    Voice wakeup ("Hi Jovi" / "Xiao V") NEVER opens Shutdown Power Menu!
         long sinceLastGemini = now - lastGeminiOpenTime;
-        boolean secondHoldWindow = host.isDoublePowerMenuEnabled()
+        boolean secondHoldWindow = !voiceWakeupTrigger
+                && host.isDoublePowerMenuEnabled()
                 && lastGeminiOpenTime != 0L
                 && sinceLastGemini >= effDebounce
                 && (sinceLastGemini <= 3200L || (sinceLastGemini <= 5000L && host.isGoogleFloatyVisible()));
@@ -1510,8 +1604,12 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
         pendingAssistantLaunchActive = true;
         pendingAssistantOccluded = false;
         pendingGeminiLaunchRetry = false;
-        lastPowerCyclePath = "gemini_direct";
-        Log.i(TAG, "power_hold -> gemini_direct ev=" + eventTypeTag(evType) + " pkg=" + pkg + " cls=" + cls);
+        pendingTriggerFromVoiceWakeup = voiceWakeupTrigger;
+        if (voiceWakeupTrigger) {
+            lastVoiceWakeupSignalMs = 0L;
+        }
+        lastPowerCyclePath = voiceWakeupTrigger ? "voice_wakeup_hi_jovi" : "gemini_direct";
+        Log.i(TAG, "power_hold -> " + lastPowerCyclePath + " ev=" + eventTypeTag(evType) + " pkg=" + pkg + " cls=" + cls);
         host.sendGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
         long settleMs = driver().getNativeAssistantSettleMs(cfg);
         handler().postDelayed(pendingGeminiLaunchRunnable, settleMs);
@@ -1789,11 +1887,17 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
                 pendingAssistantLaunchActive = false;
             }
             long t0 = SystemClock.elapsedRealtime();
-            int powerAct = host.getPowerHoldAction();
-            if (powerAct == GeminiPowerService.ACTION_GEMINI) {
-                host.launchGeminiVoice();
+            boolean fromVoiceWakeup = pendingTriggerFromVoiceWakeup;
+            pendingTriggerFromVoiceWakeup = false;
+            if (fromVoiceWakeup) {
+                host.launchVoiceFromWakeWord("hi_jovi_dsp");
             } else {
-                host.executeConfiguredTriggerAction(powerAct, "power_hold");
+                int powerAct = host.getPowerHoldAction();
+                if (powerAct == GeminiPowerService.ACTION_GEMINI) {
+                    host.launchGeminiVoice();
+                } else {
+                    host.executeConfiguredTriggerAction(powerAct, "power_hold");
+                }
             }
             lastGeminiInvokeMs = Math.max(1L, SystemClock.elapsedRealtime() - t0);
             Log.i(TAG, "power_hold -> gemini_launched invokeMs=" + lastGeminiInvokeMs

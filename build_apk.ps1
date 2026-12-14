@@ -78,6 +78,7 @@ if ($Lite) {
     $liteMan = [regex]::Replace($liteMan, '(?s)<activity\s+android:name="\.PersonalizationActivity".*?</activity>', '')
     $liteMan = [regex]::Replace($liteMan, '(?s)<activity\s+android:name="\.AiEraserActivity".*?</activity>', '')
     $liteMan = [regex]::Replace($liteMan, '(?s)<service\s+android:name="\.ModelDownloadService"[^>]*/>', '')
+    $liteMan = [regex]::Replace($liteMan, '(?s)<service\s+android:name="\.WakeWordService"[^>]*/>', '')
     $liteMan = [regex]::Replace($liteMan, '(?s)<service\s+android:name="\.KaiKeyboardService".*?</service>', '')
     $liteMan = [regex]::Replace($liteMan, '(?s)<service\s+android:name="\.DnsToggleTileService".*?</service>', '')
     $liteMan = [regex]::Replace($liteMan, '(?s)<service\s+android:name="\.CaffeineTileService".*?</service>', '')
@@ -156,11 +157,59 @@ public final class BuildFlavor {
     @'
 package com.kaiserdev.geminitrigger;
 public final class AiModelManager {
+    public interface DownloadCallback {
+        void onProgress(long done, long total, int speedKb, String stage);
+        void onComplete(boolean ok, String message);
+    }
     public static boolean isSuiteReady(android.content.Context c) { return false; }
     public static boolean isUltraReady(android.content.Context c) { return false; }
+    public static boolean isKwsReady(android.content.Context c) { return false; }
+    public static long getMissingKwsBytes(android.content.Context c) { return 0L; }
+    public static boolean isDownloading() { return false; }
+    public static void cancelDownload() {}
+    public static void addDownloadListener(DownloadCallback cb) {}
+    public static void removeDownloadListener(DownloadCallback cb) {}
+    public static void downloadKwsAsync(android.content.Context c, DownloadCallback cb) {}
     private AiModelManager() {}
 }
 '@ | Set-Content -Path "$liteSrc\AiModelManager.java" -Encoding ASCII
+    @'
+package com.kaiserdev.geminitrigger;
+public final class CustomWakeWordEngine {
+    public static final int SAMPLE_RATE = 16000;
+    public static final int VAD_CHUNK_SAMPLES = 512;
+    public static final class StreamTelemetry {
+        public float vadProb, matchScore, firstHalfScore, secondHalfScore, threshold, bgBaseline;
+        public boolean speechActive, triggered, ecoSkippedOnnx;
+        public long inferMs;
+        public int onnxCallsPerSec;
+    }
+    public static java.io.File getTemplatesFile(android.content.Context c) { return new java.io.File(c.getFilesDir(), "wakeword_templates.bin"); }
+    public static WakeWordMatcher.TemplateBundle loadSavedTemplates(android.content.Context c) { return null; }
+    public boolean initialize(android.content.Context c) { return false; }
+    public void resetStream() {}
+    public void release() {}
+    public float runVadChunk(short[] p) { return 0f; }
+    public float[][] extractEnrollmentTemplate(short[] p) { return null; }
+}
+'@ | Set-Content -Path "$liteSrc\CustomWakeWordEngine.java" -Encoding ASCII
+    @'
+package com.kaiserdev.geminitrigger;
+public class WakeWordService {
+    public static final int MODE_SCREEN_ON = 0;
+    public static final int MODE_CHARGING_BT = 1;
+    public static final int MODE_ALWAYS_24_7 = 2;
+    public interface LiveListener { void onTelemetry(CustomWakeWordEngine.StreamTelemetry t, String s); }
+    public static void setLiveListener(LiveListener l) {}
+    public static void setEnrollmentPaused(android.content.Context c, boolean p) {}
+    public static boolean isRunning() { return false; }
+    public static String getLastStatusText() { return "Недоступно в Lite"; }
+    public static int getTriggerCount() { return 0; }
+    public static void syncState(android.content.Context c) {}
+    public static void stopServiceSafe(android.content.Context c) {}
+    public static void onScreenStateChanged(boolean on) {}
+}
+'@ | Set-Content -Path "$liteSrc\WakeWordService.java" -Encoding ASCII
     @'
 package com.kaiserdev.geminitrigger;
 public class AiEraserActivity extends android.app.Activity {
@@ -208,7 +257,8 @@ final class AnimeChibiPack {
         'StudioMedia.java', 'StudioPreview.java', 'StudioStyle.java',
         'AnimeChibiPack.java', 'ExternalIconPack.java', 'IconPack.java',
         'IconRecipe.java', 'GlassHome.java', 'HomeGrid.java',
-        'KaiKeyboardPrefs.java', 'KaiKeyboardService.java', 'KaiKeyboardView.java'
+        'KaiKeyboardPrefs.java', 'KaiKeyboardService.java', 'KaiKeyboardView.java',
+        'CustomWakeWordEngine.java', 'WakeWordService.java'
     )
     $repoJava = @(Get-ChildItem -Path "$repoRoot\app\src" -Recurse -Filter "*.java" | Where-Object { $liteExclude -notcontains $_.Name } | Select-Object -ExpandProperty FullName)
     $genJava = @(Get-ChildItem -Path "$outDir\gen", "$outDir\lite_src" -Recurse -Filter "*.java" | Select-Object -ExpandProperty FullName)

@@ -1,0 +1,870 @@
+package com.kaiserdev.geminitrigger;
+
+import android.Manifest;
+import android.app.KeyguardManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
+import android.hardware.TriggerEvent;
+import android.hardware.TriggerEventListener;
+import android.media.AudioDeviceInfo;
+import android.media.AudioFormat;
+import android.media.AudioManager;
+import android.media.AudioRecord;
+import android.media.AudioRecordingConfiguration;
+import android.media.MediaRecorder;
+import android.os.BatteryManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.os.SystemClock;
+import android.util.Log;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Ultra-Low-Power Foreground microphone service running KaiAssist's offline custom wake-word
+ * detector ("Привет Кай" or any enrolled phrase) with multi-layer battery protection:
+ *
+ *  1. Adaptive 128 ms (2048-sample) idle AudioRecord batching (4x fewer CPU wakeups!) -> 32 ms during speech
+ *  2. Stage-0 pure-Java RMS gate (0 ONNX calls/sec in silence!) + 1-thread zero-spin ONNX on LITTLE cores
+ *  3. Hardware Proximity sensor pocket / face-down auto-sleep (0% battery & green dot OFF in pocket)
+ *  4. Hardware Significant-Motion deep-sleep in 24/7 mode: after 3 min still & screen OFF, releases
+ *     AudioRecord & WakeLock (0% overnight drain) and wakes instantly when you pick up the phone!
+ *  5. Auto-pause on Low Battery (<=15% unplugged) or Android Power Saver + zero-conflict external mic pause
+ */
+public class WakeWordService extends Service {
+
+    private static final String TAG = "WakeWordService";
+    private static final String CHANNEL_ID = "kaiassist_wakeword_v1";
+    private static final int NOTIFICATION_ID = 7782;
+
+    public static final int MODE_SCREEN_ON = 0;
+    public static final int MODE_CHARGING_BT = 1;
+    public static final int MODE_ALWAYS_24_7 = 2;
+
+    private static final long STATIONARY_SLEEP_TIMEOUT_MS = 180_000L; // 3 min untouched screen-off -> Deep Sleep
+    private static final int LOW_BATTERY_CUTOFF_PCT = 15;
+
+    private static final String ACTION_REFRESH = "com.kaiserdev.geminitrigger.WAKEWORD_REFRESH";
+    private static final String ACTION_STOP = "com.kaiserdev.geminitrigger.WAKEWORD_STOP";
+
+    public interface LiveListener {
+        void onTelemetry(CustomWakeWordEngine.StreamTelemetry t, String statusText);
+    }
+
+    private static volatile WakeWordService instance;
+    private static volatile LiveListener liveListener;
+    private static volatile boolean enrollmentPaused = false;
+    private static volatile String lastStatusText = "Выключен";
+    private static volatile long lastTriggerElapsedMs = 0L;
+    private static volatile float lastTriggerScore = 0f;
+    private static volatile int triggerCount = 0;
+
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final AtomicBoolean running = new AtomicBoolean(false);
+    private final AtomicBoolean workerActive = new AtomicBoolean(false);
+
+    private CustomWakeWordEngine engine;
+    private Thread audioThread;
+    private volatile AudioRecord activeRecord;
+    private volatile int ownAudioSessionId = -1;
+    private volatile boolean pausedByExternalMic = false;
+    private volatile long pausedAfterTriggerUntilMs = 0L;
+
+    // Hardware zero-power sensor gates (Qualcomm SSC)
+    private SensorManager sensorManager;
+    private Sensor proximitySensor;
+    private Sensor significantMotionSensor;
+    private boolean proximityRegistered = false;
+    private boolean significantMotionArmed = false;
+    private volatile boolean proximityNear = false;
+    private volatile boolean stationaryDeepSleep = false;
+    private volatile long lastMotionWakeMs = 0L;
+
+    private PowerManager.WakeLock partialWakeLock;
+    private AudioManager audioManager;
+    private AudioManager.AudioRecordingCallback recCallback;
+    private BroadcastReceiver envReceiver;
+
+    private final SensorEventListener proximityListener = new SensorEventListener() {
+        @Override
+        public void onSensorChanged(SensorEvent event) {
+            if (event == null || event.values == null || event.values.length == 0 || proximitySensor == null) return;
+            float dist = event.values[0];
+            float maxR = proximitySensor.getMaximumRange();
+            boolean near = dist < Math.min(3.5f, maxR);
+            if (near != proximityNear) {
+                proximityNear = near;
+                if (!near) {
+                    lastMotionWakeMs = SystemClock.elapsedRealtime();
+                    stationaryDeepSleep = false;
+                }
+                mainHandler.post(reconcileDelayedRunnable);
+            }
+        }
+
+        @Override
+        public void onAccuracyChanged(Sensor sensor, int accuracy) {}
+    };
+
+    private final TriggerEventListener sigMotionListener = new TriggerEventListener() {
+        @Override
+        public void onTrigger(TriggerEvent event) {
+            significantMotionArmed = false;
+            stationaryDeepSleep = false;
+            lastMotionWakeMs = SystemClock.elapsedRealtime();
+            Log.i(TAG, "Significant motion detected -> waking eco wake-word listener");
+            mainHandler.post(reconcileDelayedRunnable);
+        }
+    };
+
+    public static void setLiveListener(LiveListener l) {
+        liveListener = l;
+    }
+
+    public static void setEnrollmentPaused(Context ctx, boolean paused) {
+        enrollmentPaused = paused;
+        if (instance != null) {
+            instance.reconcileCaptureState();
+        } else if (!paused && ctx != null) {
+            syncState(ctx);
+        }
+    }
+
+    public static boolean isRunning() {
+        return instance != null && instance.running.get();
+    }
+
+    public static String getLastStatusText() {
+        return lastStatusText;
+    }
+
+    public static int getTriggerCount() {
+        return triggerCount;
+    }
+
+    public static float getLastTriggerScore() {
+        return lastTriggerScore;
+    }
+
+    public static long getLastTriggerElapsedMs() {
+        return lastTriggerElapsedMs;
+    }
+
+    public static boolean shouldServiceRun(Context ctx) {
+        if (ctx == null || BuildFlavor.IS_LITE) return false;
+        if (!GeminiPowerService.isMasterEnabled(ctx)) return false;
+        if (!GeminiPowerService.isPrefEnabled(ctx, GeminiPowerService.PREF_WAKE_WORD_ENABLED, false)) return false;
+        if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false;
+        if (!AiModelManager.isKwsReady(ctx)) return false;
+        WakeWordMatcher.TemplateBundle b = CustomWakeWordEngine.loadSavedTemplates(ctx);
+        return b != null && !b.templates.isEmpty();
+    }
+
+    public static void syncState(Context ctx) {
+        if (ctx == null || BuildFlavor.IS_LITE) return;
+        Context app = ctx.getApplicationContext();
+        if (shouldServiceRun(app)) {
+            if (instance != null && instance.running.get()) {
+                instance.reloadConfigAndTemplates();
+                instance.reconcileCaptureState();
+                return;
+            }
+            try {
+                Intent i = new Intent(app, WakeWordService.class);
+                i.setAction(ACTION_REFRESH);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    app.startForegroundService(i);
+                } else {
+                    app.startService(i);
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "Cannot start WakeWordService: " + t.getMessage());
+                lastStatusText = "Запустите из экрана «Голосовая активация»";
+            }
+        } else {
+            stopServiceSafe(app);
+        }
+    }
+
+    public static void stopServiceSafe(Context ctx) {
+        if (ctx == null) return;
+        try {
+            ctx.getApplicationContext().stopService(new Intent(ctx.getApplicationContext(), WakeWordService.class));
+        } catch (Throwable ignored) {
+        }
+        lastStatusText = "Выключен";
+    }
+
+    public static void onScreenStateChanged(boolean screenOn) {
+        WakeWordService svc = instance;
+        if (svc != null) {
+            if (screenOn) {
+                svc.stationaryDeepSleep = false;
+                svc.lastMotionWakeMs = SystemClock.elapsedRealtime();
+            } else {
+                svc.lastMotionWakeMs = SystemClock.elapsedRealtime();
+            }
+            svc.mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    svc.reconcileCaptureState();
+                }
+            });
+        }
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        instance = this;
+        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
+        if (sensorManager != null) {
+            proximitySensor = sensorManager.getDefaultSensor(Sensor.TYPE_PROXIMITY);
+            significantMotionSensor = sensorManager.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION);
+        }
+        engine = new CustomWakeWordEngine();
+        lastMotionWakeMs = SystemClock.elapsedRealtime();
+        registerEnvReceiver();
+        registerAudioMonitor();
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (!shouldServiceRun(this)) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        try {
+            Notification notif = buildNotification("Подготовка нейросети...");
+            if (Build.VERSION.SDK_INT >= 30) {
+                startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+            } else {
+                startForeground(NOTIFICATION_ID, notif);
+            }
+            running.set(true);
+        } catch (Throwable t) {
+            Log.e(TAG, "startForeground(microphone) failed", t);
+            lastStatusText = "Нет доступа к микрофону в фоне";
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+
+        reloadConfigAndTemplates();
+        reconcileCaptureState();
+        return START_STICKY;
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    @Override
+    public void onDestroy() {
+        running.set(false);
+        stopCaptureLoop();
+        unregisterProximitySensor();
+        cancelSignificantMotion();
+        releaseWakeLock();
+        unregisterAudioMonitor();
+        unregisterEnvReceiver();
+        mainHandler.removeCallbacksAndMessages(null);
+        if (engine != null) {
+            engine.release();
+            engine = null;
+        }
+        if (instance == this) {
+            instance = null;
+        }
+        lastStatusText = "Выключен";
+        super.onDestroy();
+    }
+
+    private boolean isEcoEnabled() {
+        return GeminiPowerService.isPrefEnabled(this, GeminiPowerService.PREF_WAKE_WORD_ECO, true);
+    }
+
+    private void reloadConfigAndTemplates() {
+        if (engine == null) return;
+        WakeWordMatcher.TemplateBundle bundle = CustomWakeWordEngine.loadSavedTemplates(this);
+        engine.setTemplates(bundle);
+        int sens = GeminiPowerService.getPrefInt(this,
+                GeminiPowerService.PREF_WAKE_WORD_SENSITIVITY, WakeWordMatcher.SENSITIVITY_BALANCED);
+        engine.setSensitivity(sens);
+        engine.setEcoGateEnabled(isEcoEnabled());
+    }
+
+    private boolean isScreenInteractive() {
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        return pm == null || pm.isInteractive();
+    }
+
+    private boolean isPowerSaveMode() {
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        return pm != null && pm.isPowerSaveMode();
+    }
+
+    private boolean isKeyguardLocked() {
+        KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+        return km != null && km.isKeyguardLocked();
+    }
+
+    private int getBatteryLevelPct() {
+        try {
+            Intent bat = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (bat != null) {
+                int lvl = bat.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+                int scale = bat.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+                if (lvl >= 0 && scale > 0) return (lvl * 100) / scale;
+            }
+        } catch (Throwable ignored) {
+        }
+        return 100;
+    }
+
+    private boolean isChargingNow() {
+        try {
+            Intent bat = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (bat != null) {
+                int plugged = bat.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0);
+                return plugged != 0;
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private boolean isBluetoothAudioConnected() {
+        if (audioManager == null) return false;
+        try {
+            AudioDeviceInfo[] devs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS);
+            for (AudioDeviceInfo d : devs) {
+                int t = d.getType();
+                if (t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+                        || t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                        || t == 26 /* TYPE_BLE_HEADSET */
+                        || t == 27 /* TYPE_BLE_SPEAKER */) {
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private boolean isExternalMicBusy() {
+        if (audioManager == null) return false;
+        try {
+            int mode = audioManager.getMode();
+            if (mode != AudioManager.MODE_NORMAL) {
+                return true;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                List<AudioRecordingConfiguration> list = audioManager.getActiveRecordingConfigurations();
+                if (list != null) {
+                    for (AudioRecordingConfiguration c : list) {
+                        if (c == null) continue;
+                        if (c.getClientAudioSessionId() == ownAudioSessionId) continue;
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && c.isClientSilenced()) continue;
+                        if (c.getClientAudioSource() == 1999) continue; // Vivo DSP HOTWORD
+                        return true;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private void registerProximitySensor() {
+        if (proximityRegistered || sensorManager == null || proximitySensor == null) return;
+        try {
+            sensorManager.registerListener(proximityListener, proximitySensor, SensorManager.SENSOR_DELAY_NORMAL);
+            proximityRegistered = true;
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void unregisterProximitySensor() {
+        if (!proximityRegistered || sensorManager == null) return;
+        try {
+            sensorManager.unregisterListener(proximityListener);
+        } catch (Throwable ignored) {
+        }
+        proximityRegistered = false;
+        proximityNear = false;
+    }
+
+    private void armSignificantMotion() {
+        if (significantMotionArmed || sensorManager == null || significantMotionSensor == null) return;
+        try {
+            significantMotionArmed = sensorManager.requestTriggerSensor(sigMotionListener, significantMotionSensor);
+        } catch (Throwable ignored) {
+            significantMotionArmed = false;
+        }
+    }
+
+    private void cancelSignificantMotion() {
+        if (!significantMotionArmed || sensorManager == null || significantMotionSensor == null) return;
+        try {
+            sensorManager.cancelTriggerSensor(sigMotionListener, significantMotionSensor);
+        } catch (Throwable ignored) {
+        }
+        significantMotionArmed = false;
+    }
+
+    private void reconcileCaptureState() {
+        if (!running.get()) return;
+        if (!shouldServiceRun(this)) {
+            stopSelf();
+            return;
+        }
+        mainHandler.removeCallbacks(stationarySleepCheckRunnable);
+
+        long now = SystemClock.elapsedRealtime();
+        boolean eco = isEcoEnabled();
+        if (engine != null) {
+            engine.setEcoGateEnabled(eco);
+        }
+
+        if (enrollmentPaused) {
+            stopCaptureLoop();
+            releaseWakeLock();
+            updateStatus("Пауза (запись образцов)");
+            return;
+        }
+        if (now < pausedAfterTriggerUntilMs) {
+            stopCaptureLoop();
+            updateStatus("Ассистент активен · пауза");
+            mainHandler.removeCallbacks(reconcileDelayedRunnable);
+            mainHandler.postDelayed(reconcileDelayedRunnable, (pausedAfterTriggerUntilMs - now) + 150L);
+            return;
+        }
+        if (pausedByExternalMic || isExternalMicBusy()) {
+            pausedByExternalMic = isExternalMicBusy();
+            if (pausedByExternalMic) {
+                stopCaptureLoop();
+                updateStatus("Пауза (микрофон занят другим приложением)");
+                mainHandler.removeCallbacks(reconcileDelayedRunnable);
+                mainHandler.postDelayed(reconcileDelayedRunnable, 1800L);
+                return;
+            }
+        }
+
+        boolean charging = isChargingNow();
+        boolean bt = isBluetoothAudioConnected();
+
+        // Eco Guard #1: System Power Saver or Battery <= 15% (when unplugged)
+        if (eco && !charging && (isPowerSaveMode() || getBatteryLevelPct() <= LOW_BATTERY_CUTOFF_PCT)) {
+            stopCaptureLoop();
+            unregisterProximitySensor();
+            cancelSignificantMotion();
+            releaseWakeLock();
+            updateStatus("Эко-пауза (энергосбережение / заряд ≤15%)");
+            return;
+        }
+
+        int mode = GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WAKE_WORD_MODE, MODE_SCREEN_ON);
+        boolean screenOn = isScreenInteractive();
+        boolean unlocked = !isKeyguardLocked();
+        boolean baseShouldListen;
+        boolean needWakeLock = false;
+
+        if (mode == MODE_ALWAYS_24_7) {
+            baseShouldListen = true;
+            needWakeLock = !screenOn;
+        } else if (mode == MODE_CHARGING_BT) {
+            boolean chgOrBt = charging || bt;
+            baseShouldListen = (screenOn && unlocked) || chgOrBt;
+            needWakeLock = !screenOn && chgOrBt;
+        } else {
+            // MODE_SCREEN_ON: 0% standby drain, mic & green dot OFF when screen is off
+            baseShouldListen = screenOn && unlocked;
+            needWakeLock = false;
+        }
+
+        if (!baseShouldListen) {
+            stopCaptureLoop();
+            unregisterProximitySensor();
+            cancelSignificantMotion();
+            releaseWakeLock();
+            updateStatus("Сон (экран выключен · 0% расхода)");
+            return;
+        }
+
+        // Eco Guard #2: Pocket / Face-down Proximity auto-sleep (0% drain while in pocket!)
+        if (eco && !bt) {
+            registerProximitySensor();
+            if (proximityNear) {
+                stopCaptureLoop();
+                releaseWakeLock();
+                updateStatus("Эко-пауза (в кармане / экраном вниз · 0%)");
+                return;
+            }
+        } else {
+            unregisterProximitySensor();
+        }
+
+        // Eco Guard #3: Stationary Deep-Sleep when screen OFF (not charging, no BT) in 24/7 mode
+        if (eco && !screenOn && !charging && !bt && significantMotionSensor != null) {
+            long lastActivity = Math.max(lastMotionWakeMs, engine != null ? engine.getLastSpeechActivityMs() : 0L);
+            if (stationaryDeepSleep || (lastActivity > 0L && (now - lastActivity) >= STATIONARY_SLEEP_TIMEOUT_MS)) {
+                stationaryDeepSleep = true;
+                stopCaptureLoop();
+                releaseWakeLock();
+                armSignificantMotion();
+                updateStatus("Эко-сон на столе (0% · проснётся при движении)");
+                return;
+            }
+            cancelSignificantMotion();
+            long remaining = Math.max(5000L, STATIONARY_SLEEP_TIMEOUT_MS - (now - lastActivity));
+            mainHandler.postDelayed(stationarySleepCheckRunnable, remaining);
+        } else {
+            stationaryDeepSleep = false;
+            cancelSignificantMotion();
+        }
+
+        if (needWakeLock) acquireWakeLock(); else releaseWakeLock();
+        startCaptureLoop();
+        String phrase = GeminiPowerService.getPrefString(this,
+                GeminiPowerService.PREF_WAKE_WORD_PHRASE, "Привет Кай");
+        updateStatus((eco ? "🌿 Эко · " : "") + "Слушаю «" + phrase + "»");
+    }
+
+    private final Runnable reconcileDelayedRunnable = new Runnable() {
+        @Override
+        public void run() {
+            reconcileCaptureState();
+        }
+    };
+
+    private final Runnable stationarySleepCheckRunnable = new Runnable() {
+        @Override
+        public void run() {
+            reconcileCaptureState();
+        }
+    };
+
+    private synchronized void startCaptureLoop() {
+        if (workerActive.get()) return;
+        workerActive.set(true);
+        audioThread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                runCaptureWorker();
+            }
+        }, "KaiWakeWordAudio");
+        // Lower priority keeps execution on ultra-efficient LITTLE CPU cores (never waking Prime cores!)
+        audioThread.setPriority(Thread.NORM_PRIORITY - 1);
+        audioThread.start();
+    }
+
+    private synchronized void stopCaptureLoop() {
+        workerActive.set(false);
+        AudioRecord rec = activeRecord;
+        activeRecord = null;
+        ownAudioSessionId = -1;
+        if (rec != null) {
+            try { rec.stop(); } catch (Throwable ignored) {}
+            try { rec.release(); } catch (Throwable ignored) {}
+        }
+        Thread t = audioThread;
+        audioThread = null;
+        if (t != null && t != Thread.currentThread()) {
+            try { t.join(400L); } catch (InterruptedException ignored) {}
+        }
+    }
+
+    private void runCaptureWorker() {
+        if (engine == null || !engine.initialize(this)) {
+            workerActive.set(false);
+            updateStatus("Ошибка инициализации ONNX");
+            return;
+        }
+        engine.resetStream();
+
+        int minBuf = AudioRecord.getMinBufferSize(
+                CustomWakeWordEngine.SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT);
+        // Large enough buffer for 128 ms eco batching with zero underruns
+        int bufSize = Math.max(minBuf * 2, CustomWakeWordEngine.IDLE_BATCH_SAMPLES * 4 * 2);
+
+        AudioRecord rec = null;
+        try {
+            rec = new AudioRecord(
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                    CustomWakeWordEngine.SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    bufSize);
+            if (rec.getState() != AudioRecord.STATE_INITIALIZED) {
+                rec.release();
+                rec = new AudioRecord(
+                        MediaRecorder.AudioSource.MIC,
+                        CustomWakeWordEngine.SAMPLE_RATE,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        bufSize);
+            }
+            if (rec.getState() != AudioRecord.STATE_INITIALIZED) {
+                Log.e(TAG, "AudioRecord failed to initialize");
+                rec.release();
+                workerActive.set(false);
+                updateStatus("Микрофон недоступен");
+                return;
+            }
+            activeRecord = rec;
+            ownAudioSessionId = rec.getAudioSessionId();
+            rec.startRecording();
+
+            short[] batchBuf = new short[CustomWakeWordEngine.IDLE_BATCH_SAMPLES];
+            while (workerActive.get() && running.get()) {
+                // Eco idle batching: 128 ms (2048 samples = 7.8 wakeups/s) in silence,
+                // instantly drops to 32 ms (512 samples) the moment speech or voice energy appears!
+                int wantSamples = (isEcoEnabled() && !engine.isSpeechOrWarmupActive())
+                        ? CustomWakeWordEngine.IDLE_BATCH_SAMPLES
+                        : CustomWakeWordEngine.VAD_CHUNK_SAMPLES;
+
+                int filled = 0;
+                while (filled < wantSamples && workerActive.get()) {
+                    int n = rec.read(batchBuf, filled, wantSamples - filled);
+                    if (n <= 0) {
+                        if (!workerActive.get()) break;
+                        SystemClock.sleep(25L);
+                        break;
+                    }
+                    filled += n;
+                }
+                if (!workerActive.get() || filled < CustomWakeWordEngine.VAD_CHUNK_SAMPLES) {
+                    continue;
+                }
+
+                CustomWakeWordEngine.StreamTelemetry t = engine.processStreamBatch(batchBuf, filled);
+                LiveListener ll = liveListener;
+                if (ll != null) {
+                    ll.onTelemetry(t, lastStatusText);
+                }
+                if (t.triggered) {
+                    onWakeWordDetected(t);
+                    break;
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "Audio capture loop stopped: " + t.getMessage());
+        } finally {
+            workerActive.set(false);
+            ownAudioSessionId = -1;
+            if (activeRecord == rec) {
+                activeRecord = null;
+            }
+            if (rec != null) {
+                try { rec.stop(); } catch (Throwable ignored) {}
+                try { rec.release(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    private void onWakeWordDetected(final CustomWakeWordEngine.StreamTelemetry t) {
+        triggerCount++;
+        lastTriggerScore = t.matchScore;
+        lastTriggerElapsedMs = SystemClock.elapsedRealtime();
+        lastMotionWakeMs = lastTriggerElapsedMs;
+        pausedAfterTriggerUntilMs = lastTriggerElapsedMs + 4500L;
+
+        AudioRecord rec = activeRecord;
+        activeRecord = null;
+        ownAudioSessionId = -1;
+        workerActive.set(false);
+        if (rec != null) {
+            try { rec.stop(); } catch (Throwable ignored) {}
+            try { rec.release(); } catch (Throwable ignored) {}
+        }
+
+        mainHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                String phrase = GeminiPowerService.getPrefString(WakeWordService.this,
+                        GeminiPowerService.PREF_WAKE_WORD_PHRASE, "Привет Кай");
+                updateStatus("Сработало «" + phrase + "» (" + Math.round(t.matchScore * 100f) + "%)");
+                GeminiPowerService.triggerVoiceAssistantFromWakeWord(WakeWordService.this, "custom_wakeword");
+                mainHandler.removeCallbacks(reconcileDelayedRunnable);
+                mainHandler.postDelayed(reconcileDelayedRunnable, 4650L);
+            }
+        });
+    }
+
+    private void updateStatus(final String text) {
+        lastStatusText = text;
+        mainHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                    if (nm != null && running.get()) {
+                        nm.notify(NOTIFICATION_ID, buildNotification(text));
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        });
+    }
+
+    private Notification buildNotification(String status) {
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm != null) {
+            NotificationChannel ch = new NotificationChannel(
+                    CHANNEL_ID, "Голосовая активация (офлайн)", NotificationManager.IMPORTANCE_MIN);
+            ch.setShowBadge(false);
+            ch.setSound(null, null);
+            ch.enableVibration(false);
+            nm.createNotificationChannel(ch);
+        }
+        Intent open = new Intent(this, WakeWordActivity.class);
+        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent pi = PendingIntent.getActivity(this, 0, open,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+        Notification.Builder b = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? new Notification.Builder(this, CHANNEL_ID)
+                : new Notification.Builder(this);
+        return b.setSmallIcon(R.drawable.ic_qs_gemini)
+                .setContentTitle("KaiAssist · Голосовая активация")
+                .setContentText(status)
+                .setOngoing(true)
+                .setShowWhen(false)
+                .setContentIntent(pi)
+                .build();
+    }
+
+    private void acquireWakeLock() {
+        try {
+            if (partialWakeLock == null) {
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                if (pm != null) {
+                    partialWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "KaiAssist:WakeWord24x7");
+                    partialWakeLock.setReferenceCounted(false);
+                }
+            }
+            if (partialWakeLock != null && !partialWakeLock.isHeld()) {
+                partialWakeLock.acquire();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void releaseWakeLock() {
+        try {
+            if (partialWakeLock != null && partialWakeLock.isHeld()) {
+                partialWakeLock.release();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void registerAudioMonitor() {
+        if (audioManager == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return;
+        try {
+            recCallback = new AudioManager.AudioRecordingCallback() {
+                @Override
+                public void onRecordingConfigChanged(List<AudioRecordingConfiguration> configs) {
+                    boolean externalBusy = false;
+                    if (configs != null) {
+                        for (AudioRecordingConfiguration c : configs) {
+                            if (c == null) continue;
+                            if (c.getClientAudioSessionId() == ownAudioSessionId) continue;
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && c.isClientSilenced()) continue;
+                            if (c.getClientAudioSource() == 1999) continue; // Vivo DSP HOTWORD
+                            externalBusy = true;
+                            break;
+                        }
+                    }
+                    if (externalBusy) {
+                        pausedByExternalMic = true;
+                        stopCaptureLoop();
+                        updateStatus("Пауза (микрофон занят)");
+                    } else if (pausedByExternalMic) {
+                        pausedByExternalMic = false;
+                        mainHandler.removeCallbacks(reconcileDelayedRunnable);
+                        mainHandler.postDelayed(reconcileDelayedRunnable, 1400L);
+                    }
+                }
+            };
+            audioManager.registerAudioRecordingCallback(recCallback, mainHandler);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void unregisterAudioMonitor() {
+        if (audioManager != null && recCallback != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                audioManager.unregisterAudioRecordingCallback(recCallback);
+            } catch (Throwable ignored) {
+            }
+            recCallback = null;
+        }
+    }
+
+    private void registerEnvReceiver() {
+        envReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                String act = intent != null ? intent.getAction() : "";
+                if (Intent.ACTION_SCREEN_ON.equals(act) || Intent.ACTION_USER_PRESENT.equals(act)
+                        || Intent.ACTION_POWER_CONNECTED.equals(act)) {
+                    stationaryDeepSleep = false;
+                    lastMotionWakeMs = SystemClock.elapsedRealtime();
+                } else if (Intent.ACTION_SCREEN_OFF.equals(act)) {
+                    lastMotionWakeMs = SystemClock.elapsedRealtime();
+                }
+                reconcileCaptureState();
+            }
+        };
+        try {
+            IntentFilter f = new IntentFilter();
+            f.addAction(Intent.ACTION_SCREEN_ON);
+            f.addAction(Intent.ACTION_SCREEN_OFF);
+            f.addAction(Intent.ACTION_USER_PRESENT);
+            f.addAction(Intent.ACTION_POWER_CONNECTED);
+            f.addAction(Intent.ACTION_POWER_DISCONNECTED);
+            f.addAction(Intent.ACTION_BATTERY_LOW);
+            f.addAction(Intent.ACTION_BATTERY_OKAY);
+            f.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
+            f.addAction(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(envReceiver, f, Context.RECEIVER_EXPORTED);
+            } else {
+                registerReceiver(envReceiver, f);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void unregisterEnvReceiver() {
+        if (envReceiver != null) {
+            try { unregisterReceiver(envReceiver); } catch (Throwable ignored) {}
+            envReceiver = null;
+        }
+    }
+}

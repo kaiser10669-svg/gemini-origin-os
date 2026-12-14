@@ -1548,9 +1548,17 @@ public class InfoActivity extends Activity {
                 EliteUiComponents.PAL_SAPPHIRE, "Жесты KaiAssist", "Кнопки, касания и нижняя планка", masterSwitch, true));
         actions.addView(ModernShellRenderer.createChromaticSheetNavRow(this, dp,
                 EliteUiComponents.ICON_BELL_BOOST, EliteUiComponents.PAL_AMBER,
-                "Пуши и права (Анти-сон)", "Уведомления, фон и сеть для любых приложений", false, v -> {
+                "Пуши и права (Анти-сон)", "Уведомления, фон и сеть для любых приложений", true, v -> {
                     HapticEngine.playClick(this, v);
                     startActivity(new Intent(this, PushPermissionsActivity.class));
+                }));
+        actions.addView(ModernShellRenderer.createChromaticSheetNavRow(this, dp,
+                EliteUiComponents.ICON_VOICE_WAVE, EliteUiComponents.PAL_EMERALD,
+                "Голосовая активация", BuildFlavor.IS_LITE
+                        ? "Перехват Hi Jovi / Xiao V (DSP Vivo · 0% батареи)"
+                        : "Своя фраза «Привет Кай» (офлайн) + перехват Hi Jovi", false, v -> {
+                    HapticEngine.playClick(this, v);
+                    startActivity(new Intent(this, WakeWordActivity.class));
                 }));
         page.addView(actions);
 
@@ -2259,6 +2267,14 @@ public class InfoActivity extends Activity {
                 "Удержание питания · 0,5 с", "", true, this::pickPowerAction);
         powerActionSub = findSubtitleTextView(power);
         gestures.addView(power);
+        gestures.addView(ModernShellRenderer.createChromaticSheetNavRow(this, dp,
+                EliteUiComponents.ICON_VOICE_WAVE, EliteUiComponents.PAL_EMERALD,
+                "Голосовая активация", BuildFlavor.IS_LITE
+                        ? "Перехват Hi Jovi / Xiao V → Gemini / ChatGPT"
+                        : "«Привет Кай» (офлайн ONNX) + перехват Hi Jovi", true, v -> {
+                    HapticEngine.playClick(this, v);
+                    startActivity(new Intent(this, WakeWordActivity.class));
+                }));
         gestures.addView(createPowerDoubleClickTriggerSection());
         gestures.addView(createRowDivider(dpInt(68)));
         gestures.addView(createBackTapTriggerSection());

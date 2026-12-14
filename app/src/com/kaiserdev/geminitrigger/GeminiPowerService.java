@@ -245,6 +245,13 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
     // Configurable multi-action trigger IDs (15 shared actions)
     public static final String PREF_BACK_TAP_ACTION = "pref_back_tap_action";
     public static final String PREF_BOTTOM_PILL_ACTION = "pref_bottom_pill_action";
+    public static final String PREF_JOVI_VOICE_INTERCEPT = "pref_jovi_voice_intercept";
+    public static final String PREF_WAKE_WORD_ENABLED = "pref_wake_word_enabled";
+    public static final String PREF_WAKE_WORD_PHRASE = "pref_wake_word_phrase";
+    public static final String PREF_WAKE_WORD_MODE = "pref_wake_word_mode";
+    public static final String PREF_WAKE_WORD_SENSITIVITY = "pref_wake_word_sensitivity";
+    public static final String PREF_WAKE_WORD_ACTION = "pref_wake_word_action"; // 0=follow power-hold, 1=Gemini, 12=ChatGPT
+    public static final String PREF_WAKE_WORD_ECO = "pref_wake_word_eco"; // Stage-0 gate, 128ms batch, pocket/motion sleep, <=15% guard
     public static final int ACTION_CTS = 0;
     public static final int ACTION_GEMINI = 1;
     public static final int ACTION_SCREEN_TRANSLATE = 2;
@@ -378,6 +385,22 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
     public static void setPrefInt(Context context, String key, int val) {
         try {
             getPrefs(context).edit().putInt(key, val).apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static String getPrefString(Context context, String key, String def) {
+        try {
+            String v = getPrefs(context).getString(key, def);
+            return v != null ? v : def;
+        } catch (Throwable ignored) {
+            return def;
+        }
+    }
+
+    public static void setPrefString(Context context, String key, String val) {
+        try {
+            getPrefs(context).edit().putString(key, val).apply();
         } catch (Throwable ignored) {
         }
     }
@@ -850,12 +873,44 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
 
     public static boolean useChatGptPanel(String source, boolean voiceInApp) {
         return !voiceInApp && ("power_hold".equals(source) || "home_voice".equals(source)
-                || "widget".equals(source) || "tile_voice".equals(source));
+                || "widget".equals(source) || "tile_voice".equals(source)
+                || "hi_jovi_dsp".equals(source) || "custom_wakeword".equals(source));
     }
 
     public static boolean useLockedChatGptVoice(String source) {
         // Do not turn arbitrary broadcasts or exported activity launches into privileged key presses.
-        return "power_hold".equals(source) || "tile_voice".equals(source);
+        return "power_hold".equals(source) || "tile_voice".equals(source)
+                || "hi_jovi_dsp".equals(source) || "custom_wakeword".equals(source);
+    }
+
+    /**
+     * Unified voice assistant launcher invoked by BOTH:
+     *  - Variant 1: Vivo DSP "Hi Jovi" / "Xiao V" voice-wakeup interception ("hi_jovi_dsp")
+     *  - Variant 2: KaiAssist offline ONNX custom wake word "Привет Кай" ("custom_wakeword")
+     */
+    public static void triggerVoiceAssistantFromWakeWord(Context context, String source) {
+        if (context == null) return;
+        Context app = context.getApplicationContext();
+        int customAct = getPrefInt(app, PREF_WAKE_WORD_ACTION, 0);
+        int effectiveAction = customAct != 0
+                ? customAct
+                : voiceShortcutAction(getPrefInt(app, PREF_POWER_HOLD_ACTION, ACTION_GEMINI));
+
+        // If waking Gemini while screen is off (24/7 mode or DSP wakeup), gently brighten screen
+        if (effectiveAction != ACTION_CHATGPT) {
+            try {
+                PowerManager pm = (PowerManager) app.getSystemService(Context.POWER_SERVICE);
+                if (pm != null && !pm.isInteractive()) {
+                    @SuppressWarnings("deprecation")
+                    PowerManager.WakeLock wl = pm.newWakeLock(
+                            PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                            "KaiAssist:WakeWordScreen");
+                    wl.acquire(3500L);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        executeConfiguredTriggerAction(app, effectiveAction, source);
     }
 
     static boolean chatGptVoiceInApp(Context context) {
@@ -1531,6 +1586,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
             applyDynamicAccessibilityProfile(false, false);
             syncDoublePowerBridgeComponent(this, false);
             KeepAliveShieldService.stopShield(this);
+            WakeWordService.stopServiceSafe(this);
             TriggerActivity.pauseSystemSettingsIfPermitted(this);
             try {
                 File tmpShot = ScreenshotProvider.getScreenshotFile(this);
@@ -1544,6 +1600,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
             setupAudioRecordingMonitor();
             initCtsTriggerModules();
             KeepAliveShieldService.syncState(this);
+            WakeWordService.syncState(this);
             TriggerActivity.ensureSystemSettingsIfPermitted(this);
             UpdateNotificationHelper.schedulePeriodicAlarm(this);
             handler.removeCallbacks(periodicUpdateCheckRunnable);
@@ -1621,6 +1678,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                     if (activeEngine != null) {
                         activeEngine.onScreenOff();
                     }
+                    WakeWordService.onScreenStateChanged(false);
                 } else if (Intent.ACTION_SCREEN_ON.equals(action)
                         || Intent.ACTION_USER_PRESENT.equals(action)
                         || Intent.ACTION_USER_UNLOCKED.equals(action)) {
@@ -1631,6 +1689,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                     if (activeEngine != null) {
                         activeEngine.onScreenOn(fromUserPresent);
                     }
+                    WakeWordService.onScreenStateChanged(true);
                     if ((fromUserPresent || !isKeyguardLockedNow()) && masterEnabledCache) {
                         if (AppUpdateManager.isBackgroundCheckDue(GeminiPowerService.this)) {
                             UpdateNotificationHelper.checkAndNotifyInBackground(GeminiPowerService.this, false);
@@ -1843,6 +1902,8 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
     @Override public int getBottomPillAction() { return getPrefInt(this, PREF_BOTTOM_PILL_ACTION, ACTION_CTS); }
     @Override public void incrementBottomPillTriggerCount() { bottomPillTriggerCount++; }
     @Override public void recordOnlineError(String tag, String msg) { OnlineLogManager.recordError(this, tag, msg); }
+    @Override public boolean isJoviVoiceInterceptEnabled() { return isPrefEnabled(this, PREF_JOVI_VOICE_INTERCEPT, true); }
+    @Override public void launchVoiceFromWakeWord(String source) { triggerVoiceAssistantFromWakeWord(this, source); }
 
     @Override
     public List<AccessibilityWindowInfo> getWindowsSafe() {
