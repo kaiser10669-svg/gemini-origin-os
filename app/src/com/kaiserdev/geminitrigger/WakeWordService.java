@@ -53,9 +53,13 @@ public class WakeWordService extends Service {
     private static final String CHANNEL_ID = "kaiassist_wakeword_v1";
     private static final int NOTIFICATION_ID = 7782;
 
-    public static final int MODE_SCREEN_ON = 0;
-    public static final int MODE_CHARGING_BT = 1;
-    public static final int MODE_ALWAYS_24_7 = 2;
+    public static final int MODE_HYBRID_SMART = 0;    // Default: Screen ON or Charging/BT -> "Привет Кай", Screen OFF -> 0% + Hi Jovi DSP
+    public static final int MODE_SCREEN_ON_ONLY = 1;  // Strictly Screen ON only (0% whenever screen is off, even on charger/BT)
+    public static final int MODE_ALWAYS_24_7 = 2;     // Screen OFF listening + Eco pocket & 3-min desk stationary sleep
+
+    // Backward-compatible aliases
+    public static final int MODE_SCREEN_ON = MODE_HYBRID_SMART;
+    public static final int MODE_CHARGING_BT = MODE_SCREEN_ON_ONLY;
 
     private static final long STATIONARY_SLEEP_TIMEOUT_MS = 180_000L; // 3 min untouched screen-off -> Deep Sleep
     private static final int LOW_BATTERY_CUTOFF_PCT = 15;
@@ -173,7 +177,8 @@ public class WakeWordService extends Service {
         if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false;
         if (!AiModelManager.isKwsReady(ctx)) return false;
         WakeWordMatcher.TemplateBundle b = CustomWakeWordEngine.loadSavedTemplates(ctx);
-        return b != null && !b.templates.isEmpty();
+        boolean isPro = ProLicenseManager.isProActive(ctx);
+        return WakeWordMatcher.isBundleAllowed(b, isPro);
     }
 
     public static void syncState(Context ctx) {
@@ -308,7 +313,8 @@ public class WakeWordService extends Service {
     private void reloadConfigAndTemplates() {
         if (engine == null) return;
         WakeWordMatcher.TemplateBundle bundle = CustomWakeWordEngine.loadSavedTemplates(this);
-        engine.setTemplates(bundle);
+        boolean isPro = ProLicenseManager.isProActive(this);
+        engine.setTemplates(WakeWordMatcher.isBundleAllowed(bundle, isPro) ? bundle : null);
         int sens = GeminiPowerService.getPrefInt(this,
                 GeminiPowerService.PREF_WAKE_WORD_SENSITIVITY, WakeWordMatcher.SENSITIVITY_BALANCED);
         engine.setSensitivity(sens);
@@ -485,7 +491,7 @@ public class WakeWordService extends Service {
             return;
         }
 
-        int mode = GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WAKE_WORD_MODE, MODE_SCREEN_ON);
+        int mode = GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WAKE_WORD_MODE, MODE_HYBRID_SMART);
         boolean screenOn = isScreenInteractive();
         boolean unlocked = !isKeyguardLocked();
         boolean baseShouldListen;
@@ -494,14 +500,16 @@ public class WakeWordService extends Service {
         if (mode == MODE_ALWAYS_24_7) {
             baseShouldListen = true;
             needWakeLock = !screenOn;
-        } else if (mode == MODE_CHARGING_BT) {
+        } else if (mode == MODE_SCREEN_ON_ONLY) {
+            // Strictly Screen ON & unlocked only: 0% whenever screen is off
+            baseShouldListen = screenOn && unlocked;
+            needWakeLock = false;
+        } else {
+            // MODE_HYBRID_SMART (default): Screen ON or Charging/Bluetooth -> "Привет Кай";
+            // Screen OFF unplugged -> 0% standby drain (Hi Jovi DSP handles screen-off wakeups!)
             boolean chgOrBt = charging || bt;
             baseShouldListen = (screenOn && unlocked) || chgOrBt;
             needWakeLock = !screenOn && chgOrBt;
-        } else {
-            // MODE_SCREEN_ON: 0% standby drain, mic & green dot OFF when screen is off
-            baseShouldListen = screenOn && unlocked;
-            needWakeLock = false;
         }
 
         if (!baseShouldListen) {
@@ -509,7 +517,11 @@ public class WakeWordService extends Service {
             unregisterProximitySensor();
             cancelSignificantMotion();
             releaseWakeLock();
-            updateStatus("Сон (экран выключен · 0% расхода)");
+            boolean joviOn = GeminiPowerService.isPrefEnabled(this,
+                    GeminiPowerService.PREF_JOVI_VOICE_INTERCEPT, true);
+            updateStatus(joviOn
+                    ? "⚡ Гибрид · сон (0% · ждёт Hi Jovi DSP)"
+                    : "Сон (экран выключен · 0% расхода)");
             return;
         }
 
@@ -547,9 +559,12 @@ public class WakeWordService extends Service {
 
         if (needWakeLock) acquireWakeLock(); else releaseWakeLock();
         startCaptureLoop();
-        String phrase = GeminiPowerService.getPrefString(this,
-                GeminiPowerService.PREF_WAKE_WORD_PHRASE, "Привет Кай");
-        updateStatus((eco ? "🌿 Эко · " : "") + "Слушаю «" + phrase + "»");
+        String phrase = WakeWordMatcher.resolveEffectivePhrase(
+                GeminiPowerService.getPrefString(this,
+                        GeminiPowerService.PREF_WAKE_WORD_PHRASE, WakeWordMatcher.DEFAULT_FREE_PHRASE),
+                ProLicenseManager.isProActive(this));
+        String prefix = mode == MODE_HYBRID_SMART ? "⚡ Гибрид · " : (eco ? "🌿 Эко · " : "");
+        updateStatus(prefix + "Слушаю «" + phrase + "»");
     }
 
     private final Runnable reconcileDelayedRunnable = new Runnable() {
@@ -705,8 +720,10 @@ public class WakeWordService extends Service {
         mainHandler.post(new Runnable() {
             @Override
             public void run() {
-                String phrase = GeminiPowerService.getPrefString(WakeWordService.this,
-                        GeminiPowerService.PREF_WAKE_WORD_PHRASE, "Привет Кай");
+                String phrase = WakeWordMatcher.resolveEffectivePhrase(
+                        GeminiPowerService.getPrefString(WakeWordService.this,
+                                GeminiPowerService.PREF_WAKE_WORD_PHRASE, WakeWordMatcher.DEFAULT_FREE_PHRASE),
+                        ProLicenseManager.isProActive(WakeWordService.this));
                 updateStatus("Сработало «" + phrase + "» (" + Math.round(t.matchScore * 100f) + "%)");
                 GeminiPowerService.triggerVoiceAssistantFromWakeWord(WakeWordService.this, "custom_wakeword");
                 mainHandler.removeCallbacks(reconcileDelayedRunnable);

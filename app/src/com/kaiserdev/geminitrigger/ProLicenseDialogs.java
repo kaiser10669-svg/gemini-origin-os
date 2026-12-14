@@ -77,7 +77,7 @@ public final class ProLicenseDialogs {
         headRow.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView tvTitle = new TextView(a);
-        tvTitle.setText("AI-Ластик Pro · Доступ");
+        tvTitle.setText("KaiAssist PRO · Доступ");
         AppTypography.applyModalTitle(tvTitle);
         tvTitle.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         headRow.addView(tvTitle);
@@ -181,7 +181,7 @@ public final class ProLicenseDialogs {
                     badge.setText("PRO АКТИВЕН");
                     badge.setTextColor(EliteUiComponents.COL_LED_GREEN);
                     badgeBg.setColor(0x2432D583);
-                    tvSub.setText("Безлимитный офлайн AI-Ластик разблокирован по вашему ID ("
+                    tvSub.setText("Безлимитный офлайн AI-Ластик и своя фраза пробуждения (вместо «Привет Кай») разблокированы по вашему ID ("
                             + (st.expiresAtSec > 0L ? "до " + formatDate(st.expiresAtSec) : "бессрочно")
                             + "). Автоматическая криптозащита ECDSA P-256.");
                 } else if (st.needsOnlineRenew) {
@@ -193,7 +193,7 @@ public final class ProLicenseDialogs {
                     badge.setText("ПРОБНЫХ: " + st.trialRemaining + "/" + ProLicenseManager.FREE_TRIAL_LIMIT);
                     badge.setTextColor(st.trialRemaining > 0 ? EliteUiComponents.COL_CYAN_ICE : EliteUiComponents.COL_LED_AMBER);
                     badgeBg.setColor(st.trialRemaining > 0 ? 0x2438BDF8 : 0x24F5A524);
-                    tvSub.setText("Отправьте ваш ID разработчику — Premium включится автоматически без ввода ключа. Также можно ввести ключ ниже.");
+                    tvSub.setText("PRO открывает безлимитный AI-Ластик и любую свою фразу пробуждения (фирменная «Привет Кай» всегда бесплатна). Отправьте ваш ID разработчику или введите ключ ниже.");
                 }
                 badge.setBackground(badgeBg);
 

@@ -30,10 +30,37 @@ public final class WakeWordMatcher {
 
     public static final int EMB_DIM = 96;
     public static final int MAGIC_V1 = 0x4B575631; // "KWV1"
+    public static final String DEFAULT_FREE_PHRASE = "Привет Кай";
 
     public static final int SENSITIVITY_STRICT = 0;
     public static final int SENSITIVITY_BALANCED = 1;
     public static final int SENSITIVITY_SENSITIVE = 2;
+
+    /**
+     * Enforces author's branded wake phrase ("Привет Кай") for Free users,
+     * unlocking arbitrary custom wake phrases when KaiAssist PRO is active.
+     */
+    public static String resolveEffectivePhrase(String savedPhrase, boolean isPro) {
+        if (!isPro) {
+            return DEFAULT_FREE_PHRASE;
+        }
+        String trimmed = savedPhrase != null ? savedPhrase.trim() : "";
+        return trimmed.length() >= 2 ? trimmed : DEFAULT_FREE_PHRASE;
+    }
+
+    /**
+     * Checks whether a saved voice template bundle is permitted under current license tier.
+     * Free tier allows only the branded "Привет Кай" phrase; PRO unlocks any custom phrase.
+     */
+    public static boolean isBundleAllowed(TemplateBundle bundle, boolean isPro) {
+        if (bundle == null || bundle.templates == null || bundle.templates.isEmpty()) {
+            return false;
+        }
+        if (isPro) {
+            return true;
+        }
+        return DEFAULT_FREE_PHRASE.equalsIgnoreCase(bundle.phrase != null ? bundle.phrase.trim() : "");
+    }
 
     private WakeWordMatcher() {}
 

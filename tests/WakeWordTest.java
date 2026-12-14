@@ -147,6 +147,17 @@ public final class WakeWordTest {
         float floorInQuiet = WakeWordMatcher.updateNoiseFloor(200f, quietRms);
         check(floorInQuiet < 200f, "Noise floor adapts downward cleanly in quiet room");
 
+        // 8) Free ("Привет Кай") vs PRO (any custom phrase) licensing gate
+        check("Привет Кай".equals(WakeWordMatcher.resolveEffectivePhrase("Джарвис", false)),
+                "Free tier enforces branded 'Привет Кай' phrase");
+        check("Джарвис".equals(WakeWordMatcher.resolveEffectivePhrase("Джарвис", true)),
+                "PRO tier unlocks custom wake phrase");
+        WakeWordMatcher.TemplateBundle freeBundle = new WakeWordMatcher.TemplateBundle("Привет Кай", enrolled, consistency, 1L);
+        WakeWordMatcher.TemplateBundle customBundle = new WakeWordMatcher.TemplateBundle("Джарвис", enrolled, consistency, 1L);
+        check(WakeWordMatcher.isBundleAllowed(freeBundle, false), "Free user can run enrolled 'Привет Кай' bundle");
+        check(!WakeWordMatcher.isBundleAllowed(customBundle, false), "Free user blocked from running custom PRO phrase bundle");
+        check(WakeWordMatcher.isBundleAllowed(customBundle, true), "PRO user allowed to run custom phrase bundle");
+
         System.out.println("WakeWordTest: " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
     }

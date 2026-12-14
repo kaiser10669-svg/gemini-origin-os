@@ -196,9 +196,11 @@ public final class CustomWakeWordEngine {
     @'
 package com.kaiserdev.geminitrigger;
 public class WakeWordService {
+    public static final int MODE_HYBRID_SMART = 0;
+    public static final int MODE_SCREEN_ON_ONLY = 1;
+    public static final int MODE_ALWAYS_24_7 = 2;
     public static final int MODE_SCREEN_ON = 0;
     public static final int MODE_CHARGING_BT = 1;
-    public static final int MODE_ALWAYS_24_7 = 2;
     public interface LiveListener { void onTelemetry(CustomWakeWordEngine.StreamTelemetry t, String s); }
     public static void setLiveListener(LiveListener l) {}
     public static void setEnrollmentPaused(android.content.Context c, boolean p) {}

@@ -86,6 +86,7 @@ public final class WakeWordActivity extends Activity {
     private ProgressBar modelsProgressBar;
     private TextView enrollStatusText;
     private TextView enrollBtn;
+    private TextView phraseLabelView;
     private Switch customWakeSwitch;
     private Switch ecoModeSwitch;
     private Switch joviInterceptSwitch;
@@ -272,7 +273,7 @@ public final class WakeWordActivity extends Activity {
         titleBox.addView(title);
 
         TextView sub = new TextView(this);
-        sub.setText("Своя фраза «Привет Кай» + перехват Hi Jovi");
+        sub.setText("Умный гибрид: «Привет Кай» + DSP Hi Jovi");
         sub.setTextColor(COL_SUB);
         sub.setTextSize(12.5f);
         titleBox.addView(sub);
@@ -301,16 +302,16 @@ public final class WakeWordActivity extends Activity {
         LinearLayout cardCustom = makeCard();
         content.addView(cardCustom);
 
-        TextView c1Title = makeSectionTitle("🎙 Вариант 1 · Своя фраза (офлайн ONNX)");
+        TextView c1Title = makeSectionTitle("⚡ Умный гибрид · «Привет Кай» (офлайн ONNX)");
         cardCustom.addView(c1Title);
 
         if (BuildFlavor.IS_LITE) {
             TextView liteNote = makeBodyText(
-                    "Офлайн-детектор своей фразы («Привет Кай») использует встроенный ONNX Runtime и доступен в полной версии KaiAssist Full. В Lite работает аппаратный перехват Hi Jovi / Xiao V ниже (0% батареи).");
+                    "Офлайн-детектор «Привет Кай» (Умный гибрид) использует встроенный ONNX Runtime и доступен в полной версии KaiAssist Full. В Lite работает аппаратный перехват Hi Jovi / Xiao V ниже (0% батареи).");
             cardCustom.addView(liteNote);
         } else {
             TextView c1Desc = makeBodyText(
-                    "Работает 100% офлайн на нейросети Google Speech Embedding + Silero VAD (4,4 МБ, без VPN). Запишите 3 образца своей фразы — и KaiAssist будет запускать Gemini / ChatGPT напрямую, минуя Jovi.");
+                    "Рекомендуемая связка: при включённом экране, на зарядке и в авто (Bluetooth) работает офлайн-фраза «Привет Кай» (4,4 МБ, без VPN, ~76 мс), а при выключенном экране микрофон спит на 0% — телефон страхует аппаратный DSP Hi Jovi.");
             cardCustom.addView(c1Desc);
 
             // Switch row
@@ -327,7 +328,7 @@ public final class WakeWordActivity extends Activity {
             swTexts.setOrientation(LinearLayout.VERTICAL);
             swTexts.setLayoutParams(new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f));
             TextView swT = new TextView(this);
-            swT.setText("Слушать свою фразу");
+            swT.setText("Включить «Привет Кай» / Умный гибрид");
             swT.setTextColor(COL_INK);
             swT.setTextSize(15f);
             swT.setTypeface(Typeface.DEFAULT_BOLD);
@@ -422,8 +423,9 @@ public final class WakeWordActivity extends Activity {
             meterBox.addView(matchTrack);
             cardCustom.addView(meterBox);
 
-            // Phrase picker
-            cardCustom.addView(makeSmallLabel("Ключевая фраза:"));
+            // Phrase picker (Free = "Привет Кай", Custom phrases = KaiAssist PRO)
+            phraseLabelView = makeSmallLabel("Ключевая фраза («Привет Кай» — бесплатно · своя фраза — PRO):");
+            cardCustom.addView(phraseLabelView);
             phraseChipsRow = makeChipFlowRow();
             cardCustom.addView(phraseChipsRow);
 
@@ -750,22 +752,30 @@ public final class WakeWordActivity extends Activity {
                 return;
             }
 
-            // Card 1: Custom offline wake word
-            String phrase = GeminiPowerService.getPrefString(this,
-                    GeminiPowerService.PREF_WAKE_WORD_PHRASE, "Привет Кай");
+            // Card 1: Custom offline wake word (Free = "Привет Кай", Custom = PRO)
+            final boolean isPro = ProLicenseManager.isProActive(this);
+            String savedPhrase = GeminiPowerService.getPrefString(this,
+                    GeminiPowerService.PREF_WAKE_WORD_PHRASE, WakeWordMatcher.DEFAULT_FREE_PHRASE);
+            String phrase = WakeWordMatcher.resolveEffectivePhrase(savedPhrase, isPro);
             boolean kwsModelsReady = AiModelManager.isKwsReady(this);
             WakeWordMatcher.TemplateBundle bundle = CustomWakeWordEngine.loadSavedTemplates(this);
             boolean hasTemplates = bundle != null && !bundle.templates.isEmpty();
+            boolean bundleAllowed = WakeWordMatcher.isBundleAllowed(bundle, isPro);
             boolean enabled = GeminiPowerService.isPrefEnabled(this,
                     GeminiPowerService.PREF_WAKE_WORD_ENABLED, false);
             boolean runningNow = WakeWordService.isRunning();
 
             if (customWakeSwitch != null) {
-                customWakeSwitch.setChecked(enabled && kwsModelsReady && hasTemplates);
+                customWakeSwitch.setChecked(enabled && kwsModelsReady && bundleAllowed);
             }
             if (ecoModeSwitch != null) {
                 ecoModeSwitch.setChecked(GeminiPowerService.isPrefEnabled(this,
                         GeminiPowerService.PREF_WAKE_WORD_ECO, true));
+            }
+            if (phraseLabelView != null) {
+                phraseLabelView.setText(isPro
+                        ? "Ключевая фраза (PRO активен · доступна любая своя фраза):"
+                        : "Ключевая фраза («Привет Кай» — бесплатно · своя фраза — PRO):");
             }
 
             if (statusBadge != null) {
@@ -798,13 +808,18 @@ public final class WakeWordActivity extends Activity {
             }
 
             if (enrollStatusText != null && enrollBtn != null) {
-                if (hasTemplates) {
+                if (hasTemplates && bundleAllowed) {
                     int pct = Math.round(bundle.consistency * 100f);
                     enrollStatusText.setText(String.format(Locale.US,
                             "✓ Шаг 2 · Голос записан для «%s» (%d образца · точность %d%%)",
                             bundle.phrase, bundle.templates.size(), pct));
                     enrollStatusText.setTextColor(COL_GREEN);
                     enrollBtn.setText("Перезаписать голос для «" + phrase + "» (3 раза)");
+                } else if (hasTemplates && !bundleAllowed) {
+                    enrollStatusText.setText("🔒 Записана своя фраза «" + bundle.phrase
+                            + "» (требуется PRO) · либо перезапишите бесплатную «Привет Кай»");
+                    enrollStatusText.setTextColor(COL_AMBER);
+                    enrollBtn.setText("Записать бесплатную «Привет Кай» (3 раза)");
                 } else {
                     enrollStatusText.setText("Шаг 2 · Запишите ваш голос (3 раза скажите «" + phrase + "»)");
                     enrollStatusText.setTextColor(COL_SUB);
@@ -812,23 +827,46 @@ public final class WakeWordActivity extends Activity {
                 }
             }
 
-            // Phrase chips (4 presets + "Своя фраза...")
-            String[] pLabels = new String[]{
-                    PRESET_PHRASES[0], PRESET_PHRASES[1], PRESET_PHRASES[2], "✎ Своя фраза…"
-            };
-            int selPhrase = 3;
-            for (int i = 0; i < 3; i++) {
-                if (PRESET_PHRASES[i].equalsIgnoreCase(phrase)) {
-                    selPhrase = i;
-                    break;
+            // Phrase chips: "Привет Кай" is 100% Free; custom phrases unlock with KaiAssist PRO
+            String[] pLabels = isPro
+                    ? new String[]{PRESET_PHRASES[0], PRESET_PHRASES[1], PRESET_PHRASES[2], "✎ Своя фраза…"}
+                    : new String[]{"✓ Привет Кай", "🔒 Окей Джимини · PRO", "🔒 Джарвис · PRO", "🔒 Своя фраза… · PRO"};
+            int selPhrase = 0;
+            if (isPro) {
+                selPhrase = 3;
+                for (int i = 0; i < 3; i++) {
+                    if (PRESET_PHRASES[i].equalsIgnoreCase(phrase)) {
+                        selPhrase = i;
+                        break;
+                    }
                 }
-            }
-            if (selPhrase == 3) {
-                pLabels[3] = "✎ " + phrase;
+                if (selPhrase == 3) {
+                    pLabels[3] = "✎ " + phrase;
+                }
             }
             populateWrappedChips(phraseChipsRow, pLabels, selPhrase, new ChipSelectListener() {
                 @Override
                 public void onSelect(int idx) {
+                    if (idx == 0) {
+                        GeminiPowerService.setPrefString(WakeWordActivity.this,
+                                GeminiPowerService.PREF_WAKE_WORD_PHRASE, WakeWordMatcher.DEFAULT_FREE_PHRASE);
+                        WakeWordService.syncState(WakeWordActivity.this);
+                        refreshUiState();
+                        return;
+                    }
+                    if (!ProLicenseManager.isProActive(WakeWordActivity.this)) {
+                        Toast.makeText(WakeWordActivity.this,
+                                "Своя фраза доступна в PRO — фирменная «Привет Кай» бесплатна для всех!",
+                                Toast.LENGTH_LONG).show();
+                        ProLicenseDialogs.showProLicenseDialog(WakeWordActivity.this, new Runnable() {
+                            @Override
+                            public void run() {
+                                WakeWordService.syncState(WakeWordActivity.this);
+                                refreshUiState();
+                            }
+                        });
+                        return;
+                    }
                     if (idx < 3) {
                         GeminiPowerService.setPrefString(WakeWordActivity.this,
                                 GeminiPowerService.PREF_WAKE_WORD_PHRASE, PRESET_PHRASES[idx]);
@@ -840,25 +878,32 @@ public final class WakeWordActivity extends Activity {
             });
 
             int mode = GeminiPowerService.getPrefInt(this,
-                    GeminiPowerService.PREF_WAKE_WORD_MODE, WakeWordService.MODE_SCREEN_ON);
+                    GeminiPowerService.PREF_WAKE_WORD_MODE, WakeWordService.MODE_HYBRID_SMART);
             populateWrappedChips(modeChipsRow, new String[]{
-                    "Экран включён (0% в сне)",
-                    "Экран + зарядка / BT",
+                    "⚡ Умный гибрид (0% в сне)",
+                    "Только экран (строго 0%)",
                     "24/7 + Эко-сон на столе",
                     "Тест сейчас"
             }, mode, new ChipSelectListener() {
                 @Override
                 public void onSelect(int idx) {
                     if (idx == 3) {
+                        String curPhrase = WakeWordMatcher.resolveEffectivePhrase(
+                                GeminiPowerService.getPrefString(WakeWordActivity.this,
+                                        GeminiPowerService.PREF_WAKE_WORD_PHRASE, WakeWordMatcher.DEFAULT_FREE_PHRASE),
+                                ProLicenseManager.isProActive(WakeWordActivity.this));
                         Toast.makeText(WakeWordActivity.this,
-                                "Просто скажите «" + GeminiPowerService.getPrefString(WakeWordActivity.this,
-                                        GeminiPowerService.PREF_WAKE_WORD_PHRASE, "Привет Кай")
-                                        + "» — смотрите шкалу выше!",
+                                "Просто скажите «" + curPhrase + "» — смотрите шкалу выше!",
                                 Toast.LENGTH_SHORT).show();
                         return;
                     }
                     GeminiPowerService.setPrefInt(WakeWordActivity.this,
                             GeminiPowerService.PREF_WAKE_WORD_MODE, idx);
+                    if (idx == WakeWordService.MODE_HYBRID_SMART) {
+                        // Smart Hybrid pairs custom phrase (screen-on/charging/BT) with Hi Jovi DSP (screen-off)
+                        GeminiPowerService.setPrefEnabled(WakeWordActivity.this,
+                                GeminiPowerService.PREF_JOVI_VOICE_INTERCEPT, true);
+                    }
                     WakeWordService.syncState(WakeWordActivity.this);
                     refreshUiState();
                 }
@@ -948,10 +993,13 @@ public final class WakeWordActivity extends Activity {
         }
         if (liveTelemetryText != null) {
             if (t.ecoSkippedOnnx) {
+                String curPhrase = WakeWordMatcher.resolveEffectivePhrase(
+                        GeminiPowerService.getPrefString(this,
+                                GeminiPowerService.PREF_WAKE_WORD_PHRASE, WakeWordMatcher.DEFAULT_FREE_PHRASE),
+                        ProLicenseManager.isProActive(this));
                 liveTelemetryText.setText(String.format(Locale.US,
                         "🌿 Эко-тишина · ONNX спит (%d вызов/с · 128 мс батч) · скажите «%s»",
-                        t.onnxCallsPerSec,
-                        GeminiPowerService.getPrefString(this, GeminiPowerService.PREF_WAKE_WORD_PHRASE, "Привет Кай")));
+                        t.onnxCallsPerSec, curPhrase));
             } else {
                 liveTelemetryText.setText(String.format(Locale.US,
                         "%s · речь %d%% · совпадение %d%% (порог %d%% · %d ONNX/с)",
@@ -983,9 +1031,23 @@ public final class WakeWordActivity extends Activity {
             return;
         }
         WakeWordMatcher.TemplateBundle bundle = CustomWakeWordEngine.loadSavedTemplates(this);
-        if (bundle == null || bundle.templates.isEmpty()) {
-            Toast.makeText(this, "Сначала запишите 3 образца вашей фразы", Toast.LENGTH_SHORT).show();
-            startEnrollmentFlow();
+        boolean isPro = ProLicenseManager.isProActive(this);
+        if (!WakeWordMatcher.isBundleAllowed(bundle, isPro)) {
+            if (bundle != null && !bundle.templates.isEmpty() && !isPro) {
+                Toast.makeText(this,
+                        "Своя фраза «" + bundle.phrase + "» требует PRO — запишите бесплатную «Привет Кай» или активируйте PRO",
+                        Toast.LENGTH_LONG).show();
+                ProLicenseDialogs.showProLicenseDialog(this, new Runnable() {
+                    @Override
+                    public void run() {
+                        WakeWordService.syncState(WakeWordActivity.this);
+                        refreshUiState();
+                    }
+                });
+            } else {
+                Toast.makeText(this, "Сначала запишите 3 образца фразы «Привет Кай»", Toast.LENGTH_SHORT).show();
+                startEnrollmentFlow();
+            }
             refreshUiState();
             return;
         }
@@ -1060,8 +1122,10 @@ public final class WakeWordActivity extends Activity {
      * neural 96-dim embedding extraction, and pairwise consistency validation.
      */
     private void startEnrollmentFlow() {
-        final String phrase = GeminiPowerService.getPrefString(this,
-                GeminiPowerService.PREF_WAKE_WORD_PHRASE, "Привет Кай");
+        final String phrase = WakeWordMatcher.resolveEffectivePhrase(
+                GeminiPowerService.getPrefString(this,
+                        GeminiPowerService.PREF_WAKE_WORD_PHRASE, WakeWordMatcher.DEFAULT_FREE_PHRASE),
+                ProLicenseManager.isProActive(this));
         WakeWordService.setEnrollmentPaused(this, true);
 
         final Dialog dlg = new Dialog(this);
