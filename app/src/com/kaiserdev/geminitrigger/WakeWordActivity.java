@@ -585,6 +585,7 @@ public final class WakeWordActivity extends Activity {
         });
         cardJovi.addView(openVivoTrainBtn);
 
+        L10n.attach(root);
         setContentView(root);
     }
 
@@ -1114,7 +1115,7 @@ public final class WakeWordActivity extends Activity {
         if (d.getWindow() != null) {
             d.getWindow().setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.90f), WRAP_CONTENT);
         }
-        d.show();
+        L10n.show(d);
     }
 
     /**
@@ -1175,7 +1176,7 @@ public final class WakeWordActivity extends Activity {
         if (dlg.getWindow() != null) {
             dlg.getWindow().setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.90f), WRAP_CONTENT);
         }
-        dlg.show();
+        L10n.show(dlg);
 
         new Thread(new Runnable() {
             @Override

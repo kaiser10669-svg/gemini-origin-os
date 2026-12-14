@@ -2345,3 +2345,106 @@ KaiAssist — некоммерческий проект: все функции �
 Как говорить с ChatGPT без разблокировки?	How to talk to ChatGPT without unlocking?
 Назначьте ChatGPT на удержание питания. Снова нажмите на имя ассистента → «Без разблокировки» и выберите ChatGPT в Android. Подключите гарнитуру и удерживайте кнопку питания. Для поиска по экрану верните Google в настройках Android.	Assign ChatGPT to power hold. Tap the assistant name again → "Without unlock" and pick ChatGPT in Android. Connect a headset and hold the power button. Switch back to Google in Android settings for screen search.
 Сохранение службы ChatGPT и защита от сна...	Preserving ChatGPT voice service and sleep protection...
+Разбан ИИ-ластика Vivo (без VPN) · PRO	Vivo AI Eraser Unban (No VPN) · PRO
+Большие модели ИИ Vivo (офлайн) · PRO	Vivo Offline AI Models · PRO
+Пауза перехвата 2 мин · загрузка офлайн-моделей OriginOS	2-min intercept pause · download OriginOS offline models
+Ластик Vivo (родной NPU · без VPN) · PRO	Vivo AI Eraser (Native NPU · No VPN) · PRO
+Запуск встроенного удаления объектов с фото в один тап	Launch native on-device photo object removal in one tap
+Vivo NPU · PRO	Vivo NPU · PRO
+KaiAssist PRO	KaiAssist PRO
+PRO активен · безлимитный разбан и своя фраза	PRO active · unlimited unban and custom wake phrase
+Разбан ластика Vivo (без VPN) и своя фраза активации	Vivo AI Eraser unban (No VPN) and custom wake phrase
+BlueLM · Кнопка питания (X300 Pro / X500 Pro Max)	BlueLM · Power Button (X300 Pro / X500 Pro Max)
+Авто-включение «Using the power button»	Auto-enable "Using the power button"
+Разбан ИИ-ластика Vivo (без VPN)	Vivo AI Eraser Unban (No VPN)
+Безлимитная AI-Студия + Ластик Vivo	Unlimited AI Studio + Vivo Eraser
+Доступ к офлайн-моделям OriginOS и родному NPU-ластику без VPN	Access OriginOS offline models and native NPU eraser without VPN
+Удаление объектов, прохожие, смена фона и разбан ИИ-ластика Vivo без VPN	Object removal, passersby, background swap & Vivo AI Eraser unban without VPN
+Своя фраза голосовой активации	Custom Voice Wake Phrase
+Своя фраза и Офлайн Ultra AI	Custom Phrase & Offline Ultra AI
+Любая удобная фраза вместо стандартной «Привет Кай» для офлайн-отклика	Any custom phrase instead of default "Hey Kai" for offline trigger
+Любая фраза вместо «Привет Кай» плюс генеративная диффузия на смартфоне	Any custom phrase instead of "Hey Kai" plus on-device generative diffusion
+Редакция: KaiAssist Lite · Разбан ластика Vivo (без VPN) и своя фраза	Edition: KaiAssist Lite · Vivo Eraser unban (No VPN) & custom phrase
+Привязано к вашему ID 	Linked to your ID 
+Разбан ИИ-ластика Vivo без VPN доступен в KaiAssist PRO	Vivo AI Eraser unban without VPN is available in KaiAssist PRO
+Открыты «Большие модели ИИ-сервисов» (перехват BlueLM на паузе 2 мин)	Opened "AI Large Models" (BlueLM intercept paused for 2 min)
+Перехват BlueLM на паузе (2 мин) — можно свободно открывать офлайн-модели.	BlueLM intercept paused (2 min) — offline models are unlocked.
+Перехват BlueLM на паузе (2 мин). Откройте BlueAI → Большие модели ИИ-сервисов.	BlueLM intercept paused (2 min). Open BlueAI -> AI Large Models.
+Перехват BlueLM на паузе (2 мин). Откройте: BlueAI → Большие модели ИИ-сервисов.	BlueLM intercept paused (2 min). Open: BlueAI -> AI Large Models.
+Открыто в редакторе Vivo → нажмите «ИИ-ретушь» (офлайн NPU без VPN)	Opened in Vivo Editor -> tap "AI Retouch" (offline NPU without VPN)
+Открыто в редакторе Vivo (ИИ-ластик NPU без VPN)	Opened in Vivo Editor (offline NPU AI Eraser without VPN)
+Открыто в Галерее Vivo → Редактировать → ИИ-ластик	Opened in Vivo Gallery -> Edit -> AI Eraser
+Откройте фото → Редактировать → ИИ-ластик (офлайн NPU без VPN)	Open a photo -> Edit -> AI Eraser (offline NPU without VPN)
+Галерея Vivo (com.vivo.gallery) не найдена на этом устройстве	Vivo Gallery (com.vivo.gallery) was not found on this device
+Привет Кай	Privet Kai
+Окей Джимини	Okay Gemini
+Джарвис	Jarvis
+Эй Кай	Hey Kai
+Для «Привет Кай» нужен доступ к микрофону	Microphone access is required for "Privet Kai"
+Голосовая активация	Voice Wake Word
+Умный гибрид: «Привет Кай» + DSP Hi Jovi	Smart Hybrid: "Privet Kai" + DSP Hi Jovi
+ПРИВЕТ КАЙ	PRIVET KAI
+⚡ Умный гибрид · «Привет Кай» (офлайн ONNX)	Smart Hybrid · "Privet Kai" (Offline ONNX)
+Офлайн-детектор «Привет Кай» (Умный гибрид) использует встроенный ONNX Runtime и доступен в полной версии KaiAssist Full. В Lite работает аппаратный перехват Hi Jovi / Xiao V ниже (0% батареи).	The offline "Privet Kai" detector (Smart Hybrid) uses embedded ONNX Runtime and is available in KaiAssist Full. Lite includes Hi Jovi / Xiao V hardware DSP interception below (0% battery).
+Рекомендуемая связка: при включённом экране, на зарядке и в авто (Bluetooth) работает офлайн-фраза «Привет Кай» (4,4 МБ, без VPN, ~76 мс), а при выключённом экране микрофон спит на 0% — телефон страхует аппаратный DSP Hi Jovi.	Recommended setup: while screen is on, charging, or on Bluetooth, offline "Privet Kai" responds in ~76 ms (4.4 MB, no VPN); when screen is off, the mic sleeps at 0% and hardware DSP Hi Jovi handles wake-up.
+Включить «Привет Кай» / Умный гибрид	Enable "Privet Kai" / Smart Hybrid
+Автопауза при звонках, Telegram и камере	Auto-pause during calls, Telegram & camera
+🌿 Умное энергосбережение (Эко)	Smart Eco Battery Saver
+0 ONNX в тишине · 128 мс батч · сон в кармане и на столе (проснётся по движению) · пауза ≤15%	0 ONNX in silence · 128 ms batch · pocket/desk sleep (motion wake) · pause <=15%
+Эко-режим включён (0 ONNX в тишине + датчики сна)	Eco mode enabled (0 ONNX in silence + motion sleep)
+Эко-режим отключён (постоянный 32 мс поток)	Eco mode disabled (continuous 32 ms stream)
+Ожидание речи · скажите «Привет Кай» для проверки	Listening for speech · say "Privet Kai" to test
+Голос (Silero VAD)	Voice (Silero VAD)
+Совпадение с вашей фразой	Wake phrase match
+Ключевая фраза («Привет Кай» — бесплатно · своя фраза — PRO):	Wake phrase ("Privet Kai" free · custom phrase PRO):
+Скачать нейромодели (4,4 МБ)	Download AI models (4.4 MB)
+Записать голос «Привет Кай» (3 раза)	Record "Privet Kai" (3 times)
+Режим работы и батарея:	Power & listening mode:
+Чувствительность:	Sensitivity:
+Что запускать при срабатывании (для обоих вариантов):	Launch action when triggered (both engines):
+⚡ Вариант 2 · Перехват Hi Jovi / Xiao V (DSP Vivo)	Option 2 · Hi Jovi / Xiao V Intercept (Vivo DSP)
+Аппаратный DSP-чип Qualcomm слушает «Hi, Jovi» или «Xiao V» с 0% расхода батареи и без зелёной точки микрофона (даже при выключенном экране). KaiAssist перехватывает BlueLM Copilot и сразу запускает Gemini / ChatGPT (без ложного меню выключения).	Qualcomm hardware DSP listens for "Hi, Jovi" or "Xiao V" with 0% battery drain and no green mic dot (even screen-off). KaiAssist intercepts BlueLM Copilot and launches Gemini / ChatGPT immediately.
+Перехватывать Hi Jovi / Xiao V	Intercept Hi Jovi / Xiao V
+Запускать Gemini / ChatGPT вместо BlueLM	Launch Gemini / ChatGPT instead of BlueLM
+Перехват Hi Jovi включён	Hi Jovi intercept enabled
+Перехват Hi Jovi отключён	Hi Jovi intercept disabled
+Настройки Hi Jovi / Xiao V (пауза перехвата 90 с)	Hi Jovi / Xiao V Settings (90s intercept pause)
+Выбрать фразу / переобучить голос Hi Jovi	Choose phrase / retrain Hi Jovi voice
+● Аппаратный DSP Vivo: ВКЛ	Hardware Vivo DSP: ON
+○ Аппаратный DSP Vivo: выкл	Hardware Vivo DSP: off
+Ключевая фраза (PRO активен · доступна любая своя фраза):	Wake phrase (PRO active · any custom phrase unlocked):
+✓ Шаг 1 · Нейромодели готовы (4,4 МБ · Silero VAD + Google 96d)	Step 1 · Neural models ready (4.4 MB · Silero VAD + Google 96d)
+Отменить загрузку	Cancel download
+Записать бесплатную «Привет Кай» (3 раза)	Record free "Privet Kai" (3 times)
+✎ Своя фраза…	✎ Custom phrase…
+✓ Привет Кай	✓ Privet Kai
+🔒 Окей Джимини · PRO	🔒 Okay Gemini · PRO
+🔒 Джарвис · PRO	🔒 Jarvis · PRO
+🔒 Своя фраза… · PRO	🔒 Custom phrase… · PRO
+Своя фраза доступна в PRO — фирменная «Привет Кай» бесплатна для всех!	Custom phrase requires PRO — "Privet Kai" is free for everyone!
+⚡ Умный гибрид (0% в сне)	Smart Hybrid (0% screen-off)
+Только экран (строго 0%)	Screen-on only (strict 0%)
+24/7 + Эко-сон на столе	24/7 + Desk Eco-sleep
+Тест сейчас	Test now
+Строгая (мин. ложных)	Strict (fewer false triggers)
+Сбалансированная	Balanced
+Чувствительная	Sensitive
+Сбросить образцы	Reset samples
+Образцы голоса удалены	Voice samples cleared
+Как кнопка питания	Same as power button
+Голосовой ChatGPT	ChatGPT Voice
+🌿 Эко · 0 ONNX/с	Eco · 0 ONNX/s
+✓ СРАБОТАЛО!	✓ TRIGGERED!
+🎙 Речь…	Speech…
+Сначала скачайте нейромодели (4,4 МБ)	Download the neural models first (4.4 MB)
+Сначала запишите 3 образца фразы «Привет Кай»	Record 3 samples of "Privet Kai" first
+Загружаем 4,4 МБ нейромоделей перед записью…	Downloading 4.4 MB neural models before recording…
+Своя фраза пробуждения	Custom Wake Word Phrase
+Сохранить фразу	Save phrase
+Введите фразу	Enter a phrase
+Попытка 1 из 3 · Подготовка нейросети…	Attempt 1 of 3 · Preparing neural engine…
+Говорите обычным голосом в спокойной обстановке.	Speak in your normal voice in a quiet room.
+Ошибка загрузки ONNX моделей	Failed to load ONNX models
+Слушаю микрофон — запись завершится сама, когда вы договорите.	Listening — recording stops automatically after you speak.
+Не удалось записать 3 чётких образца — попробуйте в тихом месте	Could not capture 3 clear samples — please try in a quiet place
+Перехват на паузе 90 с · открываем настройки Vivo	Intercept paused for 90s · opening Vivo settings

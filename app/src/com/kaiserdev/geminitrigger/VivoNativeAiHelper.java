@@ -1,5 +1,6 @@
 package com.kaiserdev.geminitrigger;
 
+import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -14,7 +15,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Direct bridge to Vivo OriginOS native on-device AI services (100% offline / zero VPN):
+ * Direct bridge to Vivo OriginOS native on-device AI services (100% offline / zero VPN, PRO-gated):
  *  1) Opens "Большие модели ИИ-сервисов" (Offline Large AI Models) with a 120s Copilot
  *     interception pause so KaiAssist NEVER kicks the user out of model download/detail screens.
  *  2) Hands off any photo straight to Vivo Gallery's built-in NPU AI Eraser / Editor
@@ -28,12 +29,60 @@ public final class VivoNativeAiHelper {
     private VivoNativeAiHelper() {
     }
 
+    /** Pure-JVM access policy helper: Vivo native AI eraser unban requires KaiAssist PRO. */
+    public static boolean isEraserUnbanPermitted(boolean isProActive) {
+        return isProActive;
+    }
+
+    /**
+     * Checks PRO license before exposing Vivo AI Eraser unban flows.
+     * If inactive, displays a notice and opens KaiAssist PRO Access dialog (in both Full & Lite).
+     */
+    private static boolean ensureProAccess(final Context context, final Runnable onUnlocked) {
+        if (context == null) return false;
+        if (isEraserUnbanPermitted(ProLicenseManager.isProActive(context))) {
+            return true;
+        }
+        L10n.makeToast(
+                context,
+                "Разбан ИИ-ластика Vivo без VPN доступен в KaiAssist PRO",
+                Toast.LENGTH_LONG
+        ).show();
+        if (context instanceof Activity) {
+            final Activity act = (Activity) context;
+            if (!act.isFinishing() && !act.isDestroyed()) {
+                act.runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        ProLicenseDialogs.showProLicenseDialog(act, new Runnable() {
+                            @Override
+                            public void run() {
+                                if (onUnlocked != null && ProLicenseManager.isProActive(act)) {
+                                    onUnlocked.run();
+                                }
+                            }
+                        });
+                    }
+                });
+            }
+        }
+        return false;
+    }
+
     /**
      * Opens Vivo's "Большие модели ИИ-сервисов" / BlueAI screen while pausing KaiAssist's
-     * Copilot interception for 2 minutes so every offline model subpage opens cleanly.
+     * Copilot interception for 2 minutes so every offline model subpage opens cleanly (PRO-gated).
      */
     public static void openVivoOfflineModelsScreen(final Context context) {
         if (context == null) return;
+        if (!ensureProAccess(context, new Runnable() {
+            @Override
+            public void run() {
+                openVivoOfflineModelsScreen(context);
+            }
+        })) {
+            return;
+        }
         GeminiPowerService.pauseCopilotInterceptTemporarily(OFFLINE_MODELS_PAUSE_MS);
 
         // 1) Verified OriginOS 7 direct action for "Большие модели ИИ-сервисов" (zero Shizuku/Root required)
@@ -92,12 +141,20 @@ public final class VivoNativeAiHelper {
     }
 
     /**
-     * Launches Vivo's native Gallery AI Editor / Eraser (NPU, zero VPN once offline model is installed).
+     * Launches Vivo's native Gallery AI Editor / Eraser (NPU, zero VPN once offline model is installed, PRO-gated).
      * If a Bitmap is provided, exports a lossless temp PNG via ScreenshotProvider and sends ACTION_EDIT
      * straight to com.vivo.gallery; otherwise opens Vivo Gallery directly.
      */
-    public static void launchVivoNativeEraser(Context context, Bitmap photo) {
+    public static void launchVivoNativeEraser(final Context context, final Bitmap photo) {
         if (context == null) return;
+        if (!ensureProAccess(context, new Runnable() {
+            @Override
+            public void run() {
+                launchVivoNativeEraser(context, photo);
+            }
+        })) {
+            return;
+        }
         GeminiPowerService.pauseCopilotInterceptTemporarily(30_000L);
 
         if (photo != null && !photo.isRecycled()) {

@@ -203,17 +203,20 @@ public final class ProCelebrationDialog {
         card.addView(tvSub);
 
         // 5. Three Unlocked Luxury Feature Tiles
+        boolean isLite = BuildFlavor.IS_LITE;
         LinearLayout row1 = createPerkRow(
                 activity, dp,
                 "✦", 0xFFF5D89A,
-                "Безлимитная AI-Студия Pro",
-                "Удаление объектов и прохожих, смена фона, замена областей и образы без ограничений"
+                isLite ? "Разбан ИИ-ластика Vivo (без VPN)" : "Безлимитная AI-Студия + Ластик Vivo",
+                isLite ? "Доступ к офлайн-моделям OriginOS и родному NPU-ластику без VPN"
+                        : "Удаление объектов, прохожие, смена фона и разбан ИИ-ластика Vivo без VPN"
         );
         LinearLayout row2 = createPerkRow(
                 activity, dp,
                 "◈", EliteUiComponents.COL_CYAN_ICE,
-                "Офлайн Ultra AI (1,23 ГБ)",
-                "Генеративная диффузия прямо на смартфоне — без очередей, облака и подписок"
+                isLite ? "Своя фраза голосовой активации" : "Своя фраза и Офлайн Ultra AI",
+                isLite ? "Любая удобная фраза вместо стандартной «Привет Кай» для офлайн-отклика"
+                        : "Любая фраза вместо «Привет Кай» плюс генеративная диффузия на смартфоне"
         );
         LinearLayout row3 = createPerkRow(
                 activity, dp,

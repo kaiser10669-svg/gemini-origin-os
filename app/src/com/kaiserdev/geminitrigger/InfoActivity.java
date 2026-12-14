@@ -538,7 +538,7 @@ public class InfoActivity extends Activity {
                     }
                 }
             }, 220L);
-        } else if (!BuildFlavor.IS_LITE && ProLicenseManager.shouldShowProCelebration(this)) {
+        } else if (ProLicenseManager.shouldShowProCelebration(this)) {
             anchor.postDelayed(new Runnable() {
                 @Override
                 public void run() {
@@ -2779,17 +2779,6 @@ public class InfoActivity extends Activity {
         if (RomProfile.isOriginOs(this)) {
             quickSheet.addView(ModernShellRenderer.createChromaticSheetNavRow(
                     this, dp,
-                    EliteUiComponents.ICON_PROMPT_SPARK, EliteUiComponents.PAL_ROSE,
-                    "Большие модели ИИ Vivo (офлайн)",
-                    "Пауза перехвата 2 мин · родной ластик без VPN",
-                    true,
-                    v -> {
-                        HapticEngine.playClick(InfoActivity.this, v);
-                        VivoNativeAiHelper.openVivoOfflineModelsScreen(InfoActivity.this);
-                    }
-            ));
-            quickSheet.addView(ModernShellRenderer.createChromaticSheetNavRow(
-                    this, dp,
                     EliteUiComponents.ICON_POWER, EliteUiComponents.PAL_EMERALD,
                     "BlueLM · Кнопка питания (X300 Pro / X500 Pro Max)",
                     "Авто-включение «Using the power button»",
@@ -2801,6 +2790,40 @@ public class InfoActivity extends Activity {
             ));
         }
         page.addView(quickSheet);
+
+        if (RomProfile.isOriginOs(this)) {
+            LinearLayout vivoUnbanSheet = createMachinedSheet();
+            addVivoUnbanRows(vivoUnbanSheet);
+            page.addView(vivoUnbanSheet);
+        }
+
+        LinearLayout liteProSheet = createMachinedSheet();
+        final LinearLayout liteProRow = ModernShellRenderer.createChromaticSheetNavRow(
+                this, dp,
+                EliteUiComponents.ICON_LOCK_SHIELD, EliteUiComponents.PAL_AMBER,
+                "KaiAssist PRO · Доступ",
+                ProLicenseManager.isProActive(this)
+                        ? "PRO активен · безлимитный разбан и своя фраза"
+                        : "Разбан ластика Vivo (без VPN) и своя фраза активации",
+                false,
+                v -> HapticEngine.playClick(InfoActivity.this, v)
+        );
+        View proClickRow = liteProRow.getChildAt(0);
+        final TextView proSubTv = findSheetNavSubtitleTextView(liteProRow);
+        if (proClickRow != null) {
+            proClickRow.setOnClickListener(v -> {
+                HapticEngine.playClick(InfoActivity.this, v);
+                ProLicenseDialogs.showProLicenseDialog(InfoActivity.this, () -> {
+                    if (proSubTv != null) {
+                        proSubTv.setText(L10n.tr(ProLicenseManager.isProActive(InfoActivity.this)
+                                ? "PRO активен · безлимитный разбан и своя фраза"
+                                : "Разбан ластика Vivo (без VPN) и своя фраза активации"));
+                    }
+                });
+            });
+        }
+        liteProSheet.addView(liteProRow);
+        page.addView(liteProSheet);
 
         sv.addView(page);
         labScrollView = sv;
@@ -2823,6 +2846,15 @@ public class InfoActivity extends Activity {
         phLp.setMargins(dpInt(10), dpInt(10), dpInt(10), dpInt(10));
         studio.card.setLayoutParams(phLp);
         photoContent.addView(studio.card);
+        if (RomProfile.isOriginOs(this)) {
+            LinearLayout vivoUnbanSheet = createMachinedSheet();
+            addVivoUnbanRows(vivoUnbanSheet);
+            LinearLayout.LayoutParams vuLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            vuLp.setMargins(dpInt(10), 0, dpInt(10), dpInt(10));
+            vivoUnbanSheet.setLayoutParams(vuLp);
+            photoContent.addView(vivoUnbanSheet);
+        }
         page.addView(ModernShellRenderer.createChromaticCollapsibleSheet(
                 this, dp, EliteUiComponents.ICON_PROMPT_SPARK, EliteUiComponents.PAL_ROSE,
                 "Фотостудия AI", "Ластик, прохожие, блюр и замена фона", false, photoContent));
@@ -7884,6 +7916,45 @@ public class InfoActivity extends Activity {
         }
         long kb = Math.max(1L, bytes / 1024L);
         return kb + " КБ";
+    }
+
+    private void addVivoUnbanRows(LinearLayout sheet) {
+        sheet.addView(ModernShellRenderer.createChromaticSheetNavRow(
+                this, dp,
+                EliteUiComponents.ICON_PROMPT_SPARK, EliteUiComponents.PAL_ROSE,
+                "Большие модели ИИ Vivo (офлайн) · PRO",
+                "Пауза перехвата 2 мин · загрузка офлайн-моделей OriginOS",
+                true,
+                v -> {
+                    HapticEngine.playClick(InfoActivity.this, v);
+                    VivoNativeAiHelper.openVivoOfflineModelsScreen(InfoActivity.this);
+                }
+        ));
+        sheet.addView(ModernShellRenderer.createChromaticSheetNavRow(
+                this, dp,
+                EliteUiComponents.ICON_DESIGN_CRAFT, EliteUiComponents.PAL_CYAN,
+                "Ластик Vivo (родной NPU · без VPN) · PRO",
+                "Запуск встроенного удаления объектов с фото в один тап",
+                false,
+                v -> {
+                    HapticEngine.playClick(InfoActivity.this, v);
+                    VivoNativeAiHelper.launchVivoNativeEraser(InfoActivity.this, null);
+                }
+        ));
+    }
+
+    private TextView findSheetNavSubtitleTextView(LinearLayout wrap) {
+        if (wrap == null || wrap.getChildCount() == 0) return null;
+        View row = wrap.getChildAt(0);
+        if (!(row instanceof LinearLayout)) return null;
+        LinearLayout r = (LinearLayout) row;
+        if (r.getChildCount() < 2) return null;
+        View col = r.getChildAt(1);
+        if (!(col instanceof LinearLayout)) return null;
+        LinearLayout c = (LinearLayout) col;
+        if (c.getChildCount() < 2) return null;
+        View sub = c.getChildAt(1);
+        return (sub instanceof TextView) ? (TextView) sub : null;
     }
 
     private int dpInt(int v) {

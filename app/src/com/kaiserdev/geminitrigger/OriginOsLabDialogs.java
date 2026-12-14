@@ -962,8 +962,8 @@ public final class OriginOsLabDialogs {
                 OriginOsTweaksEngine.MENU_DEFAULT_APPS, dialog);
         if (!isColorOs) {
             box.addView(createThinDivider(a));
-            addCustomMenuItem(a, box, "Большие модели ИИ Vivo (офлайн)",
-                    "Пауза перехвата 2 мин · скачивание офлайн-ластика без VPN",
+            addCustomMenuItem(a, box, "Большие модели ИИ Vivo (офлайн) · PRO",
+                    "PRO · пауза перехвата 2 мин · скачивание офлайн-ластика без VPN",
                     dialog, new Runnable() {
                         @Override
                         public void run() {
@@ -971,8 +971,8 @@ public final class OriginOsLabDialogs {
                         }
                     });
             box.addView(createThinDivider(a));
-            addCustomMenuItem(a, box, "Ластик Vivo (родной NPU · без VPN)",
-                    "Открыть Галерею Vivo для локального ИИ-ластика",
+            addCustomMenuItem(a, box, "Ластик Vivo (родной NPU · без VPN) · PRO",
+                    "PRO · открыть Галерею Vivo для локального ИИ-ластика",
                     dialog, new Runnable() {
                         @Override
                         public void run() {

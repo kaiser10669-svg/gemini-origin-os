@@ -652,7 +652,7 @@ public class AiEraserActivity extends Activity {
         });
         toolRow.addView(openModels);
         if (RomProfile.isOriginOs(this)) {
-            TextView btnVivoNpu = createMiniChip("Vivo NPU");
+            TextView btnVivoNpu = createMiniChip("Vivo NPU · PRO");
             btnVivoNpu.setTextColor(0xFF7DD3FC);
             btnVivoNpu.setOnClickListener(new View.OnClickListener() {
                 @Override

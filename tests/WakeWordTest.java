@@ -1,3 +1,4 @@
+import com.kaiserdev.geminitrigger.VivoNativeAiHelper;
 import com.kaiserdev.geminitrigger.WakeWordMatcher;
 import com.kaiserdev.geminitrigger.drivers.engine.OriginOsExecutionEngine;
 
@@ -157,6 +158,10 @@ public final class WakeWordTest {
         check(WakeWordMatcher.isBundleAllowed(freeBundle, false), "Free user can run enrolled 'Привет Кай' bundle");
         check(!WakeWordMatcher.isBundleAllowed(customBundle, false), "Free user blocked from running custom PRO phrase bundle");
         check(WakeWordMatcher.isBundleAllowed(customBundle, true), "PRO user allowed to run custom phrase bundle");
+
+        // 9) Vivo Native AI Eraser unban without VPN is gated behind KaiAssist PRO
+        check(!VivoNativeAiHelper.isEraserUnbanPermitted(false), "Vivo NPU AI Eraser unban blocked when PRO is inactive");
+        check(VivoNativeAiHelper.isEraserUnbanPermitted(true), "Vivo NPU AI Eraser unban permitted when PRO is active");
 
         System.out.println("WakeWordTest: " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);

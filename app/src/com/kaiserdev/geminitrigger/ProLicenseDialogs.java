@@ -200,9 +200,14 @@ public final class ProLicenseDialogs {
                 String expInfo = st.isPro
                         ? ("Доступ: " + (st.expiresAtSec > 0L ? "до " + formatDate(st.expiresAtSec) : "навсегда") + " · ")
                         : "";
-                tvStats.setText(expInfo
-                        + "Обработано фото: " + st.totalErases
-                        + " · AI-пакет: " + (modelReady ? "установлен (LaMa + SAM + YOLOX)" : "не загружен"));
+                if (BuildFlavor.IS_LITE) {
+                    tvStats.setText(expInfo
+                            + "Редакция: KaiAssist Lite · Разбан ластика Vivo (без VPN) и своя фраза");
+                } else {
+                    tvStats.setText(expInfo
+                            + "Обработано фото: " + st.totalErases
+                            + " · AI-пакет: " + (modelReady ? "установлен (LaMa + SAM + YOLOX)" : "не загружен"));
+                }
             }
         };
         applyStatusUi.run();

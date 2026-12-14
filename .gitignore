@@ -31,6 +31,7 @@ server_kaistudio/dl/mapping_*.txt
 server_kaistudio/PRIVATE_KEEP_SECRET/
 server_kaistudio/api/license/data/
 server_kaistudio/dl/*.onnx
+server_kaistudio/dl/kws/*.onnx
 *.pem
 *.sqlite
 *.sqlite3
