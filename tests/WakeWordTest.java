@@ -488,6 +488,29 @@ public final class WakeWordTest {
         check(com.kaiserdev.geminitrigger.WakeWordService.selectFallbackAudioSource(1) == 6,
                 "MIC (1) toggles back to VOICE_RECOGNITION (6) if needed");
 
+        // 22) Hi Jovi temporary settings pause auto-clear (prevents 90s blackout after leaving WakeupSettingsActivity)
+        check(!OriginOsExecutionEngine.shouldAutoClearCopilotPauseOnWindow(
+                false, true, true, false, false, false, 1500L, 1000L),
+                "Grace window (<1800ms) keeps pause while WakeupSettingsActivity launches");
+        check(!OriginOsExecutionEngine.shouldAutoClearCopilotPauseOnWindow(
+                false, false, false, true, false, false, 6000L, 1000L),
+                "Staying inside com.vivo.voicewakeup / settings keeps pause active");
+        check(!OriginOsExecutionEngine.shouldAutoClearCopilotPauseOnWindow(
+                false, false, true, false, false, false, 6000L, 1000L),
+                "Transient system/Copilot overlay inside offline-models does NOT prematurely clear pause");
+        check(!OriginOsExecutionEngine.shouldAutoClearCopilotPauseOnWindow(
+                true, false, false, false, false, true, 6000L, 1000L),
+                "Active BlueLM automation wizard keeps pause protected");
+        check(OriginOsExecutionEngine.shouldAutoClearCopilotPauseOnWindow(
+                true, false, false, false, false, false, 6000L, 1000L),
+                "Returning to Home Launcher immediately clears Hi Jovi settings pause");
+        check(OriginOsExecutionEngine.shouldAutoClearCopilotPauseOnWindow(
+                false, true, true, false, false, false, 6000L, 1000L),
+                "Returning to KaiAssist WakeWordActivity immediately clears Hi Jovi settings pause");
+        check(OriginOsExecutionEngine.shouldAutoClearCopilotPauseOnWindow(
+                false, false, false, false, false, false, 6000L, 1000L),
+                "Switching to any normal app immediately clears Hi Jovi settings pause");
+
         System.out.println("WakeWordTest: " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
     }

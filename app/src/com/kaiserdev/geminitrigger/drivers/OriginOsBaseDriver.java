@@ -512,7 +512,7 @@ public abstract class OriginOsBaseDriver implements OemInterceptionDriver {
 
     @Override
     public boolean openVoiceWakeupSettings(Context ctx) {
-        com.kaiserdev.geminitrigger.GeminiPowerService.pauseCopilotInterceptTemporarily(90_000L);
+        com.kaiserdev.geminitrigger.GeminiPowerService.pauseCopilotInterceptTemporarily(45_000L);
         String[][] comps = new String[][]{
                 {"com.vivo.voicewakeup", "com.vivo.voicewakeup.activities.WakeupSettingsActivity"},
                 {"com.vivo.ai.copilot", "com.vivo.ai.copilot.setting.SettingsActivity"}

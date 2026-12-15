@@ -289,6 +289,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
     private static volatile boolean masterEnabledCache = true;
     private static volatile boolean masterCacheLoaded = false;
     private static volatile long copilotInterceptPausedUntilMs = 0L;
+    private static volatile long copilotInterceptPauseSetAtMs = 0L;
     private static volatile Set<String> excludedPackagesCache = null;
 
     /**
@@ -298,7 +299,18 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
      */
     public static void pauseCopilotInterceptTemporarily(long durationMs) {
         long clamped = Math.max(0L, Math.min(300_000L, durationMs));
-        copilotInterceptPausedUntilMs = SystemClock.elapsedRealtime() + clamped;
+        long now = SystemClock.elapsedRealtime();
+        copilotInterceptPauseSetAtMs = now;
+        copilotInterceptPausedUntilMs = now + clamped;
+    }
+
+    public static void clearCopilotInterceptPause() {
+        copilotInterceptPausedUntilMs = 0L;
+        copilotInterceptPauseSetAtMs = 0L;
+    }
+
+    public static long getCopilotInterceptPauseSetAtMs() {
+        return copilotInterceptPauseSetAtMs;
     }
 
     public static boolean isCopilotInterceptTemporarilyPaused() {
@@ -306,6 +318,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         if (until <= 0L) return false;
         if (SystemClock.elapsedRealtime() < until) return true;
         copilotInterceptPausedUntilMs = 0L;
+        copilotInterceptPauseSetAtMs = 0L;
         return false;
     }
     private static volatile Set<String> bottomPillExcludedPackagesCache = null;

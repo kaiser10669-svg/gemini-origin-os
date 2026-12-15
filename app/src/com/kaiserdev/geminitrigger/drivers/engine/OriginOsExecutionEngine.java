@@ -199,6 +199,27 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
     }
 
     /**
+     * Pure-JVM guard deciding whether leaving a Vivo settings / VoiceWakeup screen should
+     * immediately clear a temporary user_settings_pause (preventing a 90s blind blackout
+     * where "Hi, Jovi" opens Chinese BlueLM right after the user closes Hi Jovi settings!).
+     */
+    public static boolean shouldAutoClearCopilotPauseOnWindow(
+            boolean isLauncher,
+            boolean isOwnActivity,
+            boolean isSystemOrOverlay,
+            boolean isVivoSettingsOrAiHub,
+            boolean isVivoSettingsClass,
+            boolean blueLmWizardActive,
+            long nowMs,
+            long pauseSetAtMs) {
+        if (blueLmWizardActive) return false;
+        if (pauseSetAtMs > 0L && (nowMs - pauseSetAtMs) < 1800L) return false;
+        if (isVivoSettingsOrAiHub || isVivoSettingsClass) return false;
+        if (isLauncher || isOwnActivity) return true;
+        return !isSystemOrOverlay;
+    }
+
+    /**
      * Pure-JVM helper distinguishing Vivo VoiceWakeup settings/training UI from
      * an active "Hi Jovi" / "Xiao V" DSP wakeup event.
      */
@@ -379,6 +400,13 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
     @Override
     public void onScreenOff() {
         pendingTriggerFromVoiceWakeup = false;
+        copilotSettingsActive = false;
+        copilotSettingsIgnoreUntilMs = 0L;
+        lastSettingsContextMs = 0L;
+        cancelPendingSettingsRaceCheck();
+        if (!com.kaiserdev.geminitrigger.BlueLmPowerWakeupEngine.isActive()) {
+            GeminiPowerService.clearCopilotInterceptPause();
+        }
     }
 
     @Override
@@ -763,17 +791,34 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
                 }
             }
             handleBottomPillCtsWindowChange(pkg, evType);
-            if (isVivoSettingsOrAiHubPackage(pkg) || isVivoSettingsOrOfflineModelsClass(pkg, cls)) {
+            boolean isSettingsHub = isVivoSettingsOrAiHubPackage(pkg);
+            boolean isSettingsCls = isVivoSettingsOrOfflineModelsClass(pkg, cls);
+            boolean isLauncherWin = isLauncherOrRecentsPackage(pkg);
+            boolean isOwnActivity = "com.kaiserdev.geminitrigger".equals(pkg)
+                    && cls != null && cls.endsWith("Activity");
+            boolean isSysOrOverlay = drv.isSystemOrOverlayPackage(pkg, cfg);
+            if (isSettingsHub || isSettingsCls) {
                 lastSettingsContextMs = nowWin;
-            }
-            if (!drv.isSystemOrOverlayPackage(pkg, cfg)) {
-                lastForegroundAppPkg = pkg;
-                GeminiPowerService.notifyForegroundAppChanged(pkg);
-                if (!isVivoSettingsOrAiHubPackage(pkg) && !isVivoSettingsOrOfflineModelsClass(pkg, cls)
-                        && (copilotSettingsActive || copilotSettingsIgnoreUntilMs != 0L)) {
+            } else if (isLauncherWin || isOwnActivity || !isSysOrOverlay) {
+                if (copilotSettingsActive || copilotSettingsIgnoreUntilMs != 0L || lastSettingsContextMs != 0L) {
                     copilotSettingsActive = false;
                     copilotSettingsIgnoreUntilMs = 0L;
+                    lastSettingsContextMs = 0L;
+                    cancelPendingSettingsRaceCheck();
                 }
+                if (GeminiPowerService.isCopilotInterceptTemporarilyPaused()
+                        && shouldAutoClearCopilotPauseOnWindow(
+                                isLauncherWin, isOwnActivity, isSysOrOverlay,
+                                false, false,
+                                com.kaiserdev.geminitrigger.BlueLmPowerWakeupEngine.isActive(),
+                                nowWin, GeminiPowerService.getCopilotInterceptPauseSetAtMs())) {
+                    GeminiPowerService.clearCopilotInterceptPause();
+                    Log.i(TAG, "copilot_settings_pause -> auto_cleared on exit to " + pkg + "/" + cls);
+                }
+            }
+            if (!isSysOrOverlay) {
+                lastForegroundAppPkg = pkg;
+                GeminiPowerService.notifyForegroundAppChanged(pkg);
                 if (drv.isCameraPackage(pkg)) {
                     lastCameraVisibleTimeMs = nowWin;
                 }

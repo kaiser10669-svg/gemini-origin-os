@@ -1389,7 +1389,7 @@ public final class WakeWordActivity extends Activity {
     }
 
     private void openVivoVoiceWakeupSafe(String action, String fallbackClass) {
-        GeminiPowerService.pauseCopilotInterceptTemporarily(90_000L);
+        GeminiPowerService.pauseCopilotInterceptTemporarily(45_000L);
         try {
             Intent i = new Intent(action);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
