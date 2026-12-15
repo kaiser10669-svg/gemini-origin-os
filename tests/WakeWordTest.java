@@ -227,8 +227,8 @@ public final class WakeWordTest {
         WakeWordMatcher.Decision decSpkFalse = WakeWordMatcher.evaluateMultiTemplate(
                 sameSpeakerFalse, sameSpeakerFalse.length, spkBundle, 0.42f,
                 WakeWordMatcher.SENSITIVITY_BALANCED, false, speakerVoice, scratch);
-        check(decSpkFalseNoChB.triggered,
-                "Without Channel-B, heavy same-speaker timbre (raw=" + decSpkFalseNoChB.consensusScore + ") would falsely trigger");
+        check(decSpkFalseNoChB.consensusScore > 0.74f && !decSpkFalseNoChB.triggered,
+                "KWS v3 Lock 2 blocks heavy same-speaker timbre even without Channel-B (raw=" + decSpkFalseNoChB.consensusScore + ", disc=" + decSpkFalseNoChB.discriminativeScore + ")");
         check(decSpkTrue.triggered && decSpkTrue.discriminativeScore > 0.90f,
                 "Channel-B keeps genuine wake phrase high (" + decSpkTrue.discriminativeScore + ")");
         check(!decSpkFalse.triggered && decSpkFalse.discriminativeScore < 0.35f,
@@ -319,6 +319,8 @@ public final class WakeWordTest {
                 "Deep silence (>=4s) uses 256 ms (4096 samples)");
         check(com.kaiserdev.geminitrigger.CustomWakeWordEngine.resolveRecommendedBatchSamples(true, false, 20000L) == 8192,
                 "Ultra silence (>=15s) uses 512 ms (8192 samples = 1.95 wakeups/s)");
+        check(com.kaiserdev.geminitrigger.CustomWakeWordEngine.resolveRecommendedBatchSamples(true, false, 40000L) == 10240,
+                "Super silence (>=35s) uses 640 ms (10240 samples = 1.56 wakeups/s)");
 
         // 16) Smart Hybrid power policy (ZERO WakeLock on battery — even with A2DP watch/BT!)
         check(com.kaiserdev.geminitrigger.WakeWordService.shouldListenInHybridSmart(true, true, false, false),
@@ -342,6 +344,81 @@ public final class WakeWordTest {
         check(!WakeWordMatcher.shouldWakeOnnxVadVoiceBand(steadyCar, carFloor, WakeWordMatcher.SENSITIVITY_BALANCED),
                 "Adapted noise floor returns steady car/fan noise back to 0 ONNX/s");
 
+        // 18) KWS v3 Lock 1: 8 kHz harmonicity & voice-band ratio rejects broadband fan/rain/rustle at 0 ONNX/s
+        WakeWordMatcher.AcousticStats fanNoise = new WakeWordMatcher.AcousticStats(260f, 150f, 0.25f, 2.8f, 0.58f, 0.11f);
+        check(!WakeWordMatcher.shouldWakeOnnxVadVoiceBand(fanNoise, 80f, WakeWordMatcher.SENSITIVITY_BALANCED),
+                "Lock 1 rejects broadband unvoiced fan/rain noise (harmonicity=0.11)");
+        WakeWordMatcher.AcousticStats pocketRustle = new WakeWordMatcher.AcousticStats(900f, 180f, 0.12f, 3.2f, 0.20f, 0.35f);
+        check(!WakeWordMatcher.shouldWakeOnnxVadVoiceBand(pocketRustle, 80f, WakeWordMatcher.SENSITIVITY_BALANCED),
+                "Lock 1 rejects out-of-band wind/pocket rustle (voiceBandRatio=0.20)");
+        WakeWordMatcher.AcousticStats realVoiced = new WakeWordMatcher.AcousticStats(320f, 250f, 0.14f, 3.1f, 0.78f, 0.68f);
+        check(WakeWordMatcher.shouldWakeOnnxVadVoiceBand(realVoiced, 80f, WakeWordMatcher.SENSITIVITY_STRICT),
+                "Lock 1 passes genuine voiced speech cleanly (ratio=0.78, harmonicity=0.68)");
+
+        // 19) KWS v3 Lock 2: Dynamic Within-Phrase Trajectory Cosine rejects same-voice different words at COLD START (speakerMean=null!)
+        float[] voiceTimbre = basis(90);
+        float[][] wakeWithVoice = new float[10][];
+        float[][] fakeSameVoice = new float[10][];
+        for (int f = 0; f < 10; f++) {
+            float[] w = new float[96];
+            float[] fk = new float[96];
+            float[] contentWake = f < 5 ? basis(10) : basis(20);
+            float[] contentFake = f < 5 ? basis(30) : basis(40);
+            for (int k = 0; k < 96; k++) {
+                w[k] = 0.88f * voiceTimbre[k] + 0.475f * contentWake[k];
+                fk[k] = 0.88f * voiceTimbre[k] + 0.475f * contentFake[k];
+            }
+            WakeWordMatcher.l2NormalizeInPlace(w);
+            WakeWordMatcher.l2NormalizeInPlace(fk);
+            wakeWithVoice[f] = w;
+            fakeSameVoice[f] = fk;
+        }
+        float[] dynTrue = WakeWordMatcher.scoreDynamicTrajectory(wakeWithVoice, 0, 10, wakeWithVoice, 5, scratch);
+        float[] dynFake = WakeWordMatcher.scoreDynamicTrajectory(fakeSameVoice, 0, 10, wakeWithVoice, 5, scratch);
+        check(dynTrue[0] > 0.95f && dynTrue[1] > 0.95f, "Lock 2 dynamic trajectory matches genuine wake phrase (" + dynTrue[0] + ")");
+        check(dynFake[0] < 0.35f, "Lock 2 crushes same-voice wrong-word phrase at cold start (" + dynFake[0] + ")");
+        WakeWordMatcher.TemplateBundle coldBundle = new WakeWordMatcher.TemplateBundle(
+                "Привет Кай", java.util.Arrays.asList(wakeWithVoice, wakeWithVoice), 0.92f, 1L);
+        WakeWordMatcher.Decision coldFakeDec = WakeWordMatcher.evaluateMultiTemplate(
+                fakeSameVoice, 10, coldBundle, 0.35f, WakeWordMatcher.SENSITIVITY_BALANCED, false, null, scratch);
+        check(!coldFakeDec.triggered, "Lock 2 blocks same-voice wrong words even with speakerMean=null (cold start!)");
+
+        // 20) KWS v3 Lock 3: 16x10 CMVN-MFCC Spectral Contour + Volume Invariance + KWV3 Binary Round-Trip
+        float[][] melWake = new float[96][32];
+        float[][] melWakeLoud = new float[96][32];
+        float[][] melOther = new float[96][32];
+        for (int f = 0; f < 96; f++) {
+            for (int b = 0; b < 32; b++) {
+                float v = (float) (Math.sin((f * 0.14) + (b * 0.28)) + 0.6 * Math.cos((f * 0.08) - (b * 0.19)));
+                melWake[f][b] = v + 1.5f;
+                melWakeLoud[f][b] = v + 4.2f; // +27 dB louder DC shift!
+                melOther[f][b] = (float) (Math.cos((f * 0.21) - (b * 0.37)) - 0.7 * Math.sin((f * 0.06) + (b * 0.45))) + 1.5f;
+            }
+        }
+        float[][] cWake = WakeWordMatcher.extractSpectralContour(melWake, 0, 96);
+        float[][] cWakeLoud = WakeWordMatcher.extractSpectralContour(melWakeLoud, 0, 96);
+        float[][] cOther = WakeWordMatcher.extractSpectralContour(melOther, 0, 96);
+        check(cWake != null && cWake.length == 16 && cWake[0].length == 10, "Lock 3 extracts 16x10 CMVN-MFCC contour");
+        float specSameVol = WakeWordMatcher.scoreSpectralContour(cWakeLoud, cWake, scratch);
+        float specDiff = WakeWordMatcher.scoreSpectralContour(cOther, cWake, scratch);
+        check(specSameVol > 0.98f, "Lock 3 CMVN-MFCC is volume-invariant (" + specSameVol + ")");
+        check(specDiff < 0.35f, "Lock 3 rejects spectrally different phrase (" + specDiff + ")");
+
+        java.io.File kwv3File = java.io.File.createTempFile("kwv3_test_", ".bin");
+        try {
+            WakeWordMatcher.TemplateBundle bV3 = new WakeWordMatcher.TemplateBundle(
+                    "Привет Кай", java.util.Arrays.asList(wakeWithVoice, wakeWithVoice),
+                    null, null, java.util.Arrays.asList(cWake, cWake), 0.90f, 12345L);
+            WakeWordMatcher.saveBundle(kwv3File, bV3);
+            WakeWordMatcher.TemplateBundle loadedV3 = WakeWordMatcher.loadBundle(kwv3File);
+            check(loadedV3 != null && loadedV3.hasSpectralTemplates() && loadedV3.spectralTemplates.size() == 2,
+                    "KWV3 round-trips spectral contours cleanly");
+            check(WakeWordMatcher.scoreSpectralTemplates(cWakeLoud, loadedV3.spectralTemplates, scratch) > 0.98f,
+                    "Loaded KWV3 spectral templates match cleanly");
+        } finally {
+            kwv3File.delete();
+        }
+
         // High-frequency 3800 Hz hiss attenuation in 2x-decimated 8 kHz Stage-0 bandpass
         bp.reset();
         short[] hfHiss = new short[512];
@@ -353,5 +430,11 @@ public final class WakeWordTest {
 
         System.out.println("WakeWordTest: " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
+    }
+
+    private static float[] basis(int idx) {
+        float[] v = new float[96];
+        v[idx % 96] = 1f;
+        return v;
     }
 }

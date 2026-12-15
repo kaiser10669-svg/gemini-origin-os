@@ -64,7 +64,7 @@ public class WakeWordService extends Service {
 
     private static final long STATIONARY_SLEEP_TIMEOUT_MS = 90_000L;  // 90s untouched screen-off -> Deep Sleep (0 mA)
     private static final long FULL_ONNX_UNLOAD_DELAY_MS = 20_000L;    // Release all ONNX sessions after 20s sleep
-    private static final long SPEAKER_MEDIA_SUSPEND_MS = 1_500L;      // Suspend AudioRecord after 1.5s speaker video/music
+    private static final long SPEAKER_MEDIA_SUSPEND_MS = 1_000L;      // Suspend AudioRecord after 1.0s speaker video/music
     private static final long WAKELOCK_MAX_TIMEOUT_MS = 10L * 60L * 1000L; // Hard 10-min safety cap (never leaks!)
     private static final int LOW_BATTERY_CUTOFF_PCT = 15;
 
@@ -103,6 +103,7 @@ public class WakeWordService extends Service {
     private volatile int ownAudioSessionId = -1;
     private volatile boolean pausedByExternalMic = false;
     private volatile boolean pausedBySpeakerMedia = false;
+    private volatile boolean cachedHeadsetConnected = false;
     private volatile long speakerMediaActiveSinceMs = 0L;
     private volatile long pausedAfterTriggerUntilMs = 0L;
 
@@ -336,7 +337,7 @@ public class WakeWordService extends Service {
             return START_NOT_STICKY;
         }
         try {
-            Notification notif = buildNotification("Подготовка нейросети...");
+            Notification notif = buildNotification("Готов к работе");
             if (Build.VERSION.SDK_INT >= 30) {
                 startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
             } else {
@@ -391,7 +392,7 @@ public class WakeWordService extends Service {
         boolean isPro = ProLicenseManager.isProActive(this);
         engine.setTemplates(WakeWordMatcher.isBundleAllowed(bundle, isPro) ? bundle : null);
         int sens = GeminiPowerService.getPrefInt(this,
-                GeminiPowerService.PREF_WAKE_WORD_SENSITIVITY, WakeWordMatcher.SENSITIVITY_BALANCED);
+                GeminiPowerService.PREF_WAKE_WORD_SENSITIVITY, WakeWordMatcher.SENSITIVITY_STRICT);
         engine.setSensitivity(sens);
         engine.setEcoGateEnabled(isEcoEnabled());
     }
@@ -460,10 +461,14 @@ public class WakeWordService extends Service {
         return false;
     }
 
+    private void refreshHeadsetCache() {
+        cachedHeadsetConnected = isHeadsetOutputConnected();
+    }
+
     private boolean isSpeakerMediaPlayingNow() {
         if (audioManager == null) return false;
         try {
-            return audioManager.isMusicActive() && !isHeadsetOutputConnected();
+            return audioManager.isMusicActive() && !cachedHeadsetConnected;
         } catch (Throwable ignored) {
             return false;
         }
@@ -578,12 +583,12 @@ public class WakeWordService extends Service {
         if (enrollmentPaused) {
             stopCaptureLoop();
             releaseWakeLock();
-            updateStatus("Пауза (запись образцов)");
+            updateStatus("Запись голоса…");
             return;
         }
         if (now < pausedAfterTriggerUntilMs) {
             stopCaptureLoop();
-            updateStatus("Ассистент активен · пауза");
+            updateStatus("Ассистент активен");
             mainHandler.removeCallbacks(reconcileDelayedRunnable);
             mainHandler.postDelayed(reconcileDelayedRunnable, (pausedAfterTriggerUntilMs - now) + 150L);
             return;
@@ -592,7 +597,7 @@ public class WakeWordService extends Service {
             pausedByExternalMic = isExternalMicBusy();
             if (pausedByExternalMic) {
                 stopCaptureLoop();
-                updateStatus("Пауза (микрофон занят другим приложением)");
+                updateStatus("На паузе");
                 mainHandler.removeCallbacks(reconcileDelayedRunnable);
                 mainHandler.postDelayed(reconcileDelayedRunnable, 1800L);
                 return;
@@ -611,7 +616,7 @@ public class WakeWordService extends Service {
             cancelSignificantMotion();
             releaseWakeLock();
             scheduleFullOnnxUnload();
-            updateStatus("Эко-пауза (энергосбережение / заряд ≤15%)");
+            updateStatus("Режим экономии");
             return;
         }
 
@@ -643,11 +648,7 @@ public class WakeWordService extends Service {
             cancelSignificantMotion();
             releaseWakeLock();
             scheduleFullOnnxUnload();
-            boolean joviOn = GeminiPowerService.isPrefEnabled(this,
-                    GeminiPowerService.PREF_JOVI_VOICE_INTERCEPT, true);
-            updateStatus(joviOn
-                    ? "⚡ Гибрид · сон (0% · ждёт Hi Jovi DSP)"
-                    : "Сон (экран выключен · 0% расхода)");
+            updateStatus("Режим ожидания");
             return;
         }
 
@@ -660,7 +661,7 @@ public class WakeWordService extends Service {
             cancelSignificantMotion();
             releaseWakeLock();
             scheduleFullOnnxUnload();
-            updateStatus("🌿 Эко-пауза (игра / исключение · 0%)");
+            updateStatus("На паузе");
             return;
         }
 
@@ -671,7 +672,7 @@ public class WakeWordService extends Service {
                 unregisterProximitySensor();
                 releaseWakeLock();
                 scheduleFullOnnxUnload();
-                updateStatus("🌿 Эко-пауза (видео/музыка с динамика · 0%)");
+                updateStatus("На паузе");
                 mainHandler.postDelayed(speakerMediaResumeRunnable, 2500L);
                 return;
             } else {
@@ -690,7 +691,7 @@ public class WakeWordService extends Service {
                 stopCaptureLoop();
                 releaseWakeLock();
                 scheduleFullOnnxUnload();
-                updateStatus("Эко-пауза (в кармане / экраном вниз · 0%)");
+                updateStatus("Режим ожидания");
                 return;
             }
         } else {
@@ -706,7 +707,7 @@ public class WakeWordService extends Service {
                 releaseWakeLock();
                 armSignificantMotion();
                 scheduleFullOnnxUnload();
-                updateStatus("Эко-сон на столе (0% · проснётся при движении)");
+                updateStatus("Режим ожидания");
                 return;
             }
             cancelSignificantMotion();
@@ -723,8 +724,7 @@ public class WakeWordService extends Service {
                 GeminiPowerService.getPrefString(this,
                         GeminiPowerService.PREF_WAKE_WORD_PHRASE, WakeWordMatcher.DEFAULT_FREE_PHRASE),
                 ProLicenseManager.isProActive(this));
-        String prefix = mode == MODE_HYBRID_SMART ? "⚡ Гибрид · " : (eco ? "🌿 Эко · " : "");
-        updateStatus(prefix + "Слушаю «" + phrase + "»");
+        updateStatus("Готов · «" + phrase + "»");
     }
 
     private final Runnable reconcileDelayedRunnable = new Runnable() {
@@ -857,7 +857,8 @@ public class WakeWordService extends Service {
             ownAudioSessionId = rec.getAudioSessionId();
             rec.startRecording();
 
-            short[] batchBuf = new short[CustomWakeWordEngine.ULTRA_IDLE_BATCH_SAMPLES];
+            refreshHeadsetCache();
+            short[] batchBuf = new short[CustomWakeWordEngine.SUPER_IDLE_BATCH_SAMPLES];
             int carryLen = 0; // preserves <512 tail samples across non-blocking idle reads (zero dropped PCM!)
             long lastMediaCheckMs = 0L;
             long lastIdleHousekeepMs = 0L;
@@ -865,7 +866,7 @@ public class WakeWordService extends Service {
             boolean inLowestNice = false;
             while (workerActive.get() && running.get()) {
                 long loopNow = SystemClock.elapsedRealtime();
-                if (loopNow - lastMediaCheckMs >= 500L) {
+                if (loopNow - lastMediaCheckMs >= 1000L) {
                     lastMediaCheckMs = loopNow;
                     boolean spkMedia = isSpeakerMediaPlayingNow();
                     engine.setSpeakerMediaActive(spkMedia);
@@ -893,7 +894,7 @@ public class WakeWordService extends Service {
                     }
                 }
 
-                // 4-tier eco idle batching: 32 ms speech -> 128 ms -> 256 ms (4s) -> 512 ms (15s = 1.95 wakeups/s!)
+                // 5-tier eco idle batching: 32 ms speech -> 128 -> 256 (4s) -> 512 (15s) -> 640 ms (35s = 1.56 wakeups/s!)
                 int wantSamples = engine.getRecommendedBatchSamples(loopNow);
                 if (wantSamples > batchBuf.length) wantSamples = batchBuf.length;
 
@@ -1000,7 +1001,7 @@ public class WakeWordService extends Service {
                         GeminiPowerService.getPrefString(WakeWordService.this,
                                 GeminiPowerService.PREF_WAKE_WORD_PHRASE, WakeWordMatcher.DEFAULT_FREE_PHRASE),
                         ProLicenseManager.isProActive(WakeWordService.this));
-                updateStatus("Сработало «" + phrase + "» (" + Math.round(t.matchScore * 100f) + "%)");
+                updateStatus("Запуск «" + phrase + "»");
                 GeminiPowerService.triggerVoiceAssistantFromWakeWord(WakeWordService.this, "custom_wakeword");
                 mainHandler.removeCallbacks(reconcileDelayedRunnable);
                 mainHandler.postDelayed(reconcileDelayedRunnable, 4650L);
@@ -1036,7 +1037,7 @@ public class WakeWordService extends Service {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm != null) {
             NotificationChannel ch = new NotificationChannel(
-                    CHANNEL_ID, "Голосовая активация (офлайн)", NotificationManager.IMPORTANCE_MIN);
+                    CHANNEL_ID, "Голосовой запуск", NotificationManager.IMPORTANCE_MIN);
             ch.setShowBadge(false);
             ch.setSound(null, null);
             ch.enableVibration(false);
@@ -1051,7 +1052,7 @@ public class WakeWordService extends Service {
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
         b.setSmallIcon(R.drawable.ic_qs_gemini)
-                .setContentTitle("KaiAssist · Голосовая активация")
+                .setContentTitle("KaiAssist · Голос")
                 .setContentText(status)
                 .setOngoing(true)
                 .setShowWhen(false)
@@ -1116,7 +1117,7 @@ public class WakeWordService extends Service {
                     if (externalBusy) {
                         pausedByExternalMic = true;
                         stopCaptureLoop();
-                        updateStatus("Пауза (микрофон занят)");
+                        updateStatus("На паузе");
                     } else if (pausedByExternalMic) {
                         pausedByExternalMic = false;
                         mainHandler.removeCallbacks(reconcileDelayedRunnable);
@@ -1155,6 +1156,16 @@ public class WakeWordService extends Service {
                         || Intent.ACTION_BATTERY_LOW.equals(act)
                         || Intent.ACTION_BATTERY_OKAY.equals(act)) {
                     refreshBatteryCacheIfStale(true);
+                } else if (AudioManager.ACTION_HEADSET_PLUG.equals(act)
+                        || AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED.equals(act)
+                        || "android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED".equals(act)) {
+                    refreshHeadsetCache();
+                    // In Smart Hybrid when screen is off & unplugged, BT changes never need to wake reconcile
+                    int mode = GeminiPowerService.getPrefInt(WakeWordService.this,
+                            GeminiPowerService.PREF_WAKE_WORD_MODE, MODE_HYBRID_SMART);
+                    if (mode == MODE_HYBRID_SMART && !isScreenInteractive() && !isChargingNow()) {
+                        return;
+                    }
                 }
                 reconcileCaptureState();
             }

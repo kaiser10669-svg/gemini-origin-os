@@ -1554,9 +1554,9 @@ public class InfoActivity extends Activity {
                 }));
         actions.addView(ModernShellRenderer.createChromaticSheetNavRow(this, dp,
                 EliteUiComponents.ICON_VOICE_WAVE, EliteUiComponents.PAL_EMERALD,
-                "Голосовая активация", BuildFlavor.IS_LITE
-                        ? "Перехват Hi Jovi / Xiao V (DSP Vivo · 0% батареи)"
-                        : "Своя фраза «Привет Кай» (офлайн) + перехват Hi Jovi", false, v -> {
+                "Голосовой запуск", BuildFlavor.IS_LITE
+                        ? "Запуск голосом через Hi Jovi"
+                        : "Скажите «Привет Кай» для запуска", false, v -> {
                     HapticEngine.playClick(this, v);
                     startActivity(new Intent(this, WakeWordActivity.class));
                 }));
@@ -2269,9 +2269,9 @@ public class InfoActivity extends Activity {
         gestures.addView(power);
         gestures.addView(ModernShellRenderer.createChromaticSheetNavRow(this, dp,
                 EliteUiComponents.ICON_VOICE_WAVE, EliteUiComponents.PAL_EMERALD,
-                "Голосовая активация", BuildFlavor.IS_LITE
-                        ? "Перехват Hi Jovi / Xiao V → Gemini / ChatGPT"
-                        : "«Привет Кай» (офлайн ONNX) + перехват Hi Jovi", true, v -> {
+                "Голосовой запуск", BuildFlavor.IS_LITE
+                        ? "Запуск голосом через Hi Jovi"
+                        : "Скажите «Привет Кай» или Hi Jovi", true, v -> {
                     HapticEngine.playClick(this, v);
                     startActivity(new Intent(this, WakeWordActivity.class));
                 }));

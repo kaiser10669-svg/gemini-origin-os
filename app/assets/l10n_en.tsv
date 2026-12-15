@@ -2453,6 +2453,46 @@ BlueLM · Кнопка питания (X300 Pro / X500 Pro Max)	BlueLM · Power 
 🌿 Эко-пауза (видео/музыка с динамика · 0%)	🌿 Eco pause (speaker video/music · 0%)
 🌿 Эко-пауза (игра / исключение · 0%)	🌿 Eco pause (game / excluded app · 0%)
 Настоящий сон CPU 2 Гц (READ_NON_BLOCKING) · 0% в играх, на видео (1,5 с) и в сне · −90% ONNX на ТВ/шуме	True 2 Hz CPU sleep (READ_NON_BLOCKING) · 0% in games, video (1.5s) & sleep · −90% ONNX in TV/noise
+Голосовой запуск	Voice Launch
+Запуск голосом через Hi Jovi	Voice launch via Hi Jovi
+Скажите «Привет Кай» для запуска	Say "Privet Kai" to launch
+Скажите «Привет Кай» или Hi Jovi	Say "Privet Kai" or Hi Jovi
+Голос	Voice
+Вкл	On
+Выкл	Off
+Включите и скажите «Привет Кай»	Turn on and say "Privet Kai"
+Нажмите переключатель — быстрая настройка за 5 сек	Tap the switch for a quick 5-second setup
+Голос записан · включите для запуска	Voice saved · turn on to use
+Записать голос	Record voice
+Перезаписать голос	Re-record voice
+Было ложное срабатывание	Report false trigger
+Запомнил — больше на это не отреагирует	Saved — this sound will be ignored
+На выключенном экране	While screen is off
+Запуск вашего ассистента по фразе Hi Jovi	Launches your assistant on Hi Jovi
+Настроить Hi Jovi в системе	Configure Hi Jovi in settings
+Фраза «Привет Кай» доступна в полной версии KaiAssist.	"Privet Kai" wake phrase is available in KaiAssist Full.
+Дополнительные параметры  ▾	Advanced options  ▾
+Дополнительные параметры  ▴	Advanced options  ▴
+Что открывать	Assistant to launch
+Когда слушать	When to listen
+Умно (экран и зарядка)	Smart (screen & charging)
+Только экран	Screen on only
+Всегда	Always
+Защита от ложных срабатываний	False-trigger protection
+Максимальная	Maximum
+Обычная	Standard
+Удалить запись голоса	Delete voice recording
+Запись голоса удалена	Voice recording deleted
+Настройка голоса	Voice setup
+Подготовка…	Preparing…
+Подготовка голоса…	Preparing voice…
+Слушаю — просто произнесите фразу.	Listening — just say the phrase.
+Проверяю…	Checking…
+Режим ожидания	Standby
+На паузе	Paused
+Режим экономии	Power saver
+Своя фраза	Custom phrase
+Сохранить и записать голос	Save and record voice
 🚫 Это было ложное — больше не реагировать	🚫 False trigger — remember & ignore
 Ложное срабатывание	False trigger
 Запомнил ложное срабатывание — больше на это не отреагирует	Saved false trigger — it will be ignored from now on

@@ -3,7 +3,6 @@ package com.kaiserdev.geminitrigger;
 import android.Manifest;
 import android.app.Activity;
 import android.app.Dialog;
-import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -18,7 +17,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.provider.Settings;
 import android.text.InputType;
 import android.util.Log;
 import android.view.Gravity;
@@ -37,18 +35,15 @@ import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
 /**
- * Unified Voice Activation Center for KaiAssist:
- *  1) Custom Offline Wake Word ("Привет Кай" or any phrase) powered by Silero VAD v5 +
- *     openWakeWord Mel + Google 96-dim Speech Embeddings on ONNX Runtime (4.4 MB total, 0 VPN).
- *  2) Vivo DSP "Hi Jovi" / "Xiao V" voice-wakeup interception (0% battery, works screen-off,
- *     never triggers Shutdown Power Menu, 90s-pause safe shortcut into Vivo VoiceWakeup settings).
+ * Minimalist, consumer-ready Voice Launch center for KaiAssist:
+ * zero engineering jargon — flip the switch ON and say "Привет Кай" (or Hi Jovi screen-off).
+ * First-time activation seamlessly downloads the 4.4 MB voice pack and guides a 5-second voice check.
  */
 public final class WakeWordActivity extends Activity {
 
@@ -69,33 +64,29 @@ public final class WakeWordActivity extends Activity {
     private static final int COL_AMBER = 0xFFF5A524;
     private static final int COL_CORAL = 0xFFFF6B7B;
 
-    private static final String[] PRESET_PHRASES = new String[]{
-            "Привет Кай", "Окей Джимини", "Джарвис", "Эй Кай"
-    };
-
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private int pendingActionAfterMicPerm = 0; // 1=enable, 2=enroll
+    private int pendingActionAfterMicPerm = 0; // 1=enable flow, 2=re-enroll flow
+    private boolean autoEnrollAfterDownload = false;
+    private boolean advancedExpanded = false;
 
-    // Live UI refs
+    // Minimalist UI refs
+    private TextView headerSub;
     private TextView statusBadge;
-    private TextView liveTelemetryText;
-    private View liveVadBarFill;
-    private View liveMatchBarFill;
-    private TextView falsePositiveBtn;
-    private TextView modelsStatusText;
-    private TextView modelsActionBtn;
-    private ProgressBar modelsProgressBar;
-    private TextView enrollStatusText;
-    private TextView enrollBtn;
-    private TextView phraseLabelView;
     private Switch customWakeSwitch;
-    private Switch ecoModeSwitch;
+    private TextView mainStatusLine;
+    private ProgressBar prepProgressBar;
+    private TextView phrasePillBtn;
+    private TextView reRecordBtn;
+    private TextView falsePositiveBtn;
     private Switch joviInterceptSwitch;
-    private TextView joviDspStatusText;
-    private LinearLayout phraseChipsRow;
+
+    // Collapsible secondary settings (closed by default)
+    private TextView advancedHeaderBtn;
+    private LinearLayout advancedPanel;
+    private LinearLayout actionChipsRow;
     private LinearLayout modeChipsRow;
     private LinearLayout sensChipsRow;
-    private LinearLayout actionChipsRow;
+    private TextView resetVoiceBtn;
     private boolean suppressSwitchCallbacks = false;
 
     private final WakeWordService.LiveListener liveListener = new WakeWordService.LiveListener() {
@@ -104,12 +95,18 @@ public final class WakeWordActivity extends Activity {
         @Override
         public void onTelemetry(final CustomWakeWordEngine.StreamTelemetry t, final String statusText) {
             long now = SystemClock.elapsedRealtime();
-            if (!t.triggered && (now - lastUiMs) < 75L) return;
+            if (!t.triggered && (now - lastUiMs) < 350L) return;
             lastUiMs = now;
             mainHandler.post(new Runnable() {
                 @Override
                 public void run() {
-                    updateLiveMeters(t, statusText);
+                    if (falsePositiveBtn != null) {
+                        falsePositiveBtn.setVisibility(WakeWordService.hasPendingFalsePositiveSample()
+                                ? View.VISIBLE : View.GONE);
+                    }
+                    if (t.triggered) {
+                        refreshUiState();
+                    }
                 }
             });
         }
@@ -121,13 +118,14 @@ public final class WakeWordActivity extends Activity {
             mainHandler.post(new Runnable() {
                 @Override
                 public void run() {
-                    if (modelsProgressBar != null) {
-                        modelsProgressBar.setVisibility(View.VISIBLE);
-                        int pct = total > 0 ? (int) Math.min(100L, (done * 100L) / total) : 0;
-                        modelsProgressBar.setProgress(pct);
+                    int pct = total > 0 ? (int) Math.min(100L, (done * 100L) / total) : 0;
+                    if (prepProgressBar != null) {
+                        prepProgressBar.setVisibility(View.VISIBLE);
+                        prepProgressBar.setProgress(pct);
                     }
-                    if (modelsStatusText != null) {
-                        modelsStatusText.setText(stage + (speedKb > 0 ? " · " + speedKb + " КБ/с" : ""));
+                    if (mainStatusLine != null) {
+                        mainStatusLine.setText("Подготовка голоса… " + pct + "%");
+                        mainStatusLine.setTextColor(COL_ACCENT);
                     }
                 }
             });
@@ -138,13 +136,18 @@ public final class WakeWordActivity extends Activity {
             mainHandler.post(new Runnable() {
                 @Override
                 public void run() {
-                    if (modelsProgressBar != null) {
-                        modelsProgressBar.setVisibility(View.GONE);
+                    if (prepProgressBar != null) {
+                        prepProgressBar.setVisibility(View.GONE);
                     }
-                    Toast.makeText(WakeWordActivity.this, message, Toast.LENGTH_SHORT).show();
+                    boolean shouldEnroll = autoEnrollAfterDownload;
+                    autoEnrollAfterDownload = false;
+                    if (!ok) {
+                        Toast.makeText(WakeWordActivity.this, "Не удалось загрузить голосовой пакет", Toast.LENGTH_SHORT).show();
+                        refreshUiState();
+                        return;
+                    }
                     refreshUiState();
-                    if (ok && pendingActionAfterMicPerm == 2) {
-                        pendingActionAfterMicPerm = 0;
+                    if (shouldEnroll) {
                         startEnrollmentFlow();
                     }
                 }
@@ -166,6 +169,8 @@ public final class WakeWordActivity extends Activity {
         } catch (Throwable ignored) {
         }
 
+        // Always keep invisible Eco battery protection ON
+        GeminiPowerService.setPrefEnabled(this, GeminiPowerService.PREF_WAKE_WORD_ECO, true);
         buildUi();
         refreshUiState();
     }
@@ -198,12 +203,12 @@ public final class WakeWordActivity extends Activity {
             int action = pendingActionAfterMicPerm;
             pendingActionAfterMicPerm = 0;
             if (!granted) {
-                Toast.makeText(this, "Для «Привет Кай» нужен доступ к микрофону", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Для голосового запуска нужен доступ к микрофону", Toast.LENGTH_LONG).show();
                 refreshUiState();
                 return;
             }
             if (action == 2) {
-                startEnrollmentFlow();
+                requestMicAndStartEnrollment();
             } else if (action == 1) {
                 toggleCustomWakeWord(true);
             }
@@ -238,7 +243,7 @@ public final class WakeWordActivity extends Activity {
             });
         }
 
-        // Top bar
+        // Minimalist Header
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -250,8 +255,7 @@ public final class WakeWordActivity extends Activity {
         backBtn.setTextColor(COL_INK);
         backBtn.setGravity(Gravity.CENTER);
         backBtn.setBackground(roundedBox(COL_CARD, COL_BORDER, 20));
-        LinearLayout.LayoutParams backLp = new LinearLayout.LayoutParams(dp(40), dp(40));
-        backBtn.setLayoutParams(backLp);
+        backBtn.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
         backBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -267,78 +271,65 @@ public final class WakeWordActivity extends Activity {
         titleBox.setLayoutParams(titleLp);
 
         TextView title = new TextView(this);
-        title.setText("Голосовая активация");
+        title.setText("Голос");
         title.setTextColor(COL_INK);
         title.setTextSize(20f);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         titleBox.addView(title);
 
-        TextView sub = new TextView(this);
-        sub.setText("Умный гибрид: «Привет Кай» + DSP Hi Jovi");
-        sub.setTextColor(COL_SUB);
-        sub.setTextSize(12.5f);
-        titleBox.addView(sub);
+        headerSub = new TextView(this);
+        headerSub.setText(BuildFlavor.IS_LITE ? "Запуск ассистента голосом" : "Скажите «Привет Кай»");
+        headerSub.setTextColor(COL_SUB);
+        headerSub.setTextSize(12.5f);
+        titleBox.addView(headerSub);
         header.addView(titleBox);
 
         statusBadge = new TextView(this);
-        statusBadge.setText("Выключен");
+        statusBadge.setText("Выкл");
         statusBadge.setTextSize(11.5f);
         statusBadge.setTypeface(Typeface.DEFAULT_BOLD);
-        statusBadge.setTextColor(COL_SUB);
-        statusBadge.setPadding(dp(10), dp(5), dp(10), dp(5));
+        statusBadge.setTextColor(COL_MUTED);
+        statusBadge.setPadding(dp(11), dp(5), dp(11), dp(5));
         statusBadge.setBackground(roundedBox(COL_WELL, COL_BORDER, 14));
         header.addView(statusBadge);
-
         root.addView(header);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(16), dp(6), dp(16), dp(28));
+        content.setPadding(dp(16), dp(8), dp(16), dp(28));
         scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f));
 
-        // ==================== CARD 1: CUSTOM OFFLINE WAKE WORD ("ПРИВЕТ КАЙ") ====================
-        LinearLayout cardCustom = makeCard();
-        content.addView(cardCustom);
+        // ==================== HERO CARD: ONE-TAP VOICE LAUNCH ====================
+        if (!BuildFlavor.IS_LITE) {
+            LinearLayout heroCard = makeCard();
+            content.addView(heroCard);
 
-        TextView c1Title = makeSectionTitle("⚡ Умный гибрид · «Привет Кай» (офлайн ONNX)");
-        cardCustom.addView(c1Title);
-
-        if (BuildFlavor.IS_LITE) {
-            TextView liteNote = makeBodyText(
-                    "Офлайн-детектор «Привет Кай» (Умный гибрид) использует встроенный ONNX Runtime и доступен в полной версии KaiAssist Full. В Lite работает аппаратный перехват Hi Jovi / Xiao V ниже (0% батареи).");
-            cardCustom.addView(liteNote);
-        } else {
-            TextView c1Desc = makeBodyText(
-                    "Рекомендуемая связка: при включённом экране, на зарядке и в авто (Bluetooth) работает офлайн-фраза «Привет Кай» (4,4 МБ, без VPN, ~76 мс), а при выключенном экране микрофон спит на 0% — телефон страхует аппаратный DSP Hi Jovi.");
-            cardCustom.addView(c1Desc);
-
-            // Switch row
             LinearLayout swRow = new LinearLayout(this);
             swRow.setOrientation(LinearLayout.HORIZONTAL);
             swRow.setGravity(Gravity.CENTER_VERTICAL);
-            swRow.setPadding(dp(12), dp(10), dp(12), dp(10));
-            swRow.setBackground(roundedBox(COL_WELL, COL_BORDER, 14));
-            LinearLayout.LayoutParams swRowLp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-            swRowLp.topMargin = dp(12);
-            swRow.setLayoutParams(swRowLp);
 
             LinearLayout swTexts = new LinearLayout(this);
             swTexts.setOrientation(LinearLayout.VERTICAL);
             swTexts.setLayoutParams(new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f));
-            TextView swT = new TextView(this);
-            swT.setText("Включить «Привет Кай» / Умный гибрид");
-            swT.setTextColor(COL_INK);
-            swT.setTextSize(15f);
-            swT.setTypeface(Typeface.DEFAULT_BOLD);
-            swTexts.addView(swT);
-            TextView swS = new TextView(this);
-            swS.setText("Автопауза при звонках, Telegram и камере");
-            swS.setTextColor(COL_MUTED);
-            swS.setTextSize(12f);
-            swTexts.addView(swS);
+
+            TextView swTitle = new TextView(this);
+            swTitle.setText("Голосовой запуск");
+            swTitle.setTextColor(COL_INK);
+            swTitle.setTextSize(17f);
+            swTitle.setTypeface(Typeface.DEFAULT_BOLD);
+            swTexts.addView(swTitle);
+
+            mainStatusLine = new TextView(this);
+            mainStatusLine.setText("Включите и скажите «Привет Кай»");
+            mainStatusLine.setTextColor(COL_SUB);
+            mainStatusLine.setTextSize(13f);
+            LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+            stLp.topMargin = dp(3);
+            mainStatusLine.setLayoutParams(stLp);
+            swTexts.addView(mainStatusLine);
             swRow.addView(swTexts);
 
             customWakeSwitch = new Switch(this);
@@ -350,219 +341,92 @@ public final class WakeWordActivity extends Activity {
                 }
             });
             swRow.addView(customWakeSwitch);
-            cardCustom.addView(swRow);
+            heroCard.addView(swRow);
 
-            // Eco Power-Saving Switch row
-            LinearLayout ecoRow = new LinearLayout(this);
-            ecoRow.setOrientation(LinearLayout.HORIZONTAL);
-            ecoRow.setGravity(Gravity.CENTER_VERTICAL);
-            ecoRow.setPadding(dp(12), dp(10), dp(12), dp(10));
-            ecoRow.setBackground(roundedBox(COL_WELL, COL_BORDER, 14));
-            LinearLayout.LayoutParams ecoRowLp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-            ecoRowLp.topMargin = dp(8);
-            ecoRow.setLayoutParams(ecoRowLp);
+            prepProgressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+            prepProgressBar.setMax(100);
+            prepProgressBar.setVisibility(View.GONE);
+            LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(MATCH_PARENT, dp(6));
+            pbLp.topMargin = dp(12);
+            prepProgressBar.setLayoutParams(pbLp);
+            heroCard.addView(prepProgressBar);
 
-            LinearLayout ecoTexts = new LinearLayout(this);
-            ecoTexts.setOrientation(LinearLayout.VERTICAL);
-            ecoTexts.setLayoutParams(new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f));
-            TextView ecoT = new TextView(this);
-            ecoT.setText("🌿 Умное энергосбережение (Эко)");
-            ecoT.setTextColor(COL_INK);
-            ecoT.setTextSize(14f);
-            ecoT.setTypeface(Typeface.DEFAULT_BOLD);
-            ecoTexts.addView(ecoT);
-            TextView ecoS = new TextView(this);
-            ecoS.setText("Настоящий сон CPU 2 Гц (READ_NON_BLOCKING) · 0% в играх, на видео (1,5 с) и в сне · −90% ONNX на ТВ/шуме");
-            ecoS.setTextColor(COL_MUTED);
-            ecoS.setTextSize(11.5f);
-            ecoTexts.addView(ecoS);
-            ecoRow.addView(ecoTexts);
+            // Compact 2-action row: phrase pill + re-record voice
+            LinearLayout quickRow = new LinearLayout(this);
+            quickRow.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams qrLp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+            qrLp.topMargin = dp(14);
+            quickRow.setLayoutParams(qrLp);
 
-            ecoModeSwitch = new Switch(this);
-            ecoModeSwitch.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            phrasePillBtn = makeCompactButton("«Привет Кай»", COL_WELL, COL_BORDER);
+            LinearLayout.LayoutParams p1Lp = new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f);
+            p1Lp.rightMargin = dp(8);
+            phrasePillBtn.setLayoutParams(p1Lp);
+            phrasePillBtn.setOnClickListener(new View.OnClickListener() {
                 @Override
-                public void onCheckedChanged(android.widget.CompoundButton buttonView, boolean isChecked) {
-                    if (suppressSwitchCallbacks) return;
-                    GeminiPowerService.setPrefEnabled(WakeWordActivity.this,
-                            GeminiPowerService.PREF_WAKE_WORD_ECO, isChecked);
-                    WakeWordService.syncState(WakeWordActivity.this);
-                    Toast.makeText(WakeWordActivity.this,
-                            isChecked ? "Эко-режим включён (0 ONNX в тишине + датчики сна)"
-                                    : "Эко-режим отключён (постоянный 32 мс поток)",
-                            Toast.LENGTH_SHORT).show();
-                    refreshUiState();
+                public void onClick(View v) {
+                    onPhraseButtonClicked();
                 }
             });
-            ecoRow.addView(ecoModeSwitch);
-            cardCustom.addView(ecoRow);
+            quickRow.addView(phrasePillBtn);
 
-            // Live VAD + Match meter box
-            LinearLayout meterBox = new LinearLayout(this);
-            meterBox.setOrientation(LinearLayout.VERTICAL);
-            meterBox.setPadding(dp(12), dp(10), dp(12), dp(10));
-            meterBox.setBackground(roundedBox(COL_WELL, COL_BORDER, 14));
-            LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-            mLp.topMargin = dp(10);
-            meterBox.setLayoutParams(mLp);
+            reRecordBtn = makeCompactButton("Записать голос", COL_CARD_ACTIVE, COL_BORDER_ON);
+            reRecordBtn.setLayoutParams(new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f));
+            reRecordBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    requestMicAndStartEnrollment();
+                }
+            });
+            quickRow.addView(reRecordBtn);
+            heroCard.addView(quickRow);
 
-            liveTelemetryText = new TextView(this);
-            liveTelemetryText.setText("Ожидание речи · скажите «Привет Кай» для проверки");
-            liveTelemetryText.setTextColor(COL_SUB);
-            liveTelemetryText.setTextSize(12f);
-            meterBox.addView(liveTelemetryText);
-
-            meterBox.addView(makeBarLabel("Голос (Silero VAD)"));
-            FrameLayout vadTrack = makeMeterTrack();
-            liveVadBarFill = makeMeterFill(COL_ACCENT);
-            vadTrack.addView(liveVadBarFill);
-            meterBox.addView(vadTrack);
-
-            meterBox.addView(makeBarLabel("Совпадение с вашей фразой"));
-            FrameLayout matchTrack = makeMeterTrack();
-            liveMatchBarFill = makeMeterFill(COL_GREEN);
-            matchTrack.addView(liveMatchBarFill);
-            meterBox.addView(matchTrack);
-
-            falsePositiveBtn = makeActionButton("🚫 Это было ложное — больше не реагировать", COL_CORAL);
+            // Contextual 1-tap false-trigger button (hidden unless a trigger just occurred)
+            falsePositiveBtn = makeActionButton("Было ложное срабатывание", COL_CORAL);
             falsePositiveBtn.setVisibility(View.GONE);
             falsePositiveBtn.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     boolean saved = WakeWordService.markLastTriggerAsFalsePositive(WakeWordActivity.this);
                     Toast.makeText(WakeWordActivity.this,
-                            saved ? "Запомнил ложное срабатывание — больше на это не отреагирует"
-                                    : "Нет недавнего срабатывания для блокировки",
-                            Toast.LENGTH_LONG).show();
+                            saved ? "Запомнил — больше на это не отреагирует"
+                                    : "Нет недавнего срабатывания",
+                            Toast.LENGTH_SHORT).show();
                     refreshUiState();
                 }
             });
-            meterBox.addView(falsePositiveBtn);
-            cardCustom.addView(meterBox);
-
-            // Phrase picker (Free = "Привет Кай", Custom phrases = KaiAssist PRO)
-            phraseLabelView = makeSmallLabel("Ключевая фраза («Привет Кай» — бесплатно · своя фраза — PRO):");
-            cardCustom.addView(phraseLabelView);
-            phraseChipsRow = makeChipFlowRow();
-            cardCustom.addView(phraseChipsRow);
-
-            // Step 1: ONNX Models (4.4 MB)
-            LinearLayout modBox = new LinearLayout(this);
-            modBox.setOrientation(LinearLayout.VERTICAL);
-            modBox.setPadding(dp(12), dp(10), dp(12), dp(10));
-            modBox.setBackground(roundedBox(COL_WELL, COL_BORDER, 14));
-            LinearLayout.LayoutParams modLp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-            modLp.topMargin = dp(12);
-            modBox.setLayoutParams(modLp);
-
-            modelsStatusText = new TextView(this);
-            modelsStatusText.setTextColor(COL_SUB);
-            modelsStatusText.setTextSize(12.5f);
-            modBox.addView(modelsStatusText);
-
-            modelsProgressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-            modelsProgressBar.setMax(100);
-            modelsProgressBar.setVisibility(View.GONE);
-            LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(MATCH_PARENT, dp(6));
-            pbLp.topMargin = dp(8);
-            modBox.addView(modelsProgressBar, pbLp);
-
-            modelsActionBtn = makeActionButton("Скачать нейромодели (4,4 МБ)", COL_ACCENT);
-            modelsActionBtn.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    if (AiModelManager.isDownloading()) {
-                        AiModelManager.cancelDownload();
-                    } else {
-                        AiModelManager.downloadKwsAsync(WakeWordActivity.this, kwsDownloadCb);
-                    }
-                }
-            });
-            modBox.addView(modelsActionBtn);
-            cardCustom.addView(modBox);
-
-            // Step 2: 3-Sample Voice Enrollment
-            LinearLayout enrBox = new LinearLayout(this);
-            enrBox.setOrientation(LinearLayout.VERTICAL);
-            enrBox.setPadding(dp(12), dp(10), dp(12), dp(10));
-            enrBox.setBackground(roundedBox(COL_WELL, COL_BORDER, 14));
-            LinearLayout.LayoutParams enrLp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-            enrLp.topMargin = dp(10);
-            enrBox.setLayoutParams(enrLp);
-
-            enrollStatusText = new TextView(this);
-            enrollStatusText.setTextColor(COL_SUB);
-            enrollStatusText.setTextSize(12.5f);
-            enrBox.addView(enrollStatusText);
-
-            enrollBtn = makeActionButton("Записать голос «Привет Кай» (3 раза)", COL_GREEN);
-            enrollBtn.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    requestMicAndStartEnrollment();
-                }
-            });
-            enrBox.addView(enrollBtn);
-            cardCustom.addView(enrBox);
-
-            // Power Mode chips
-            cardCustom.addView(makeSmallLabel("Режим работы и батарея:"));
-            modeChipsRow = makeChipFlowRow();
-            cardCustom.addView(modeChipsRow);
-
-            // Sensitivity chips
-            cardCustom.addView(makeSmallLabel("Чувствительность:"));
-            sensChipsRow = makeChipFlowRow();
-            cardCustom.addView(sensChipsRow);
-
-            // Trigger Action chips
-            cardCustom.addView(makeSmallLabel("Что запускать при срабатывании (для обоих вариантов):"));
-            actionChipsRow = makeChipFlowRow();
-            cardCustom.addView(actionChipsRow);
+            heroCard.addView(falsePositiveBtn);
         }
 
-        // ==================== CARD 2: VIVO DSP "HI JOVI / XIAO V" INTERCEPTION ====================
+        // ==================== CARD 2: SCREEN-OFF VOICE (HI JOVI) ====================
         LinearLayout cardJovi = makeCard();
         LinearLayout.LayoutParams c2Lp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        c2Lp.topMargin = dp(14);
+        if (!BuildFlavor.IS_LITE) c2Lp.topMargin = dp(12);
         cardJovi.setLayoutParams(c2Lp);
         content.addView(cardJovi);
-
-        cardJovi.addView(makeSectionTitle("⚡ Вариант 2 · Перехват Hi Jovi / Xiao V (DSP Vivo)"));
-        cardJovi.addView(makeBodyText(
-                "Аппаратный DSP-чип Qualcomm слушает «Hi, Jovi» или «Xiao V» с 0% расхода батареи и без зелёной точки микрофона (даже при выключенном экране). KaiAssist перехватывает BlueLM Copilot и сразу запускает Gemini / ChatGPT (без ложного меню выключения)."));
-
-        joviDspStatusText = new TextView(this);
-        joviDspStatusText.setTextColor(COL_ACCENT);
-        joviDspStatusText.setTextSize(12.5f);
-        joviDspStatusText.setPadding(dp(12), dp(8), dp(12), dp(8));
-        joviDspStatusText.setBackground(roundedBox(COL_WELL, COL_BORDER, 12));
-        LinearLayout.LayoutParams jstLp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        jstLp.topMargin = dp(10);
-        joviDspStatusText.setLayoutParams(jstLp);
-        cardJovi.addView(joviDspStatusText);
 
         LinearLayout jSwRow = new LinearLayout(this);
         jSwRow.setOrientation(LinearLayout.HORIZONTAL);
         jSwRow.setGravity(Gravity.CENTER_VERTICAL);
-        jSwRow.setPadding(dp(12), dp(10), dp(12), dp(10));
-        jSwRow.setBackground(roundedBox(COL_WELL, COL_BORDER, 14));
-        LinearLayout.LayoutParams jSwLp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        jSwLp.topMargin = dp(10);
-        jSwRow.setLayoutParams(jSwLp);
 
         LinearLayout jTexts = new LinearLayout(this);
         jTexts.setOrientation(LinearLayout.VERTICAL);
         jTexts.setLayoutParams(new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f));
+
         TextView jT = new TextView(this);
-        jT.setText("Перехватывать Hi Jovi / Xiao V");
+        jT.setText("На выключенном экране");
         jT.setTextColor(COL_INK);
-        jT.setTextSize(15f);
+        jT.setTextSize(16f);
         jT.setTypeface(Typeface.DEFAULT_BOLD);
         jTexts.addView(jT);
+
         TextView jS = new TextView(this);
-        jS.setText("Запускать Gemini / ChatGPT вместо BlueLM");
+        jS.setText("Запуск вашего ассистента по фразе Hi Jovi");
         jS.setTextColor(COL_MUTED);
-        jS.setTextSize(12f);
+        jS.setTextSize(12.5f);
+        LinearLayout.LayoutParams jSLp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        jSLp.topMargin = dp(2);
+        jS.setLayoutParams(jSLp);
         jTexts.addView(jS);
         jSwRow.addView(jTexts);
 
@@ -573,33 +437,91 @@ public final class WakeWordActivity extends Activity {
                 if (suppressSwitchCallbacks) return;
                 GeminiPowerService.setPrefEnabled(WakeWordActivity.this,
                         GeminiPowerService.PREF_JOVI_VOICE_INTERCEPT, isChecked);
-                Toast.makeText(WakeWordActivity.this,
-                        isChecked ? "Перехват Hi Jovi включён" : "Перехват Hi Jovi отключён",
-                        Toast.LENGTH_SHORT).show();
+                refreshUiState();
             }
         });
         jSwRow.addView(joviInterceptSwitch);
         cardJovi.addView(jSwRow);
 
-        TextView openVivoWakeBtn = makeActionButton("Настройки Hi Jovi / Xiao V (пауза перехвата 90 с)", COL_CARD_ACTIVE);
-        openVivoWakeBtn.setOnClickListener(new View.OnClickListener() {
+        TextView openVivoBtn = makeCompactButton("Настроить Hi Jovi в системе", COL_WELL, COL_BORDER);
+        LinearLayout.LayoutParams ovLp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        ovLp.topMargin = dp(12);
+        openVivoBtn.setLayoutParams(ovLp);
+        openVivoBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 openVivoVoiceWakeupSafe("vivo.intent.action.wakeup.WAKEUP_SETTINGS",
                         "com.vivo.voicewakeup.activities.WakeupSettingsActivity");
             }
         });
-        cardJovi.addView(openVivoWakeBtn);
+        cardJovi.addView(openVivoBtn);
 
-        TextView openVivoTrainBtn = makeActionButton("Выбрать фразу / переобучить голос Hi Jovi", COL_CARD_ACTIVE);
-        openVivoTrainBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                openVivoVoiceWakeupSafe("vivo.intent.action.wakeup.WAKEUP_WORD_CHOOSE",
-                        "com.vivo.voicewakeup.activities.WakeupWordSelectActivity");
-            }
-        });
-        cardJovi.addView(openVivoTrainBtn);
+        if (BuildFlavor.IS_LITE) {
+            TextView liteNote = makeBodyText("Фраза «Привет Кай» доступна в полной версии KaiAssist.");
+            cardJovi.addView(liteNote);
+        } else {
+            // ==================== COLLAPSED ADVANCED SETTINGS (HIDDEN BY DEFAULT) ====================
+            LinearLayout advCard = makeCard();
+            LinearLayout.LayoutParams advLp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+            advLp.topMargin = dp(12);
+            advCard.setLayoutParams(advLp);
+            content.addView(advCard);
+
+            advancedHeaderBtn = new TextView(this);
+            advancedHeaderBtn.setText("Дополнительные параметры  ▾");
+            advancedHeaderBtn.setTextColor(COL_SUB);
+            advancedHeaderBtn.setTextSize(14f);
+            advancedHeaderBtn.setTypeface(Typeface.DEFAULT_BOLD);
+            advancedHeaderBtn.setPadding(0, dp(2), 0, dp(2));
+            advancedHeaderBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    advancedExpanded = !advancedExpanded;
+                    if (advancedPanel != null) {
+                        advancedPanel.setVisibility(advancedExpanded ? View.VISIBLE : View.GONE);
+                    }
+                    advancedHeaderBtn.setText(advancedExpanded
+                            ? "Дополнительные параметры  ▴"
+                            : "Дополнительные параметры  ▾");
+                }
+            });
+            advCard.addView(advancedHeaderBtn);
+
+            advancedPanel = new LinearLayout(this);
+            advancedPanel.setOrientation(LinearLayout.VERTICAL);
+            advancedPanel.setVisibility(View.GONE);
+            advCard.addView(advancedPanel);
+
+            advancedPanel.addView(makeSmallLabel("Что открывать"));
+            actionChipsRow = makeChipFlowRow();
+            advancedPanel.addView(actionChipsRow);
+
+            advancedPanel.addView(makeSmallLabel("Когда слушать"));
+            modeChipsRow = makeChipFlowRow();
+            advancedPanel.addView(modeChipsRow);
+
+            advancedPanel.addView(makeSmallLabel("Защита от ложных срабатываний"));
+            sensChipsRow = makeChipFlowRow();
+            advancedPanel.addView(sensChipsRow);
+
+            resetVoiceBtn = makeCompactButton("Удалить запись голоса", COL_WELL, 0x44FF6B7B);
+            resetVoiceBtn.setTextColor(COL_CORAL);
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+            rLp.topMargin = dp(14);
+            resetVoiceBtn.setLayoutParams(rLp);
+            resetVoiceBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    CustomWakeWordEngine.getTemplatesFile(WakeWordActivity.this).delete();
+                    GeminiPowerService.setPrefEnabled(WakeWordActivity.this,
+                            GeminiPowerService.PREF_WAKE_WORD_ENABLED, false);
+                    WakeWordService.stopServiceSafe(WakeWordActivity.this);
+                    Toast.makeText(WakeWordActivity.this, "Запись голоса удалена", Toast.LENGTH_SHORT).show();
+                    refreshUiState();
+                }
+            });
+            advancedPanel.addView(resetVoiceBtn);
+        }
 
         L10n.attach(root);
         setContentView(root);
@@ -608,28 +530,19 @@ public final class WakeWordActivity extends Activity {
     private LinearLayout makeCard() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setPadding(dp(16), dp(14), dp(16), dp(16));
+        c.setPadding(dp(16), dp(15), dp(16), dp(15));
         c.setBackground(roundedBox(COL_CARD, COL_BORDER, 18));
         return c;
-    }
-
-    private TextView makeSectionTitle(String text) {
-        TextView tv = new TextView(this);
-        tv.setText(text);
-        tv.setTextColor(COL_INK);
-        tv.setTextSize(16.5f);
-        tv.setTypeface(Typeface.DEFAULT_BOLD);
-        return tv;
     }
 
     private TextView makeBodyText(String text) {
         TextView tv = new TextView(this);
         tv.setText(text);
-        tv.setTextColor(COL_SUB);
+        tv.setTextColor(COL_MUTED);
         tv.setTextSize(12.5f);
         tv.setLineSpacing(dp(2), 1f);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        lp.topMargin = dp(6);
+        lp.topMargin = dp(10);
         tv.setLayoutParams(lp);
         return tv;
     }
@@ -641,20 +554,8 @@ public final class WakeWordActivity extends Activity {
         tv.setTextSize(12f);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        lp.topMargin = dp(12);
+        lp.topMargin = dp(14);
         lp.bottomMargin = dp(6);
-        tv.setLayoutParams(lp);
-        return tv;
-    }
-
-    private TextView makeBarLabel(String text) {
-        TextView tv = new TextView(this);
-        tv.setText(text);
-        tv.setTextColor(COL_MUTED);
-        tv.setTextSize(11f);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        lp.topMargin = dp(6);
-        lp.bottomMargin = dp(3);
         tv.setLayoutParams(lp);
         return tv;
     }
@@ -679,6 +580,18 @@ public final class WakeWordActivity extends Activity {
         return row;
     }
 
+    private TextView makeCompactButton(String text, int bgColor, int strokeColor) {
+        TextView btn = new TextView(this);
+        btn.setText(text);
+        btn.setTextColor(COL_INK);
+        btn.setTextSize(13f);
+        btn.setTypeface(Typeface.DEFAULT_BOLD);
+        btn.setGravity(Gravity.CENTER);
+        btn.setPadding(dp(12), dp(10), dp(12), dp(10));
+        btn.setBackground(roundedBox(bgColor, strokeColor, 12));
+        return btn;
+    }
+
     private TextView makeActionButton(String text, int bgColor) {
         TextView btn = new TextView(this);
         btn.setText(text);
@@ -696,6 +609,7 @@ public final class WakeWordActivity extends Activity {
 
     private void populateWrappedChips(LinearLayout container, String[] labels, int selectedIdx,
             final ChipSelectListener listener) {
+        if (container == null) return;
         container.removeAllViews();
         LinearLayout row = null;
         for (int i = 0; i < labels.length; i++) {
@@ -704,7 +618,8 @@ public final class WakeWordActivity extends Activity {
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
                 if (i > 0) rlp.topMargin = dp(6);
-                container.addView(row, rlp);
+                row.setLayoutParams(rlp);
+                container.addView(row);
             }
             final int idx = i;
             boolean sel = (i == selectedIdx);
@@ -715,8 +630,7 @@ public final class WakeWordActivity extends Activity {
             chip.setTextColor(sel ? COL_INK : COL_SUB);
             chip.setGravity(Gravity.CENTER);
             chip.setPadding(dp(10), dp(9), dp(10), dp(9));
-            chip.setBackground(roundedBox(sel ? COL_CARD_ACTIVE : COL_WELL,
-                    sel ? COL_ACCENT : COL_BORDER, 11));
+            chip.setBackground(roundedBox(sel ? COL_CARD_ACTIVE : COL_WELL, sel ? COL_BORDER_ON : COL_BORDER, 11));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f);
             if (i % 2 == 1) clp.leftMargin = dp(6);
             chip.setLayoutParams(clp);
@@ -731,238 +645,103 @@ public final class WakeWordActivity extends Activity {
     }
 
     private interface ChipSelectListener {
-        void onSelect(int idx);
+        void onSelect(int index);
+    }
+
+    private void onPhraseButtonClicked() {
+        boolean isPro = ProLicenseManager.isProActive(this);
+        if (!isPro) {
+            Toast.makeText(this, "Фраза «Привет Кай» бесплатна · своя фраза доступна в PRO", Toast.LENGTH_SHORT).show();
+            ProLicenseDialogs.showProLicenseDialog(this, new Runnable() {
+                @Override
+                public void run() {
+                    WakeWordService.syncState(WakeWordActivity.this);
+                    refreshUiState();
+                }
+            });
+            return;
+        }
+        showCustomPhraseDialog();
     }
 
     private void refreshUiState() {
         suppressSwitchCallbacks = true;
         try {
-            // Card 2: Vivo DSP live status
             boolean joviInt = GeminiPowerService.isPrefEnabled(this,
                     GeminiPowerService.PREF_JOVI_VOICE_INTERCEPT, true);
             if (joviInterceptSwitch != null) joviInterceptSwitch.setChecked(joviInt);
 
-            if (joviDspStatusText != null) {
-                int vwOn = 0;
-                String vwWord = "Hi, Jovi";
-                int trained = 0;
-                try {
-                    vwOn = Settings.System.getInt(getContentResolver(), "voicewakeup_switch", 0);
-                    String w = Settings.System.getString(getContentResolver(), "display_wakeup_word");
-                    if (w != null && !w.trim().isEmpty()) vwWord = w.trim();
-                    trained = Settings.System.getInt(getContentResolver(),
-                            "com_vivo_agent_wakeup_voiceprint_trained", 0);
-                } catch (Throwable ignored) {
-                }
-                String dspTxt = (vwOn == 1 ? "● Аппаратный DSP Vivo: ВКЛ" : "○ Аппаратный DSP Vivo: выкл")
-                        + " · Фраза: «" + vwWord + "»"
-                        + (trained == 1 ? " · голос обучен" : "");
-                joviDspStatusText.setText(dspTxt);
-                joviDspStatusText.setTextColor(vwOn == 1 ? COL_GREEN : COL_AMBER);
-            }
-
             if (BuildFlavor.IS_LITE) {
                 if (statusBadge != null) {
-                    statusBadge.setText(joviInt ? "DSP · Hi Jovi" : "Выключен");
-                    statusBadge.setTextColor(joviInt ? COL_GREEN : COL_SUB);
+                    statusBadge.setText(joviInt ? "Вкл" : "Выкл");
+                    statusBadge.setTextColor(joviInt ? COL_GREEN : COL_MUTED);
                 }
                 return;
             }
 
-            // Card 1: Custom offline wake word (Free = "Привет Кай", Custom = PRO)
             final boolean isPro = ProLicenseManager.isProActive(this);
             String savedPhrase = GeminiPowerService.getPrefString(this,
                     GeminiPowerService.PREF_WAKE_WORD_PHRASE, WakeWordMatcher.DEFAULT_FREE_PHRASE);
             String phrase = WakeWordMatcher.resolveEffectivePhrase(savedPhrase, isPro);
-            boolean kwsModelsReady = AiModelManager.isKwsReady(this);
+            boolean kwsReady = AiModelManager.isKwsReady(this);
             WakeWordMatcher.TemplateBundle bundle = CustomWakeWordEngine.loadSavedTemplates(this);
             boolean hasTemplates = bundle != null && !bundle.templates.isEmpty();
             boolean bundleAllowed = WakeWordMatcher.isBundleAllowed(bundle, isPro);
             boolean enabled = GeminiPowerService.isPrefEnabled(this,
                     GeminiPowerService.PREF_WAKE_WORD_ENABLED, false);
-            boolean runningNow = WakeWordService.isRunning();
+            boolean active = enabled && kwsReady && bundleAllowed;
 
+            if (headerSub != null) {
+                headerSub.setText("Скажите «" + phrase + "»");
+            }
             if (customWakeSwitch != null) {
-                customWakeSwitch.setChecked(enabled && kwsModelsReady && bundleAllowed);
+                customWakeSwitch.setChecked(active);
             }
-            if (ecoModeSwitch != null) {
-                ecoModeSwitch.setChecked(GeminiPowerService.isPrefEnabled(this,
-                        GeminiPowerService.PREF_WAKE_WORD_ECO, true));
-            }
-            if (phraseLabelView != null) {
-                phraseLabelView.setText(isPro
-                        ? "Ключевая фраза (PRO активен · доступна любая своя фраза):"
-                        : "Ключевая фраза («Привет Кай» — бесплатно · своя фраза — PRO):");
-            }
-
             if (statusBadge != null) {
-                if (runningNow) {
-                    statusBadge.setText("● Активен");
+                if (active && WakeWordService.isRunning()) {
+                    statusBadge.setText("● Вкл");
                     statusBadge.setTextColor(COL_GREEN);
-                } else if (enabled) {
+                } else if (active) {
                     statusBadge.setText("Готов");
                     statusBadge.setTextColor(COL_AMBER);
                 } else {
-                    statusBadge.setText("Выключен");
-                    statusBadge.setTextColor(COL_SUB);
+                    statusBadge.setText("Выкл");
+                    statusBadge.setTextColor(COL_MUTED);
                 }
             }
-
-            if (modelsStatusText != null && modelsActionBtn != null) {
-                if (kwsModelsReady) {
-                    modelsStatusText.setText("✓ Шаг 1 · Нейромодели готовы (4,4 МБ · Silero VAD + Google 96d)");
-                    modelsStatusText.setTextColor(COL_GREEN);
-                    modelsActionBtn.setVisibility(View.GONE);
+            if (mainStatusLine != null && !AiModelManager.isDownloading()) {
+                if (active) {
+                    mainStatusLine.setText("Активен · скажите «" + phrase + "»");
+                    mainStatusLine.setTextColor(COL_GREEN);
+                } else if (hasTemplates && bundleAllowed) {
+                    mainStatusLine.setText("Голос записан · включите для запуска");
+                    mainStatusLine.setTextColor(COL_SUB);
                 } else {
-                    long missMb = Math.max(1L, AiModelManager.getMissingKwsBytes(this) / (1024L * 1024L));
-                    modelsStatusText.setText("Шаг 1 · Нужны 3 лёгкие нейромодели (~" + missMb + " МБ, один раз, офлайн)");
-                    modelsStatusText.setTextColor(COL_AMBER);
-                    modelsActionBtn.setVisibility(View.VISIBLE);
-                    modelsActionBtn.setText(AiModelManager.isDownloading()
-                            ? "Отменить загрузку"
-                            : "Скачать нейромодели (4,4 МБ)");
+                    mainStatusLine.setText("Нажмите переключатель — быстрая настройка за 5 сек");
+                    mainStatusLine.setTextColor(COL_SUB);
                 }
             }
-
-            if (enrollStatusText != null && enrollBtn != null) {
-                if (hasTemplates && bundleAllowed) {
-                    int pct = Math.round(bundle.consistency * 100f);
-                    int negCount = bundle.hardNegatives != null ? bundle.hardNegatives.size() : 0;
-                    String negTag = negCount > 0 ? (" · анти-ложных: " + negCount) : "";
-                    enrollStatusText.setText(String.format(Locale.US,
-                            "✓ Шаг 2 · Голос записан для «%s» (%d образца · точность %d%%%s)",
-                            bundle.phrase, bundle.templates.size(), pct, negTag));
-                    enrollStatusText.setTextColor(COL_GREEN);
-                    enrollBtn.setText("Перезаписать голос для «" + phrase + "» (3 раза)");
-                } else if (hasTemplates && !bundleAllowed) {
-                    enrollStatusText.setText("🔒 Записана своя фраза «" + bundle.phrase
-                            + "» (требуется PRO) · либо перезапишите бесплатную «Привет Кай»");
-                    enrollStatusText.setTextColor(COL_AMBER);
-                    enrollBtn.setText("Записать бесплатную «Привет Кай» (3 раза)");
-                } else {
-                    enrollStatusText.setText("Шаг 2 · Запишите ваш голос (3 раза скажите «" + phrase + "»)");
-                    enrollStatusText.setTextColor(COL_SUB);
-                    enrollBtn.setText("Записать «" + phrase + "» (3 раза · ~6 сек)");
-                }
+            if (phrasePillBtn != null) {
+                phrasePillBtn.setText(isPro ? ("«" + phrase + "» ✎") : ("«" + phrase + "» · PRO"));
+            }
+            if (reRecordBtn != null) {
+                reRecordBtn.setText(hasTemplates && bundleAllowed ? "Перезаписать голос" : "Записать голос");
+            }
+            if (falsePositiveBtn != null) {
+                falsePositiveBtn.setVisibility(WakeWordService.hasPendingFalsePositiveSample()
+                        ? View.VISIBLE : View.GONE);
+            }
+            if (resetVoiceBtn != null) {
+                resetVoiceBtn.setVisibility(hasTemplates ? View.VISIBLE : View.GONE);
             }
 
-            // Phrase chips: "Привет Кай" is 100% Free; custom phrases unlock with KaiAssist PRO
-            String[] pLabels = isPro
-                    ? new String[]{PRESET_PHRASES[0], PRESET_PHRASES[1], PRESET_PHRASES[2], "✎ Своя фраза…"}
-                    : new String[]{"✓ Привет Кай", "🔒 Окей Джимини · PRO", "🔒 Джарвис · PRO", "🔒 Своя фраза… · PRO"};
-            int selPhrase = 0;
-            if (isPro) {
-                selPhrase = 3;
-                for (int i = 0; i < 3; i++) {
-                    if (PRESET_PHRASES[i].equalsIgnoreCase(phrase)) {
-                        selPhrase = i;
-                        break;
-                    }
-                }
-                if (selPhrase == 3) {
-                    pLabels[3] = "✎ " + phrase;
-                }
-            }
-            populateWrappedChips(phraseChipsRow, pLabels, selPhrase, new ChipSelectListener() {
-                @Override
-                public void onSelect(int idx) {
-                    if (idx == 0) {
-                        GeminiPowerService.setPrefString(WakeWordActivity.this,
-                                GeminiPowerService.PREF_WAKE_WORD_PHRASE, WakeWordMatcher.DEFAULT_FREE_PHRASE);
-                        WakeWordService.syncState(WakeWordActivity.this);
-                        refreshUiState();
-                        return;
-                    }
-                    if (!ProLicenseManager.isProActive(WakeWordActivity.this)) {
-                        Toast.makeText(WakeWordActivity.this,
-                                "Своя фраза доступна в PRO — фирменная «Привет Кай» бесплатна для всех!",
-                                Toast.LENGTH_LONG).show();
-                        ProLicenseDialogs.showProLicenseDialog(WakeWordActivity.this, new Runnable() {
-                            @Override
-                            public void run() {
-                                WakeWordService.syncState(WakeWordActivity.this);
-                                refreshUiState();
-                            }
-                        });
-                        return;
-                    }
-                    if (idx < 3) {
-                        GeminiPowerService.setPrefString(WakeWordActivity.this,
-                                GeminiPowerService.PREF_WAKE_WORD_PHRASE, PRESET_PHRASES[idx]);
-                        refreshUiState();
-                    } else {
-                        showCustomPhraseDialog();
-                    }
-                }
-            });
-
-            int mode = GeminiPowerService.getPrefInt(this,
-                    GeminiPowerService.PREF_WAKE_WORD_MODE, WakeWordService.MODE_HYBRID_SMART);
-            populateWrappedChips(modeChipsRow, new String[]{
-                    "⚡ Умный гибрид (0% в сне)",
-                    "Только экран (строго 0%)",
-                    "24/7 + Эко-сон на столе",
-                    "Тест сейчас"
-            }, mode, new ChipSelectListener() {
-                @Override
-                public void onSelect(int idx) {
-                    if (idx == 3) {
-                        String curPhrase = WakeWordMatcher.resolveEffectivePhrase(
-                                GeminiPowerService.getPrefString(WakeWordActivity.this,
-                                        GeminiPowerService.PREF_WAKE_WORD_PHRASE, WakeWordMatcher.DEFAULT_FREE_PHRASE),
-                                ProLicenseManager.isProActive(WakeWordActivity.this));
-                        Toast.makeText(WakeWordActivity.this,
-                                "Просто скажите «" + curPhrase + "» — смотрите шкалу выше!",
-                                Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    GeminiPowerService.setPrefInt(WakeWordActivity.this,
-                            GeminiPowerService.PREF_WAKE_WORD_MODE, idx);
-                    if (idx == WakeWordService.MODE_HYBRID_SMART) {
-                        // Smart Hybrid pairs custom phrase (screen-on/charging/BT) with Hi Jovi DSP (screen-off)
-                        GeminiPowerService.setPrefEnabled(WakeWordActivity.this,
-                                GeminiPowerService.PREF_JOVI_VOICE_INTERCEPT, true);
-                    }
-                    WakeWordService.syncState(WakeWordActivity.this);
-                    refreshUiState();
-                }
-            });
-
-            int sens = GeminiPowerService.getPrefInt(this,
-                    GeminiPowerService.PREF_WAKE_WORD_SENSITIVITY, WakeWordMatcher.SENSITIVITY_BALANCED);
-            populateWrappedChips(sensChipsRow, new String[]{
-                    "Строгая (мин. ложных)",
-                    "Сбалансированная",
-                    "Чувствительная",
-                    "Сбросить образцы"
-            }, sens, new ChipSelectListener() {
-                @Override
-                public void onSelect(int idx) {
-                    if (idx == 3) {
-                        CustomWakeWordEngine.getTemplatesFile(WakeWordActivity.this).delete();
-                        GeminiPowerService.setPrefEnabled(WakeWordActivity.this,
-                                GeminiPowerService.PREF_WAKE_WORD_ENABLED, false);
-                        WakeWordService.stopServiceSafe(WakeWordActivity.this);
-                        Toast.makeText(WakeWordActivity.this, "Образцы голоса удалены", Toast.LENGTH_SHORT).show();
-                        refreshUiState();
-                        return;
-                    }
-                    GeminiPowerService.setPrefInt(WakeWordActivity.this,
-                            GeminiPowerService.PREF_WAKE_WORD_SENSITIVITY, idx);
-                    WakeWordService.syncState(WakeWordActivity.this);
-                    refreshUiState();
-                }
-            });
-
+            // Populate collapsed secondary options
             int act = GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WAKE_WORD_ACTION, 0);
             int selAct = act == GeminiPowerService.ACTION_GEMINI ? 1
                     : (act == GeminiPowerService.ACTION_CHATGPT ? 2
                     : (act == GeminiPowerService.ACTION_ALICE ? 3 : 0));
             populateWrappedChips(actionChipsRow, new String[]{
-                    "Как кнопка питания",
-                    "Голосовой Gemini",
-                    "Голосовой ChatGPT",
-                    "Яндекс Алиса"
+                    "Как кнопка питания", "Gemini", "ChatGPT", "Алиса"
             }, selAct, new ChipSelectListener() {
                 @Override
                 public void onSelect(int idx) {
@@ -975,75 +754,48 @@ public final class WakeWordActivity extends Activity {
                 }
             });
 
-            if (falsePositiveBtn != null) {
-                falsePositiveBtn.setVisibility(WakeWordService.hasPendingFalsePositiveSample()
-                        ? View.VISIBLE : View.GONE);
-            }
-            if (liveTelemetryText != null && !runningNow) {
-                liveTelemetryText.setText(WakeWordService.getLastStatusText()
-                        + (WakeWordService.getTriggerCount() > 0
-                        ? " · срабатываний: " + WakeWordService.getTriggerCount() : ""));
-            }
+            int mode = GeminiPowerService.getPrefInt(this,
+                    GeminiPowerService.PREF_WAKE_WORD_MODE, WakeWordService.MODE_HYBRID_SMART);
+            populateWrappedChips(modeChipsRow, new String[]{
+                    "Умно (экран и зарядка)", "Только экран", "Всегда"
+            }, Math.max(0, Math.min(2, mode)), new ChipSelectListener() {
+                @Override
+                public void onSelect(int idx) {
+                    GeminiPowerService.setPrefInt(WakeWordActivity.this,
+                            GeminiPowerService.PREF_WAKE_WORD_MODE, idx);
+                    if (idx == WakeWordService.MODE_HYBRID_SMART) {
+                        GeminiPowerService.setPrefEnabled(WakeWordActivity.this,
+                                GeminiPowerService.PREF_JOVI_VOICE_INTERCEPT, true);
+                    }
+                    WakeWordService.syncState(WakeWordActivity.this);
+                    refreshUiState();
+                }
+            });
+
+            int sens = GeminiPowerService.getPrefInt(this,
+                    GeminiPowerService.PREF_WAKE_WORD_SENSITIVITY, WakeWordMatcher.SENSITIVITY_STRICT);
+            int selSens = (sens == WakeWordMatcher.SENSITIVITY_STRICT) ? 0 : 1;
+            populateWrappedChips(sensChipsRow, new String[]{
+                    "Максимальная", "Обычная"
+            }, selSens, new ChipSelectListener() {
+                @Override
+                public void onSelect(int idx) {
+                    int val = idx == 0 ? WakeWordMatcher.SENSITIVITY_STRICT
+                            : WakeWordMatcher.SENSITIVITY_BALANCED;
+                    GeminiPowerService.setPrefInt(WakeWordActivity.this,
+                            GeminiPowerService.PREF_WAKE_WORD_SENSITIVITY, val);
+                    WakeWordService.syncState(WakeWordActivity.this);
+                    refreshUiState();
+                }
+            });
         } finally {
             suppressSwitchCallbacks = false;
         }
     }
 
-    private void updateLiveMeters(CustomWakeWordEngine.StreamTelemetry t, String statusText) {
-        if (statusBadge != null && WakeWordService.isRunning()) {
-            statusBadge.setText(t.ecoSkippedOnnx ? "🌿 Эко · 0 ONNX/с" : "● Активен");
-            statusBadge.setTextColor(COL_GREEN);
-        }
-        if (liveVadBarFill != null && liveVadBarFill.getParent() instanceof View) {
-            int maxW = ((View) liveVadBarFill.getParent()).getWidth();
-            if (maxW > 0) {
-                ViewGroup.LayoutParams lp = liveVadBarFill.getLayoutParams();
-                lp.width = Math.max(dp(4), Math.round(maxW * Math.max(0f, Math.min(1f, t.vadProb))));
-                liveVadBarFill.setLayoutParams(lp);
-            }
-        }
-        if (liveMatchBarFill != null && liveMatchBarFill.getParent() instanceof View) {
-            int maxW = ((View) liveMatchBarFill.getParent()).getWidth();
-            if (maxW > 0) {
-                ViewGroup.LayoutParams lp = liveMatchBarFill.getLayoutParams();
-                lp.width = Math.max(dp(4), Math.round(maxW * Math.max(0f, Math.min(1f, t.matchScore))));
-                liveMatchBarFill.setLayoutParams(lp);
-                liveMatchBarFill.setBackground(roundedBox(
-                        t.matchScore >= t.threshold ? COL_GREEN
-                                : (t.matchScore >= t.threshold - 0.10f ? COL_AMBER : COL_ACCENT),
-                        0, 5));
-            }
-        }
-        if (falsePositiveBtn != null) {
-            falsePositiveBtn.setVisibility(WakeWordService.hasPendingFalsePositiveSample()
-                    ? View.VISIBLE : View.GONE);
-        }
-        if (liveTelemetryText != null) {
-            if (t.ecoSkippedOnnx) {
-                String curPhrase = WakeWordMatcher.resolveEffectivePhrase(
-                        GeminiPowerService.getPrefString(this,
-                                GeminiPowerService.PREF_WAKE_WORD_PHRASE, WakeWordMatcher.DEFAULT_FREE_PHRASE),
-                        ProLicenseManager.isProActive(this));
-                int batchMs = t.activeBatchMs > 0 ? t.activeBatchMs : 128;
-                liveTelemetryText.setText(String.format(Locale.US,
-                        "🌿 Эко-тишина · ONNX спит (%d вызов/с · %d мс батч) · скажите «%s»",
-                        t.onnxCallsPerSec, batchMs, curPhrase));
-            } else {
-                String mediaTag = t.speakerMediaBoosted ? " · дин." : "";
-                liveTelemetryText.setText(String.format(Locale.US,
-                        "%s · речь %d%% · совпадение %d%% (порог %d%% · %d ONNX/с%s)",
-                        t.triggered ? "✓ СРАБОТАЛО!" : (t.speechActive ? "🎙 Речь…" : statusText),
-                        Math.round(t.vadProb * 100f),
-                        Math.round(t.matchScore * 100f),
-                        Math.round(t.threshold * 100f),
-                        t.onnxCallsPerSec,
-                        mediaTag));
-            }
-        }
-    }
-
     private void toggleCustomWakeWord(boolean enable) {
         if (!enable) {
+            autoEnrollAfterDownload = false;
             GeminiPowerService.setPrefEnabled(this, GeminiPowerService.PREF_WAKE_WORD_ENABLED, false);
             WakeWordService.stopServiceSafe(this);
             refreshUiState();
@@ -1055,32 +807,27 @@ public final class WakeWordActivity extends Activity {
             return;
         }
         if (!AiModelManager.isKwsReady(this)) {
-            Toast.makeText(this, "Сначала скачайте нейромодели (4,4 МБ)", Toast.LENGTH_SHORT).show();
+            autoEnrollAfterDownload = true;
+            if (prepProgressBar != null) prepProgressBar.setVisibility(View.VISIBLE);
+            if (mainStatusLine != null) {
+                mainStatusLine.setText("Подготовка голоса…");
+                mainStatusLine.setTextColor(COL_ACCENT);
+            }
             AiModelManager.downloadKwsAsync(this, kwsDownloadCb);
-            refreshUiState();
             return;
         }
         WakeWordMatcher.TemplateBundle bundle = CustomWakeWordEngine.loadSavedTemplates(this);
         boolean isPro = ProLicenseManager.isProActive(this);
         if (!WakeWordMatcher.isBundleAllowed(bundle, isPro)) {
             if (bundle != null && !bundle.templates.isEmpty() && !isPro) {
-                Toast.makeText(this,
-                        "Своя фраза «" + bundle.phrase + "» требует PRO — запишите бесплатную «Привет Кай» или активируйте PRO",
-                        Toast.LENGTH_LONG).show();
-                ProLicenseDialogs.showProLicenseDialog(this, new Runnable() {
-                    @Override
-                    public void run() {
-                        WakeWordService.syncState(WakeWordActivity.this);
-                        refreshUiState();
-                    }
-                });
-            } else {
-                Toast.makeText(this, "Сначала запишите 3 образца фразы «Привет Кай»", Toast.LENGTH_SHORT).show();
-                startEnrollmentFlow();
+                GeminiPowerService.setPrefString(this,
+                        GeminiPowerService.PREF_WAKE_WORD_PHRASE, WakeWordMatcher.DEFAULT_FREE_PHRASE);
             }
+            startEnrollmentFlow();
             refreshUiState();
             return;
         }
+        GeminiPowerService.setPrefEnabled(this, GeminiPowerService.PREF_WAKE_WORD_ECO, true);
         GeminiPowerService.setPrefEnabled(this, GeminiPowerService.PREF_WAKE_WORD_ENABLED, true);
         WakeWordService.syncState(this);
         refreshUiState();
@@ -1093,8 +840,12 @@ public final class WakeWordActivity extends Activity {
             return;
         }
         if (!AiModelManager.isKwsReady(this)) {
-            pendingActionAfterMicPerm = 2;
-            Toast.makeText(this, "Загружаем 4,4 МБ нейромоделей перед записью…", Toast.LENGTH_SHORT).show();
+            autoEnrollAfterDownload = true;
+            if (prepProgressBar != null) prepProgressBar.setVisibility(View.VISIBLE);
+            if (mainStatusLine != null) {
+                mainStatusLine.setText("Подготовка голоса…");
+                mainStatusLine.setTextColor(COL_ACCENT);
+            }
             AiModelManager.downloadKwsAsync(this, kwsDownloadCb);
             return;
         }
@@ -1108,9 +859,13 @@ public final class WakeWordActivity extends Activity {
 
         LinearLayout box = makeCard();
         box.setPadding(dp(18), dp(18), dp(18), dp(16));
-        TextView t = makeSectionTitle("Своя фраза пробуждения");
+        TextView t = new TextView(this);
+        t.setText("Своя фраза");
+        t.setTextColor(COL_INK);
+        t.setTextSize(17f);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
         box.addView(t);
-        box.addView(makeBodyText("Любая короткая фраза на русском или английском (2–4 слога, например «Привет Кай», «Окей Кай», «Эй Джарвис»):"));
+        box.addView(makeBodyText("Короткая фраза из 2 слов, например «Привет Кай» или «Окей Кай»:"));
 
         final EditText et = new EditText(this);
         et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
@@ -1123,7 +878,7 @@ public final class WakeWordActivity extends Activity {
         etLp.topMargin = dp(12);
         box.addView(et, etLp);
 
-        TextView save = makeActionButton("Сохранить фразу", COL_ACCENT);
+        TextView save = makeActionButton("Сохранить и записать голос", COL_ACCENT);
         save.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1136,6 +891,7 @@ public final class WakeWordActivity extends Activity {
                         GeminiPowerService.PREF_WAKE_WORD_PHRASE, p);
                 d.dismiss();
                 refreshUiState();
+                requestMicAndStartEnrollment();
             }
         });
         box.addView(save);
@@ -1147,10 +903,7 @@ public final class WakeWordActivity extends Activity {
         L10n.show(d);
     }
 
-    /**
-     * Interactive 3-sample voice enrollment with Silero VAD auto-endpointing,
-     * neural 96-dim embedding extraction, and pairwise consistency validation.
-     */
+    /** Clean 3-take voice setup saving KWV3 (96d neural embeddings + 16x10 CMVN-MFCC spectral contours). */
     private void startEnrollmentFlow() {
         final String phrase = WakeWordMatcher.resolveEffectivePhrase(
                 GeminiPowerService.getPrefString(this,
@@ -1166,13 +919,17 @@ public final class WakeWordActivity extends Activity {
         LinearLayout box = makeCard();
         box.setPadding(dp(20), dp(20), dp(20), dp(18));
 
-        final TextView titleTv = makeSectionTitle("Запись фразы «" + phrase + "»");
+        final TextView titleTv = new TextView(this);
+        titleTv.setText("Настройка голоса");
+        titleTv.setTextColor(COL_INK);
+        titleTv.setTextSize(18f);
+        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
         box.addView(titleTv);
 
         final TextView stepTv = new TextView(this);
-        stepTv.setText("Попытка 1 из 3 · Подготовка нейросети…");
+        stepTv.setText("Подготовка…");
         stepTv.setTextColor(COL_ACCENT);
-        stepTv.setTextSize(15f);
+        stepTv.setTextSize(15.5f);
         stepTv.setTypeface(Typeface.DEFAULT_BOLD);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
         slp.topMargin = dp(10);
@@ -1197,6 +954,7 @@ public final class WakeWordActivity extends Activity {
                 cancelled.set(true);
                 dlg.dismiss();
                 WakeWordService.setEnrollmentPaused(WakeWordActivity.this, false);
+                refreshUiState();
             }
         });
         box.addView(cancelBtn);
@@ -1217,13 +975,15 @@ public final class WakeWordActivity extends Activity {
                         public void run() {
                             dlg.dismiss();
                             WakeWordService.setEnrollmentPaused(WakeWordActivity.this, false);
-                            Toast.makeText(WakeWordActivity.this, "Ошибка загрузки ONNX моделей", Toast.LENGTH_LONG).show();
+                            Toast.makeText(WakeWordActivity.this, "Не удалось подготовить микрофон", Toast.LENGTH_LONG).show();
+                            refreshUiState();
                         }
                     });
                     return;
                 }
 
                 List<float[][]> collected = new ArrayList<float[][]>(3);
+                List<float[][]> collectedSpectral = new ArrayList<float[][]>(3);
                 try {
                     int attempt = 0;
                     while (collected.size() < 3 && !cancelled.get() && attempt < 9) {
@@ -1232,9 +992,9 @@ public final class WakeWordActivity extends Activity {
                         mainHandler.post(new Runnable() {
                             @Override
                             public void run() {
-                                stepTv.setText("Попытка " + idx + " из 3 · Скажите «" + phrase + "»");
+                                stepTv.setText("Скажите «" + phrase + "» (" + idx + " из 3)");
                                 stepTv.setTextColor(COL_GREEN);
-                                hintTv.setText("Слушаю микрофон — запись завершится сама, когда вы договорите.");
+                                hintTv.setText("Слушаю — просто произнесите фразу.");
                             }
                         });
 
@@ -1263,7 +1023,27 @@ public final class WakeWordActivity extends Activity {
                             mainHandler.post(new Runnable() {
                                 @Override
                                 public void run() {
-                                    stepTv.setText("Не расслышал — повторите попытку " + idx + " из 3");
+                                    stepTv.setText("Не расслышал — повторите (" + idx + " из 3)");
+                                    stepTv.setTextColor(COL_AMBER);
+                                }
+                            });
+                            SystemClock.sleep(650L);
+                            continue;
+                        }
+
+                        mainHandler.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                stepTv.setText("Проверяю…");
+                                stepTv.setTextColor(COL_ACCENT);
+                            }
+                        });
+                        CustomWakeWordEngine.EnrollmentSample sample = enrollEngine.extractEnrollmentSample(clip);
+                        if (sample == null || sample.embeddings == null || sample.embeddings.length < 2) {
+                            mainHandler.post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    stepTv.setText("Слишком тихо или коротко — повторите «" + phrase + "»");
                                     stepTv.setTextColor(COL_AMBER);
                                 }
                             });
@@ -1271,60 +1051,45 @@ public final class WakeWordActivity extends Activity {
                             continue;
                         }
 
-                        mainHandler.post(new Runnable() {
-                            @Override
-                            public void run() {
-                                stepTv.setText("Обработка образца " + idx + "/3…");
-                                stepTv.setTextColor(COL_ACCENT);
-                            }
-                        });
-                        float[][] emb = enrollEngine.extractEnrollmentTemplate(clip);
-                        if (emb == null || emb.length < 2) {
-                            mainHandler.post(new Runnable() {
-                                @Override
-                                public void run() {
-                                    stepTv.setText("Слишком коротко — скажите чётче «" + phrase + "»");
-                                    stepTv.setTextColor(COL_AMBER);
-                                }
-                            });
-                            SystemClock.sleep(750L);
-                            continue;
-                        }
-
-                        // If already have sample(s), ensure new recording sounds like the same phrase
                         if (!collected.isEmpty()) {
-                            float sim = WakeWordMatcher.scoreAlignedSlice(emb, 0, emb.length, collected.get(0)).fullScore;
-                            if (sim < 0.50f) {
-                                final int simPct = Math.round(sim * 100f);
+                            float sim = WakeWordMatcher.scoreAlignedSlice(
+                                    sample.embeddings, 0, sample.embeddings.length, collected.get(0)).fullScore;
+                            if (sim < 0.54f) {
                                 mainHandler.post(new Runnable() {
                                     @Override
                                     public void run() {
-                                        stepTv.setText("Образец отличается (" + simPct + "%) — повторите " + idx + "/3");
+                                        stepTv.setText("Произнесите так же, как в первый раз (" + idx + " из 3)");
                                         stepTv.setTextColor(COL_CORAL);
                                     }
                                 });
-                                SystemClock.sleep(900L);
+                                SystemClock.sleep(850L);
                                 continue;
                             }
                         }
 
-                        collected.add(emb);
+                        collected.add(sample.embeddings);
+                        if (sample.spectralContour != null) {
+                            collectedSpectral.add(sample.spectralContour);
+                        }
                         GeminiPowerService.performHaptic(WakeWordActivity.this);
                         mainHandler.post(new Runnable() {
                             @Override
                             public void run() {
-                                stepTv.setText("✓ Образец " + idx + " из 3 принят!");
+                                stepTv.setText("✓ Принято (" + idx + " из 3)");
                                 stepTv.setTextColor(COL_GREEN);
                             }
                         });
-                        SystemClock.sleep(550L);
+                        SystemClock.sleep(480L);
                     }
 
                     if (!cancelled.get() && collected.size() == 3) {
                         final float consistency = WakeWordMatcher.computePairwiseConsistency(collected);
                         WakeWordMatcher.TemplateBundle bundle = new WakeWordMatcher.TemplateBundle(
-                                phrase, collected, consistency, System.currentTimeMillis());
+                                phrase, collected, null, null, collectedSpectral,
+                                consistency, System.currentTimeMillis());
                         WakeWordMatcher.saveBundle(CustomWakeWordEngine.getTemplatesFile(WakeWordActivity.this), bundle);
+                        GeminiPowerService.setPrefEnabled(WakeWordActivity.this,
+                                GeminiPowerService.PREF_WAKE_WORD_ECO, true);
                         GeminiPowerService.setPrefEnabled(WakeWordActivity.this,
                                 GeminiPowerService.PREF_WAKE_WORD_ENABLED, true);
                         mainHandler.post(new Runnable() {
@@ -1335,8 +1100,8 @@ public final class WakeWordActivity extends Activity {
                                 WakeWordService.syncState(WakeWordActivity.this);
                                 refreshUiState();
                                 Toast.makeText(WakeWordActivity.this,
-                                        "Готово! «" + phrase + "» активен (точность " + Math.round(consistency * 100f) + "%)",
-                                        Toast.LENGTH_LONG).show();
+                                        "Готово! Можно говорить «" + phrase + "»",
+                                        Toast.LENGTH_SHORT).show();
                             }
                         });
                     } else if (!cancelled.get()) {
@@ -1346,8 +1111,9 @@ public final class WakeWordActivity extends Activity {
                                 dlg.dismiss();
                                 WakeWordService.setEnrollmentPaused(WakeWordActivity.this, false);
                                 Toast.makeText(WakeWordActivity.this,
-                                        "Не удалось записать 3 чётких образца — попробуйте в тихом месте",
+                                        "Попробуйте записать ещё раз в тихом месте",
                                         Toast.LENGTH_LONG).show();
+                                refreshUiState();
                             }
                         });
                     }
@@ -1358,7 +1124,8 @@ public final class WakeWordActivity extends Activity {
                         public void run() {
                             dlg.dismiss();
                             WakeWordService.setEnrollmentPaused(WakeWordActivity.this, false);
-                            Toast.makeText(WakeWordActivity.this, "Ошибка записи: " + t.getMessage(), Toast.LENGTH_LONG).show();
+                            Toast.makeText(WakeWordActivity.this, "Ошибка записи голоса", Toast.LENGTH_LONG).show();
+                            refreshUiState();
                         }
                     });
                 } finally {
@@ -1372,7 +1139,7 @@ public final class WakeWordActivity extends Activity {
         void onLevel(float vadProb, boolean speaking);
     }
 
-    /** Records a single utterance up to 3.5s, auto-stopping ~380ms after speech ends via Silero VAD. */
+    /** Records a single utterance up to 3.5s, auto-stopping ~380ms after speech ends. */
     private short[] recordSingleUtterance(CustomWakeWordEngine engine, AtomicBoolean cancelled, LevelCallback cb) {
         engine.resetStream();
         int minBuf = AudioRecord.getMinBufferSize(
@@ -1389,7 +1156,6 @@ public final class WakeWordActivity extends Activity {
             return null;
         }
 
-        // Max 4.5 seconds wait (up to 140 chunks of 32 ms)
         int maxChunks = 140;
         short[] all = new short[maxChunks * CustomWakeWordEngine.VAD_CHUNK_SAMPLES];
         int totalSamples = 0;
@@ -1418,7 +1184,7 @@ public final class WakeWordActivity extends Activity {
                 if (speaking) {
                     if (!speechStarted) {
                         speechStarted = true;
-                        speechStartOffset = Math.max(0, totalSamples - 2560); // 160ms pre-roll
+                        speechStartOffset = Math.max(0, totalSamples - 2560);
                     }
                     speechChunks++;
                     trailingSilenceChunks = 0;
@@ -1431,7 +1197,7 @@ public final class WakeWordActivity extends Activity {
                 }
                 totalSamples += chunk.length;
                 if (speechStarted && (totalSamples - speechStartOffset) >= 40000) {
-                    break; // max 2.5s utterance
+                    break;
                 }
             }
         } finally {
@@ -1451,7 +1217,6 @@ public final class WakeWordActivity extends Activity {
 
     private void openVivoVoiceWakeupSafe(String action, String fallbackClass) {
         GeminiPowerService.pauseCopilotInterceptTemporarily(90_000L);
-        Toast.makeText(this, "Перехват на паузе 90 с · открываем настройки Vivo", Toast.LENGTH_SHORT).show();
         try {
             Intent i = new Intent(action);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);

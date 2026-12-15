@@ -6,7 +6,13 @@ import ai.onnxruntime.OrtSession;
 import android.content.Context;
 import android.os.SystemClock;
 import android.util.Log;
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
@@ -36,10 +42,12 @@ public final class CustomWakeWordEngine {
     public static final int IDLE_BATCH_CHUNKS = 4;           // 128 ms (7.8 wakeups/s)
     public static final int IDLE_BATCH_SAMPLES = VAD_CHUNK_SAMPLES * IDLE_BATCH_CHUNKS;
     public static final int DEEP_IDLE_BATCH_SAMPLES = VAD_CHUNK_SAMPLES * 8;   // 256 ms (3.9 wakeups/s)
-    public static final int ULTRA_IDLE_BATCH_SAMPLES = VAD_CHUNK_SAMPLES * 16; // 512 ms (1.95 wakeups/s!)
+    public static final int ULTRA_IDLE_BATCH_SAMPLES = VAD_CHUNK_SAMPLES * 16; // 512 ms (1.95 wakeups/s)
+    public static final int SUPER_IDLE_BATCH_SAMPLES = VAD_CHUNK_SAMPLES * 20; // 640 ms (1.56 wakeups/s!)
     public static final long DEEP_IDLE_QUIET_MS = 4_000L;
     public static final long ULTRA_IDLE_QUIET_MS = 15_000L;
-    public static final long STAGE2_IDLE_UNLOAD_MS = 45_000L; // Unload Mel+Emb after 45s of silence
+    public static final long SUPER_IDLE_QUIET_MS = 35_000L;
+    public static final long STAGE2_IDLE_UNLOAD_MS = 30_000L; // Unload Mel+Emb after 30s of silence
 
     public static final int VAD_CONTEXT_SAMPLES = 64;        // 4 ms required by Silero VAD v5
     public static final int STEP_SAMPLES = 1280;             // 80 ms openWakeWord stride
@@ -56,9 +64,20 @@ public final class CustomWakeWordEngine {
     private static final int VAD_HANGOVER_CHUNKS = 14;       // ~448 ms trailing speech window
     private static final int STAGE0_WARMUP_CHUNKS = 6;       // ~192 ms VAD keep-warm after voice burst
     private static final long CONTINUOUS_TALK_BACKOFF_MS = 2800L;
-    private static final long MONOLOGUE_SUSPEND_STAGE2_MS = 7000L; // Pause Mel+Emb during endless TV/chatter!
+    private static final long MONOLOGUE_SUSPEND_STAGE2_MS = 6000L; // Pause Mel+Emb & 4x-decimate VAD during TV/chatter!
     private static final int MIN_SPEAKER_MEAN_SAMPLES = 25;
     private static final long TRIGGER_COOLDOWN_MS = 2600L;
+
+    /** Dual-modal enrollment sample (96d neural embeddings + 16x10 CMVN-MFCC spectral contour). */
+    public static final class EnrollmentSample {
+        public final float[][] embeddings;
+        public final float[][] spectralContour;
+
+        public EnrollmentSample(float[][] embeddings, float[][] spectralContour) {
+            this.embeddings = embeddings;
+            this.spectralContour = spectralContour;
+        }
+    }
 
     public static final class StreamTelemetry {
         public final float vadProb;
@@ -104,11 +123,14 @@ public final class CustomWakeWordEngine {
         }
     }
 
-    /** Pure-JVM adaptive batch-size scheduler (32 ms active -> 128 ms -> 256 ms -> 384 ms ultra idle). */
+    /** Pure-JVM 5-tier adaptive batch-size scheduler (32 -> 128 -> 256 -> 512 -> 640 ms super idle). */
     public static int resolveRecommendedBatchSamples(
             boolean ecoEnabled, boolean speechOrWarmup, long quietElapsedMs) {
         if (!ecoEnabled || speechOrWarmup) {
             return VAD_CHUNK_SAMPLES;
+        }
+        if (quietElapsedMs >= SUPER_IDLE_QUIET_MS) {
+            return SUPER_IDLE_BATCH_SAMPLES;
         }
         if (quietElapsedMs >= ULTRA_IDLE_QUIET_MS) {
             return ULTRA_IDLE_BATCH_SAMPLES;
@@ -179,10 +201,12 @@ public final class CustomWakeWordEngine {
     private int pendingConfirmFrames = 0;
     private float[][] lastTriggeredSequence;
 
-    // Online speaker/room background voice mean vector (Channel-B timbre cancellation)
+    // Online + persisted speaker/room background voice mean vector (Channel-B timbre cancellation)
     private final float[] speakerMeanAccum = new float[WakeWordMatcher.EMB_DIM];
     private final float[] speakerMeanNorm = new float[WakeWordMatcher.EMB_DIM];
     private int speakerMeanSamples = 0;
+    private boolean speakerBaselineDirty = false;
+    private long lastSpeakerSaveMs = 0L;
 
     // Rolling ONNX calls/sec telemetry
     private long onnxSecWindowStartMs = 0L;
@@ -206,7 +230,7 @@ public final class CustomWakeWordEngine {
 
     // Active templates & adaptive background baseline
     private volatile WakeWordMatcher.TemplateBundle activeBundle;
-    private volatile int sensitivity = WakeWordMatcher.SENSITIVITY_BALANCED;
+    private volatile int sensitivity = WakeWordMatcher.SENSITIVITY_STRICT;
     private float bgBaseline = 0.42f;
     private long lastTriggerMs = 0L;
     private float lastMatchScore = 0f;
@@ -315,8 +339,9 @@ public final class CustomWakeWordEngine {
                 reusableVadInputs.put(vadSrName, reusableSrTensor);
 
                 resetStreamStateLocked();
+                loadSpeakerBaselineLocked(appContext);
                 initialized = true;
-                Log.i(TAG, "Initialized Eco KWS v2.1 (Lazy Stage-2, DirectBuffer, 8kHz decimated bandpass, 512ms Ultra Idle)");
+                Log.i(TAG, "Initialized Eco KWS v3 (4-Lock Phonetic+Spectral, Persisted Channel-B, 640ms Super Idle)");
                 return true;
             } catch (Throwable t) {
                 Log.e(TAG, "Failed to initialize KWS ONNX sessions", t);
@@ -392,11 +417,68 @@ public final class CustomWakeWordEngine {
     /** Releases Stage-2 (Mel + Google 96d) ONNX sessions after prolonged quiet idle to save RAM & threads. */
     public void releaseStage2IfIdle(long nowMs) {
         synchronized (lock) {
+            if (speakerBaselineDirty && appContext != null && (nowMs - lastSpeakerSaveMs) >= 180_000L) {
+                saveSpeakerBaselineLocked(appContext, nowMs);
+            }
             if (stage2Loaded && !speechActive && lastStage2UseMs > 0L
                     && (nowMs - lastStage2UseMs) >= STAGE2_IDLE_UNLOAD_MS) {
                 releaseStage2Locked();
-                Log.i(TAG, "Auto-unloaded Stage-2 ONNX sessions after 2 min silence");
+                Log.i(TAG, "Auto-unloaded Stage-2 ONNX sessions after 30s silence");
             }
+        }
+    }
+
+    private static File getSpeakerBaselineFile(Context ctx) {
+        return new File(ctx.getApplicationContext().getFilesDir(), "wakeword_speaker_bg.bin");
+    }
+
+    private void loadSpeakerBaselineLocked(Context ctx) {
+        if (ctx == null || speakerMeanSamples >= MIN_SPEAKER_MEAN_SAMPLES) return;
+        File f = getSpeakerBaselineFile(ctx);
+        if (!f.exists() || f.length() < 4 + WakeWordMatcher.EMB_DIM * 4) return;
+        DataInputStream in = null;
+        try {
+            in = new DataInputStream(new BufferedInputStream(new FileInputStream(f)));
+            int magic = in.readInt();
+            if (magic != 0x53504B31) return; // "SPK1"
+            int count = in.readInt();
+            if (count < MIN_SPEAKER_MEAN_SAMPLES) return;
+            for (int i = 0; i < WakeWordMatcher.EMB_DIM; i++) {
+                float v = in.readFloat();
+                speakerMeanAccum[i] = v;
+                speakerMeanNorm[i] = v;
+            }
+            WakeWordMatcher.l2NormalizeInPlace(speakerMeanNorm);
+            speakerMeanSamples = Math.min(count, 200);
+            speakerBaselineDirty = false;
+        } catch (Throwable ignored) {
+        } finally {
+            closeQuietly(in);
+        }
+    }
+
+    private void saveSpeakerBaselineLocked(Context ctx, long nowMs) {
+        if (ctx == null || speakerMeanSamples < MIN_SPEAKER_MEAN_SAMPLES) return;
+        File f = getSpeakerBaselineFile(ctx);
+        File tmp = new File(f.getAbsolutePath() + ".tmp");
+        DataOutputStream out = null;
+        try {
+            out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(tmp)));
+            out.writeInt(0x53504B31); // "SPK1"
+            out.writeInt(speakerMeanSamples);
+            for (int i = 0; i < WakeWordMatcher.EMB_DIM; i++) {
+                out.writeFloat(speakerMeanAccum[i]);
+            }
+            out.flush();
+            out.close();
+            out = null;
+            if (f.exists()) f.delete();
+            tmp.renameTo(f);
+            speakerBaselineDirty = false;
+            lastSpeakerSaveMs = nowMs;
+        } catch (Throwable ignored) {
+        } finally {
+            closeQuietly(out);
         }
     }
 
@@ -450,6 +532,9 @@ public final class CustomWakeWordEngine {
     }
 
     private void releaseLocked() {
+        if (speakerBaselineDirty && appContext != null) {
+            saveSpeakerBaselineLocked(appContext, SystemClock.elapsedRealtime());
+        }
         initialized = false;
         releaseStage2Locked();
         reusableVadInputs.clear();
@@ -640,10 +725,10 @@ public final class CustomWakeWordEngine {
     }
 
     /**
-     * Extracts a clean, VAD-trimmed neural speech embedding sequence (T x 96) without injecting
-     * artificial zero-silence margins that could distort phrase boundaries.
+     * Extracts BOTH the 96-dim neural embedding sequence AND the 16x10 CMVN-MFCC spectral contour
+     * from a single enrolled recording (zero extra ONNX models or inference calls!).
      */
-    public float[][] extractEnrollmentTemplate(short[] rawPcm) {
+    public EnrollmentSample extractEnrollmentSample(short[] rawPcm) {
         synchronized (lock) {
             if (!initialized || rawPcm == null || rawPcm.length < SAMPLE_RATE / 3) {
                 return null;
@@ -720,8 +805,17 @@ public final class CustomWakeWordEngine {
                     batch[w][f] = mel[base + f];
                 }
             }
-            return runEmbeddingsBatchLocked(batch);
+            float[][] embs = runEmbeddingsBatchLocked(batch);
+            if (embs == null || embs.length < 2) return null;
+            float[][] spectral = WakeWordMatcher.extractSpectralContour(mel, 0, mel.length);
+            return new EnrollmentSample(embs, spectral);
         }
+    }
+
+    /** Legacy wrapper returning only the 96-dim embedding sequence. */
+    public float[][] extractEnrollmentTemplate(short[] rawPcm) {
+        EnrollmentSample s = extractEnrollmentSample(rawPcm);
+        return s != null ? s.embeddings : null;
     }
 
     public StreamTelemetry processStreamBatch(short[] pcm, int sampleCount) {
@@ -772,6 +866,7 @@ public final class CustomWakeWordEngine {
         if (speakerMeanSamples >= MIN_SPEAKER_MEAN_SAMPLES) {
             System.arraycopy(speakerMeanAccum, 0, speakerMeanNorm, 0, WakeWordMatcher.EMB_DIM);
             WakeWordMatcher.l2NormalizeInPlace(speakerMeanNorm);
+            speakerBaselineDirty = true;
         }
     }
 
@@ -840,10 +935,14 @@ public final class CustomWakeWordEngine {
             }
         }
 
-        // ---- STAGE 1: Silero VAD v5 (50% decimated during sustained speech to halve active ONNX CPU!) ----
+        // ---- STAGE 1: Silero VAD v5 (2x decimated during speech, 4x decimated during >6s monologue/TV!) ----
         float vadProb;
+        boolean inMonologueWindow = ecoGateEnabled && speechActive && continuousSpeechStartMs > 0L
+                && (t0 - continuousSpeechStartMs) >= MONOLOGUE_SUSPEND_STAGE2_MS
+                && segmentPeakScore < (threshold - 0.14f);
+        int vadMask = inMonologueWindow ? 3 : 1; // 4x (128 ms) during endless TV/chatter, 2x (64 ms) during speech
         boolean skipVadDecim = ecoGateEnabled && speechActive && hangoverLeft > 2
-                && ((activeVadDecimCounter++ & 1) == 1);
+                && ((activeVadDecimCounter++ & vadMask) != 0);
         if (skipVadDecim) {
             vadProb = lastVadProbCached;
         } else {
@@ -1025,6 +1124,27 @@ public final class CustomWakeWordEngine {
                                 confirmedTrigger = true;
                             } else {
                                 pendingConfirmFrames = 0;
+                            }
+                        }
+
+                        if (confirmedTrigger) {
+                            // Lock 3 — Cross-Modal 10 ms Spectral CMVN-MFCC Verification (< 20 us, runs ONLY on candidate trigger!)
+                            if (bundle.hasSpectralTemplates() && melBufLen >= EMB_WINDOW_FRAMES) {
+                                int spanMel = Math.max(EMB_WINDOW_FRAMES,
+                                        (Math.max(1, dec.bestMatchedSpan) - 1) * EMB_STRIDE_FRAMES + EMB_WINDOW_FRAMES);
+                                int takeMel = Math.min(melBufLen, spanMel);
+                                float[][] liveSpectral = WakeWordMatcher.extractSpectralContour(
+                                        melBuf, melBufLen - takeMel, takeMel);
+                                float specScore = WakeWordMatcher.scoreSpectralTemplates(
+                                        liveSpectral, bundle.spectralTemplates, dtwScratch);
+                                float specFloor = WakeWordMatcher.resolveSpectralFloor(sensitivity);
+                                if (specScore < specFloor) {
+                                    Log.i(TAG, String.format(
+                                            "BLOCKED BY LOCK-3 SPECTRAL MFCC: score=%.3f < floor=%.3f (emb=%.3f)",
+                                            specScore, specFloor, dec.consensusScore));
+                                    confirmedTrigger = false;
+                                    pendingConfirmFrames = 0;
+                                }
                             }
                         }
 

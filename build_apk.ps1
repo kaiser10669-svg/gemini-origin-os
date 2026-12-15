@@ -189,7 +189,12 @@ public final class CustomWakeWordEngine {
     public boolean initialize(android.content.Context c) { return false; }
     public void resetStream() {}
     public void release() {}
+    public static final class EnrollmentSample {
+        public float[][] embeddings;
+        public float[][] spectralContour;
+    }
     public float runVadChunk(short[] p) { return 0f; }
+    public EnrollmentSample extractEnrollmentSample(short[] p) { return null; }
     public float[][] extractEnrollmentTemplate(short[] p) { return null; }
 }
 '@ | Set-Content -Path "$liteSrc\CustomWakeWordEngine.java" -Encoding ASCII
