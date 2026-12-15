@@ -177,7 +177,7 @@ public final class VivoNativeAiHelper {
                         | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
                 try {
                     context.startActivity(directEdit);
-                    L10n.makeToast(context, "Открыто в редакторе Vivo → нажмите «ИИ-ретушь» (офлайн NPU без VPN)", Toast.LENGTH_LONG).show();
+                    L10n.makeToast(context, "Открыто в редакторе Vivo → «ИИ-ретушь». Если ждёт облако — выключите сеть на 5 с, сработает офлайн NPU!", Toast.LENGTH_LONG).show();
                     return;
                 } catch (Throwable ignored) {
                 }

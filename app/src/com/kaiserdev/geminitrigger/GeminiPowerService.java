@@ -1824,6 +1824,9 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                         activeEngine.onScreenOn(fromUserPresent);
                     }
                     WakeWordService.onScreenStateChanged(true);
+                    if (fromUserPresent) {
+                        WakeWordService.onUserUnlocked();
+                    }
                     if ((fromUserPresent || !isKeyguardLockedNow()) && masterEnabledCache) {
                         if (AppUpdateManager.isBackgroundCheckDue(GeminiPowerService.this)) {
                             UpdateNotificationHelper.checkAndNotifyInBackground(GeminiPowerService.this, false);

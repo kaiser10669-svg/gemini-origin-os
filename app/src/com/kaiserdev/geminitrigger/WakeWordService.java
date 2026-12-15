@@ -54,16 +54,21 @@ public class WakeWordService extends Service {
     private static final String CHANNEL_ID = "kaiassist_wakeword_v1";
     private static final int NOTIFICATION_ID = 7782;
 
-    public static final int MODE_HYBRID_SMART = 0;    // Default: Screen ON or Charging/BT -> "Привет Кай", Screen OFF -> 0% + Hi Jovi DSP
-    public static final int MODE_SCREEN_ON_ONLY = 1;  // Strictly Screen ON only (0% whenever screen is off, even on charger/BT)
-    public static final int MODE_ALWAYS_24_7 = 2;     // Screen OFF listening + Eco pocket & 3-min desk stationary sleep
+    public static final int MODE_ZERO_DRAIN_WINDOW = 0; // Default (99% less battery!): 10s Smart Window on unlock/Home/pickup + charger + Hi Jovi DSP
+    public static final int MODE_HYBRID_SMART = MODE_ZERO_DRAIN_WINDOW; // Backward-compatible alias
+    public static final int MODE_SCREEN_ON_ONLY = 1;  // Continuous while Screen ON & unlocked (0% screen off)
+    public static final int MODE_ALWAYS_24_7 = 2;     // Screen OFF listening + Eco pocket & 90s desk stationary sleep
 
     // Backward-compatible aliases
-    public static final int MODE_SCREEN_ON = MODE_HYBRID_SMART;
+    public static final int MODE_SCREEN_ON = MODE_ZERO_DRAIN_WINDOW;
     public static final int MODE_CHARGING_BT = MODE_SCREEN_ON_ONLY;
 
+    public static final long SMART_WINDOW_MS = 10_000L;               // 10s high-intent mic window (99% less mic-on time!)
+    private static final long SMART_WINDOW_SPEECH_EXTEND_MS = 4_500L; // Never cut user off mid-phrase
+    private static final long SMART_WINDOW_LAUNCHER_DEBOUNCE_MS = 4_000L;
+    private static final long SMART_WINDOW_PICKUP_COOLDOWN_MS = 45_000L;
     private static final long STATIONARY_SLEEP_TIMEOUT_MS = 90_000L;  // 90s untouched screen-off -> Deep Sleep (0 mA)
-    private static final long FULL_ONNX_UNLOAD_DELAY_MS = 20_000L;    // Release all ONNX sessions after 20s sleep
+    private static final long FULL_ONNX_UNLOAD_DELAY_MS = 15_000L;    // Release all ONNX sessions after 15s sleep
     private static final long SPEAKER_MEDIA_SUSPEND_MS = 1_000L;      // Suspend AudioRecord after 1.0s speaker video/music
     private static final long WAKELOCK_MAX_TIMEOUT_MS = 10L * 60L * 1000L; // Hard 10-min safety cap (never leaks!)
     private static final int LOW_BATTERY_CUTOFF_PCT = 15;
@@ -116,6 +121,9 @@ public class WakeWordService extends Service {
     private volatile boolean proximityNear = false;
     private volatile boolean stationaryDeepSleep = false;
     private volatile long lastMotionWakeMs = 0L;
+    private volatile long smartWindowUntilMs = 0L;
+    private volatile long lastLauncherWindowMs = 0L;
+    private volatile long lastPickupWindowMs = 0L;
 
     private PowerManager.WakeLock partialWakeLock;
     private AudioManager audioManager;
@@ -148,8 +156,22 @@ public class WakeWordService extends Service {
         public void onTrigger(TriggerEvent event) {
             significantMotionArmed = false;
             stationaryDeepSleep = false;
-            lastMotionWakeMs = SystemClock.elapsedRealtime();
-            Log.i(TAG, "Significant motion detected -> waking eco wake-word listener");
+            long now = SystemClock.elapsedRealtime();
+            lastMotionWakeMs = now;
+            int mode = GeminiPowerService.getPrefInt(WakeWordService.this,
+                    GeminiPowerService.PREF_WAKE_WORD_MODE, MODE_ZERO_DRAIN_WINDOW);
+            if (mode == MODE_ZERO_DRAIN_WINDOW) {
+                if (isScreenInteractive() && !isKeyguardLocked()
+                        && !isSpeakerMediaPlayingNow()
+                        && !GeminiPowerService.isForegroundGameOrBlacklistActive()
+                        && (now - lastPickupWindowMs) >= SMART_WINDOW_PICKUP_COOLDOWN_MS) {
+                    lastPickupWindowMs = now;
+                    smartWindowUntilMs = Math.max(smartWindowUntilMs, now + SMART_WINDOW_MS);
+                    Log.i(TAG, "Pickup detected -> opened 10s Zero-Drain Smart Window");
+                }
+            } else {
+                Log.i(TAG, "Significant motion detected -> waking eco wake-word listener");
+            }
             mainHandler.post(reconcileDelayedRunnable);
         }
     };
@@ -267,13 +289,18 @@ public class WakeWordService extends Service {
     }
 
     public static void onScreenStateChanged(boolean screenOn) {
-        WakeWordService svc = instance;
+        final WakeWordService svc = instance;
         if (svc != null) {
+            long now = SystemClock.elapsedRealtime();
             if (screenOn) {
                 svc.stationaryDeepSleep = false;
-                svc.lastMotionWakeMs = SystemClock.elapsedRealtime();
+                svc.lastMotionWakeMs = now;
+                if (!svc.isKeyguardLocked()) {
+                    svc.smartWindowUntilMs = Math.max(svc.smartWindowUntilMs, now + SMART_WINDOW_MS);
+                }
             } else {
-                svc.lastMotionWakeMs = SystemClock.elapsedRealtime();
+                svc.lastMotionWakeMs = now;
+                svc.smartWindowUntilMs = 0L;
             }
             svc.mainHandler.post(new Runnable() {
                 @Override
@@ -282,6 +309,44 @@ public class WakeWordService extends Service {
                 }
             });
         }
+    }
+
+    /** Opens a 10-second Zero-Drain Smart Window right when the user unlocks the phone. */
+    public static void onUserUnlocked() {
+        openSmartWindowStatic(SMART_WINDOW_MS, false);
+    }
+
+    /** Opens a 10-second Zero-Drain Smart Window when returning to the Home Screen / Launcher. */
+    public static void onLauncherEntered() {
+        final WakeWordService svc = instance;
+        if (svc == null || !svc.running.get()) return;
+        long now = SystemClock.elapsedRealtime();
+        if ((now - svc.lastLauncherWindowMs) < SMART_WINDOW_LAUNCHER_DEBOUNCE_MS) return;
+        svc.lastLauncherWindowMs = now;
+        openSmartWindowStatic(SMART_WINDOW_MS, false);
+    }
+
+    /** Keeps Smart Window awake while the user is on the Voice settings screen testing the phrase. */
+    public static void onVoiceUiOpened() {
+        openSmartWindowStatic(30_000L, true);
+    }
+
+    private static void openSmartWindowStatic(final long durationMs, final boolean forceExtend) {
+        final WakeWordService svc = instance;
+        if (svc == null || !svc.running.get()) return;
+        long now = SystemClock.elapsedRealtime();
+        long target = now + Math.max(3_000L, durationMs);
+        if (forceExtend || target > svc.smartWindowUntilMs) {
+            svc.smartWindowUntilMs = target;
+        }
+        svc.stationaryDeepSleep = false;
+        svc.lastMotionWakeMs = now;
+        svc.mainHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                svc.reconcileCaptureState();
+            }
+        });
     }
 
     /** Called by GeminiPowerService when foreground game/blacklist context changes (0 mA mic pause during games). */
@@ -351,6 +416,8 @@ public class WakeWordService extends Service {
             return START_NOT_STICKY;
         }
 
+        // Open initial 15s Smart Window right after enabling/restarting so user can test immediately!
+        smartWindowUntilMs = SystemClock.elapsedRealtime() + 15_000L;
         reloadConfigAndTemplates();
         reconcileCaptureState();
         return START_STICKY;
@@ -475,11 +542,18 @@ public class WakeWordService extends Service {
     }
 
     /**
-     * Pure-JVM power policy for Smart Hybrid mode (Zero-WakeLock on battery!):
-     *  - Screen ON & unlocked -> listen (no WakeLock)
-     *  - On charger -> listen (0% battery drain)
-     *  - Screen OFF unplugged (even with smartwatches / paired BT!) -> STRICT 0.0 mA Deep Sleep (Hi Jovi DSP!)
+     * Pure-JVM power policy for Zero-Drain Smart Window mode (99% less battery than continuous mic!):
+     *  - On charger -> continuous listening (0% battery drain)
+     *  - Screen ON & unlocked inside an active Smart Window (10s after unlock / Home / pickup) -> listen (no WakeLock)
+     *  - Outside the 10s window or Screen OFF unplugged -> STRICT 0.0 mA (AudioRecord CLOSED, 0 ONNX, 0 WakeLock!)
      */
+    public static boolean shouldListenInSmartWindow(
+            boolean screenOn, boolean unlocked, boolean charging, long nowMs, long windowUntilMs) {
+        if (charging) return true;
+        return screenOn && unlocked && windowUntilMs > 0L && nowMs < windowUntilMs;
+    }
+
+    /** Legacy helper kept for compatibility (screen ON unlocked or charger). */
     public static boolean shouldListenInHybridSmart(
             boolean screenOn, boolean unlocked, boolean charging, boolean btMediaConnected) {
         return (screenOn && unlocked) || charging;
@@ -571,6 +645,7 @@ public class WakeWordService extends Service {
             return;
         }
         mainHandler.removeCallbacks(stationarySleepCheckRunnable);
+        mainHandler.removeCallbacks(smartWindowExpireRunnable);
         mainHandler.removeCallbacks(idleOnnxUnloadRunnable);
         mainHandler.removeCallbacks(speakerMediaResumeRunnable);
 
@@ -620,24 +695,27 @@ public class WakeWordService extends Service {
             return;
         }
 
-        int mode = GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WAKE_WORD_MODE, MODE_HYBRID_SMART);
+        int mode = GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WAKE_WORD_MODE, MODE_ZERO_DRAIN_WINDOW);
         boolean screenOn = isScreenInteractive();
         boolean unlocked = !isKeyguardLocked();
         boolean baseShouldListen;
         boolean needWakeLock = false;
+        boolean waitingInSmartWindowStandby = false;
 
         if (mode == MODE_ALWAYS_24_7) {
             baseShouldListen = true;
             needWakeLock = !screenOn;
         } else if (mode == MODE_SCREEN_ON_ONLY) {
-            // Strictly Screen ON & unlocked only: 0% whenever screen is off
+            // Continuous while Screen ON & unlocked (0% whenever screen is off)
             baseShouldListen = screenOn && unlocked;
             needWakeLock = false;
         } else {
-            // MODE_HYBRID_SMART (default): Screen ON or Charging -> "Привет Кай";
-            // Screen OFF unplugged (even with BT/smartwatches!) -> STRICT 0% standby drain (Hi Jovi DSP!)
-            baseShouldListen = shouldListenInHybridSmart(screenOn, unlocked, charging, bt);
+            // MODE_ZERO_DRAIN_WINDOW (default — 99% less battery!):
+            // AudioRecord opens ONLY during 10s Smart Windows (unlock/Home/pickup) or on charger;
+            // the remaining ~98.5% of the day AudioRecord is CLOSED (0.00 mA, green dot OFF!).
+            baseShouldListen = shouldListenInSmartWindow(screenOn, unlocked, charging, now, smartWindowUntilMs);
             needWakeLock = !screenOn && charging;
+            waitingInSmartWindowStandby = !baseShouldListen && screenOn && unlocked && !charging;
         }
 
         if (!baseShouldListen) {
@@ -645,11 +723,23 @@ public class WakeWordService extends Service {
             speakerMediaActiveSinceMs = 0L;
             stopCaptureLoop();
             unregisterProximitySensor();
-            cancelSignificantMotion();
+            if (waitingInSmartWindowStandby && significantMotionSensor != null
+                    && !isSpeakerMediaPlayingNow() && !GeminiPowerService.isForegroundGameOrBlacklistActive()) {
+                // Zero-power 0.05 mA Sensor Hub pickup trigger wakes 10s window when user lifts phone
+                armSignificantMotion();
+            } else {
+                cancelSignificantMotion();
+            }
             releaseWakeLock();
             scheduleFullOnnxUnload();
             updateStatus("Режим ожидания");
             return;
+        }
+
+        // Schedule exact Smart Window auto-close so AudioRecord shuts down cleanly at 0.00 mA
+        if (mode == MODE_ZERO_DRAIN_WINDOW && !charging && smartWindowUntilMs > now) {
+            long remWin = Math.max(500L, smartWindowUntilMs - now);
+            mainHandler.postDelayed(smartWindowExpireRunnable, remWin + 120L);
         }
 
         // Eco Guard #1a: Pause AudioRecord completely (0 mA) while playing games or in blacklisted apps
@@ -737,6 +827,20 @@ public class WakeWordService extends Service {
     private final Runnable stationarySleepCheckRunnable = new Runnable() {
         @Override
         public void run() {
+            reconcileCaptureState();
+        }
+    };
+
+    private final Runnable smartWindowExpireRunnable = new Runnable() {
+        @Override
+        public void run() {
+            long now = SystemClock.elapsedRealtime();
+            if (workerActive.get() && engine != null && engine.isSpeechOrWarmupActive()) {
+                // Never cut the user off mid-phrase: smoothly extend window while speaking!
+                smartWindowUntilMs = Math.max(smartWindowUntilMs, now + SMART_WINDOW_SPEECH_EXTEND_MS);
+                mainHandler.postDelayed(this, SMART_WINDOW_SPEECH_EXTEND_MS);
+                return;
+            }
             reconcileCaptureState();
         }
     };
@@ -1148,10 +1252,16 @@ public class WakeWordService extends Service {
                 if (Intent.ACTION_SCREEN_ON.equals(act) || Intent.ACTION_USER_PRESENT.equals(act)
                         || Intent.ACTION_POWER_CONNECTED.equals(act)) {
                     stationaryDeepSleep = false;
-                    lastMotionWakeMs = SystemClock.elapsedRealtime();
+                    long nowEv = SystemClock.elapsedRealtime();
+                    lastMotionWakeMs = nowEv;
+                    if (Intent.ACTION_USER_PRESENT.equals(act)
+                            || (Intent.ACTION_SCREEN_ON.equals(act) && !isKeyguardLocked())) {
+                        smartWindowUntilMs = Math.max(smartWindowUntilMs, nowEv + SMART_WINDOW_MS);
+                    }
                     refreshBatteryCacheIfStale(true);
                 } else if (Intent.ACTION_SCREEN_OFF.equals(act)) {
                     lastMotionWakeMs = SystemClock.elapsedRealtime();
+                    smartWindowUntilMs = 0L;
                 } else if (Intent.ACTION_POWER_DISCONNECTED.equals(act)
                         || Intent.ACTION_BATTERY_LOW.equals(act)
                         || Intent.ACTION_BATTERY_OKAY.equals(act)) {

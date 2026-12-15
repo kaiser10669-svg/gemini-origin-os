@@ -747,6 +747,7 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
                 if (!isCurrentlyOnLauncher) {
                     isCurrentlyOnLauncher = true;
                     launcherBecameVisibleMs = nowWin;
+                    com.kaiserdev.geminitrigger.WakeWordService.onLauncherEntered();
                 }
                 if (pill != null) {
                     pill.setAppExcluded(false);

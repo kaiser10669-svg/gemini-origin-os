@@ -201,6 +201,7 @@ public final class CustomWakeWordEngine {
     @'
 package com.kaiserdev.geminitrigger;
 public class WakeWordService {
+    public static final int MODE_ZERO_DRAIN_WINDOW = 0;
     public static final int MODE_HYBRID_SMART = 0;
     public static final int MODE_SCREEN_ON_ONLY = 1;
     public static final int MODE_ALWAYS_24_7 = 2;
@@ -217,6 +218,9 @@ public class WakeWordService {
     public static void syncState(android.content.Context c) {}
     public static void stopServiceSafe(android.content.Context c) {}
     public static void onScreenStateChanged(boolean on) {}
+    public static void onUserUnlocked() {}
+    public static void onLauncherEntered() {}
+    public static void onVoiceUiOpened() {}
     public static void onForegroundContextChanged() {}
 }
 '@ | Set-Content -Path "$liteSrc\WakeWordService.java" -Encoding ASCII

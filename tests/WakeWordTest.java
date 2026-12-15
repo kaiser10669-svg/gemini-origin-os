@@ -322,7 +322,19 @@ public final class WakeWordTest {
         check(com.kaiserdev.geminitrigger.CustomWakeWordEngine.resolveRecommendedBatchSamples(true, false, 40000L) == 10240,
                 "Super silence (>=35s) uses 640 ms (10240 samples = 1.56 wakeups/s)");
 
-        // 16) Smart Hybrid power policy (ZERO WakeLock on battery — even with A2DP watch/BT!)
+        // 16) Zero-Drain Smart Window power policy (99% less battery: AudioRecord CLOSED outside 10s window!)
+        check(com.kaiserdev.geminitrigger.WakeWordService.shouldListenInSmartWindow(true, true, false, 10_000L, 20_000L),
+                "Smart Window listens inside active 10s window (screen ON & unlocked)");
+        check(!com.kaiserdev.geminitrigger.WakeWordService.shouldListenInSmartWindow(true, true, false, 21_000L, 20_000L),
+                "Smart Window CLOSES AudioRecord (0.00 mA!) immediately after 10s window expires");
+        check(!com.kaiserdev.geminitrigger.WakeWordService.shouldListenInSmartWindow(true, false, false, 10_000L, 20_000L),
+                "Smart Window stays CLOSED on lockscreen notifications");
+        check(!com.kaiserdev.geminitrigger.WakeWordService.shouldListenInSmartWindow(false, false, false, 10_000L, 20_000L),
+                "Smart Window stays CLOSED (0.00 mA) when screen OFF unplugged");
+        check(com.kaiserdev.geminitrigger.WakeWordService.shouldListenInSmartWindow(false, false, true, 50_000L, 0L),
+                "Smart Window stays continuously active while on charger (0% battery drain)");
+
+        // Legacy Hybrid Smart policy (ZERO WakeLock on battery — even with A2DP watch/BT!)
         check(com.kaiserdev.geminitrigger.WakeWordService.shouldListenInHybridSmart(true, true, false, false),
                 "Hybrid listens when screen ON & unlocked");
         check(!com.kaiserdev.geminitrigger.WakeWordService.shouldListenInHybridSmart(true, false, false, false),

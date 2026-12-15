@@ -123,12 +123,18 @@ public final class AiCloudDiagnosticsEngine {
                 EndpointProbe pGemini = probeHttpsEndpoint("Gemini Cloud", "gemini.google.com", "https://gemini.google.com/");
                 EndpointProbe pApi = probeHttpsEndpoint("Gemini API", "generativelanguage.googleapis.com", "https://generativelanguage.googleapis.com/");
                 EndpointProbe pGoogle = probeHttpsEndpoint("Google Core", "www.googleapis.com", "https://www.googleapis.com/generate_204");
-                postProgress(cb, "3/3 · Контрольная проверка сети в РФ (kaistudio.ru)...");
+                postProgress(cb, "3/3 · Проверка облака Vivo AI и контрольного узла РФ...");
+                EndpointProbe pVivoAi = probeHttpsEndpoint("Vivo AI Cloud", "api-ai.vivo.com.cn", "https://api-ai.vivo.com.cn/");
+                EndpointProbe pVivoAigc = probeHttpsEndpoint("Vivo AIGC (Ластик)", "aigc.vivo.com.cn", "https://aigc.vivo.com.cn/");
                 EndpointProbe pControl = probeHttpsEndpoint("Контроль РФ", "kaistudio.ru", "https://kaistudio.ru/");
 
                 r.probes.add(pGemini);
                 r.probes.add(pApi);
                 r.probes.add(pGoogle);
+                if (!RomProfile.isColorOs(appCtx)) {
+                    r.probes.add(pVivoAi);
+                    r.probes.add(pVivoAigc);
+                }
                 r.probes.add(pControl);
 
                 // System DNS resolution summary (strictly local / read-only)
@@ -145,7 +151,8 @@ public final class AiCloudDiagnosticsEngine {
                 }
 
                 // 3. Build factual, neutral verdict
-                buildVerdict(r, pGemini, pApi, pControl);
+                buildVerdict(r, pGemini, pApi, pControl, !RomProfile.isColorOs(appCtx) ? pVivoAi : null,
+                        !RomProfile.isColorOs(appCtx) ? pVivoAigc : null);
                 postComplete(cb, r);
             }
         });
@@ -227,7 +234,12 @@ public final class AiCloudDiagnosticsEngine {
         return p;
     }
 
-    private static void buildVerdict(DiagnosticsReport r, EndpointProbe gemini, EndpointProbe api, EndpointProbe control) {
+    private static void buildVerdict(DiagnosticsReport r, EndpointProbe gemini, EndpointProbe api,
+            EndpointProbe control, EndpointProbe vivoAi, EndpointProbe vivoAigc) {
+        String vivoNote = "";
+        if (vivoAi != null && vivoAigc != null && (!vivoAi.tlsOk || !vivoAigc.tlsOk) && control.tlsOk) {
+            vivoNote = "\n\nОблако Vivo AI/Ластик (api-ai.vivo.com.cn / aigc.vivo.com.cn): TCP 443 не отвечает с текущего IP/маршрута (при том что сайт РФ доступен). Для работы без VPN используйте скачанную локальную NPU-модель Vivo (временно выключив сеть Галерее при ретуши) либо встроенную оффлайн-Фотостудию KaiAssist.";
+        }
         if (!control.tlsOk && !gemini.tlsOk) {
             r.verdictTone = 2;
             r.verdictTitle = "Нет стабильного выхода в интернет";
@@ -239,21 +251,21 @@ public final class AiCloudDiagnosticsEngine {
             int code = "geo_block".equals(gemini.errorKind) ? gemini.httpCode : api.httpCode;
             r.verdictTone = 2;
             r.verdictTitle = "Региональное ограничение на стороне сервера (HTTP " + code + ")";
-            r.verdictBody = "Серверы Google отклонили запрос для текущего региона (код " + code + "). Приложение не изменяет регион, системные прокси и сертификаты — убедитесь, что сервис официально поддерживается в вашем регионе.";
+            r.verdictBody = "Серверы Google отклонили запрос для текущего региона (код " + code + "). Приложение не изменяет регион, системные прокси и сертификаты — убедитесь, что сервис официально поддерживается в вашем регионе." + vivoNote;
             return;
         }
 
         if ("rate_limit".equals(gemini.errorKind) || "rate_limit".equals(api.errorKind)) {
             r.verdictTone = 1;
             r.verdictTitle = "Временное ограничение частоты запросов (HTTP 429)";
-            r.verdictBody = "Сервер отвечает, но временно ограничивает частоту запросов (HTTP 429). Попробуйте повторить позже или переключиться между Wi-Fi и мобильной сетью.";
+            r.verdictBody = "Сервер отвечает, но временно ограничивает частоту запросов (HTTP 429). Попробуйте повторить позже или переключиться между Wi-Fi и мобильной сетью." + vivoNote;
             return;
         }
 
         if (r.dnsIssueSuspected || "dns_fail".equals(gemini.errorKind) || "dns_fail".equals(api.errorKind)) {
             r.verdictTone = 1;
             r.verdictTitle = "Сбой разрешения имени на уровне DNS";
-            r.verdictBody = "Домены не разрешаются корректно через текущий системный DNS (" + r.privateDnsHost + "). Попробуйте переключить Частный DNS в режим «Авто» или проверить параметры сети.";
+            r.verdictBody = "Домены не разрешаются корректно через текущий системный DNS (" + r.privateDnsHost + "). Попробуйте переключить Частный DNS в режим «Авто» или проверить параметры сети." + vivoNote;
             return;
         }
 
@@ -261,13 +273,15 @@ public final class AiCloudDiagnosticsEngine {
             String err = !gemini.tlsOk ? gemini.detail : api.detail;
             r.verdictTone = 2;
             r.verdictTitle = "Таймаут или сброс соединения (" + err + ")";
-            r.verdictBody = "Контрольный узел РФ доступен (" + control.detail + "), но соединение с серверами ИИ завершается ошибкой (" + err + "). Причина находится вне приложения (параметры сетевого подключения или системного Частного DNS). Попробуйте переключить DNS в режим «Авто» или проверить другую сеть.";
+            r.verdictBody = "Контрольный узел РФ доступен (" + control.detail + "), но соединение с серверами ИИ завершается ошибкой (" + err + "). Причина находится вне приложения (параметры сетевого подключения или системного Частного DNS). Попробуйте переключить DNS в режим «Авто» или проверить другую сеть." + vivoNote;
             return;
         }
 
-        r.verdictTone = 0;
-        r.verdictTitle = "Серверы отвечают корректно · Конфликтов нет";
-        r.verdictBody = "Gemini Cloud (" + gemini.detail + ") и API (" + api.detail + ") доступны. Приложение не меняет регион, системные прокси и сертификаты.";
+        r.verdictTone = vivoNote.isEmpty() ? 0 : 1;
+        r.verdictTitle = vivoNote.isEmpty()
+                ? "Серверы отвечают корректно · Конфликтов нет"
+                : "Gemini доступен · Облако Vivo AI не отвечает";
+        r.verdictBody = "Gemini Cloud (" + gemini.detail + ") и API (" + api.detail + ") доступны. Приложение не меняет регион, системные прокси и сертификаты." + vivoNote;
     }
 
     private static String describeActiveTransport(Context ctx) {

@@ -516,6 +516,7 @@ public final class ColorOsExecutionEngine implements OemExecutionEngine {
                     handler().postDelayed(unsuppressBottomPillRunnable, 1200L);
                 }
             } else if (isLauncherOrRecentsPackage(pkg)) {
+                com.kaiserdev.geminitrigger.WakeWordService.onLauncherEntered();
                 if (pill != null) {
                     pill.setAppExcluded(false);
                     boolean waitForOverlay = pillAwaitingOverlayAppearance

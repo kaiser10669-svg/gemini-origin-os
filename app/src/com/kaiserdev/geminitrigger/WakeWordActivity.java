@@ -181,6 +181,7 @@ public final class WakeWordActivity extends Activity {
         if (!BuildFlavor.IS_LITE) {
             WakeWordService.setLiveListener(liveListener);
             AiModelManager.addDownloadListener(kwsDownloadCb);
+            WakeWordService.onVoiceUiOpened();
         }
         refreshUiState();
     }
@@ -755,9 +756,9 @@ public final class WakeWordActivity extends Activity {
             });
 
             int mode = GeminiPowerService.getPrefInt(this,
-                    GeminiPowerService.PREF_WAKE_WORD_MODE, WakeWordService.MODE_HYBRID_SMART);
+                    GeminiPowerService.PREF_WAKE_WORD_MODE, WakeWordService.MODE_ZERO_DRAIN_WINDOW);
             populateWrappedChips(modeChipsRow, new String[]{
-                    "Умно (экран и зарядка)", "Только экран", "Всегда"
+                    "Умное окно (0% батареи)", "Пока экран включён", "Всегда"
             }, Math.max(0, Math.min(2, mode)), new ChipSelectListener() {
                 @Override
                 public void onSelect(int idx) {

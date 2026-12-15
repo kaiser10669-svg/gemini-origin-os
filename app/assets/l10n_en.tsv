@@ -2493,6 +2493,9 @@ BlueLM · Кнопка питания (X300 Pro / X500 Pro Max)	BlueLM · Power 
 Режим экономии	Power saver
 Своя фраза	Custom phrase
 Сохранить и записать голос	Save and record voice
+Умное окно (0% батареи)	Smart Window (0% battery)
+Пока экран включён	While screen is on
+Открыто в редакторе Vivo → «ИИ-ретушь». Если ждёт облако — выключите сеть на 5 с, сработает офлайн NPU!	Opened in Vivo Editor → AI Retouch. If it waits on cloud, toggle Airplane/network off for 5s to use offline NPU!
 🚫 Это было ложное — больше не реагировать	🚫 False trigger — remember & ignore
 Ложное срабатывание	False trigger
 Запомнил ложное срабатывание — больше на это не отреагирует	Saved false trigger — it will be ignored from now on
