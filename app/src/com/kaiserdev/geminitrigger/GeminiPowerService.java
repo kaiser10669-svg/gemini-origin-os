@@ -701,6 +701,22 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         }
     };
 
+    private final Runnable homeBadgeRecoveryRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (masterEnabledCache && screenInteractiveCache && !isKeyguardLockedNow()
+                    && IconBadgeEngine.isEnabled(GeminiPowerService.this)
+                    && isActiveRootOnLauncherNow()) {
+                syncHomeBadgesInternal();
+            }
+        }
+    };
+
+    public static boolean isToastWindowClass(String cls) {
+        if (cls == null || cls.isEmpty()) return false;
+        return cls.toLowerCase(java.util.Locale.ROOT).contains("toast");
+    }
+
     public static boolean isRecentsOrOverviewClass(String cls) {
         if (cls == null || cls.isEmpty()) return false;
         String low = cls.toLowerCase(java.util.Locale.ROOT);
@@ -720,8 +736,14 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                 || "com.vivo.nightpearl".equals(pkg)
                 || "com.vivo.fingerprintui".equals(pkg)
                 || "android".equals(pkg)
-                || driver().isSystemOrOverlayPackage(pkg, profile())
-                || (cls != null && cls.toLowerCase(java.util.Locale.ROOT).contains("toast"));
+                || (!getPackageName().equals(pkg) && driver().isSystemOrOverlayPackage(pkg, profile()));
+    }
+
+    private void scheduleHomeBadgeRecoveryChecks() {
+        handler.removeCallbacks(homeBadgeRecoveryRunnable);
+        handler.postDelayed(homeBadgeRecoveryRunnable, 240L);
+        handler.postDelayed(homeBadgeRecoveryRunnable, 620L);
+        handler.postDelayed(homeBadgeRecoveryRunnable, 1180L);
     }
 
     private boolean isActiveRootOnLauncherNow() {
@@ -741,6 +763,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         onLauncherForBadges = onLauncher;
         if (!onLauncher) {
             handler.removeCallbacks(homeBadgeSyncRunnable);
+            handler.removeCallbacks(homeBadgeRecoveryRunnable);
             if (homeBadgeOverlay != null) {
                 homeBadgeOverlay.hideAndDetach();
             }
@@ -1991,6 +2014,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                     onLauncherForBadges = false;
                     lastNonHomeWindowWasShadeOrRecents = false;
                     handler.removeCallbacks(homeBadgeSyncRunnable);
+                    handler.removeCallbacks(homeBadgeRecoveryRunnable);
                     if (homeBadgeOverlay != null) {
                         homeBadgeOverlay.hideAndDetach();
                     }
@@ -2014,9 +2038,9 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                     WakeWordService.onScreenStateChanged(true);
                     if (fromUserPresent) {
                         WakeWordService.onUserUnlocked();
-                        if (masterEnabledCache && IconBadgeEngine.isEnabled(GeminiPowerService.this)
-                                && IconBadgeEngine.hasAnyActiveDisplayBadges(GeminiPowerService.this)) {
-                            scheduleHomeBadgeSync(220L);
+                        if (masterEnabledCache && IconBadgeEngine.isEnabled(GeminiPowerService.this)) {
+                            KaiNotificationListenerService.requestResync();
+                            scheduleHomeBadgeRecoveryChecks();
                         }
                     }
                     if ((fromUserPresent || !isKeyguardLockedNow()) && masterEnabledCache) {
@@ -2109,6 +2133,10 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         }
         applyMasterSwitchStateInternal(masterOn);
         eng.seedInitialForegroundApp();
+        if (masterOn && IconBadgeEngine.isEnabled(this)) {
+            KaiNotificationListenerService.requestResync();
+            scheduleHomeBadgeRecoveryChecks();
+        }
         RemoteProfileManager.syncIfDueAsync(this, false, null);
         OnlineLogManager.flushIfDueAsync(this, false);
         handler.removeCallbacks(svcUpRecoveryFlushRunnable);
@@ -2199,6 +2227,8 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                     homeBadgeOverlay.hideAndDetach();
                 }
                 scheduleHomeBadgeSync(220L);
+                handler.removeCallbacks(homeBadgeRecoveryRunnable);
+                handler.postDelayed(homeBadgeRecoveryRunnable, 540L);
             }
             return;
         }
@@ -2206,27 +2236,35 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                 && (IconBadgeEngine.isEnabled(this) || (homeBadgeOverlay != null && homeBadgeOverlay.isAttached()))) {
             CharSequence clsCs = event.getClassName();
             String cls = clsCs != null ? clsCs.toString() : "";
-            if (!isOwnNonActivityOverlayEvent(pkg, cls) && !"android.widget.Toast".equals(cls)) {
+            if (!isOwnNonActivityOverlayEvent(pkg, cls) && !isToastWindowClass(cls)) {
                 if (driver().isLauncherPackage(pkg) && !isRecentsOrOverviewClass(cls)) {
                     setOnLauncherForBadgesInternal(true, pkg);
                 } else if (isTransientOrSystemBadgeWindow(pkg, cls)) {
                     if (!isActiveRootOnLauncherNow()) {
                         lastNonHomeWindowWasShadeOrRecents = true;
                         setOnLauncherForBadgesInternal(false, "sys:" + pkg);
+                        if (IconBadgeEngine.isEnabled(this) && screenInteractiveCache && !isKeyguardLockedNow()) {
+                            scheduleHomeBadgeRecoveryChecks();
+                        }
                     }
                 } else {
                     lastNonHomeWindowWasShadeOrRecents = driver().isLauncherPackage(pkg)
-                            || driver().isRecentsPackage(pkg);
+                            || driver().isRecentsPackage(pkg)
+                            || getPackageName().equals(pkg);
                     setOnLauncherForBadgesInternal(false, "app:" + pkg + "/" + cls);
+                    if (getPackageName().equals(pkg) && IconBadgeEngine.isEnabled(this)) {
+                        scheduleHomeBadgeRecoveryChecks();
+                    }
                 }
             }
         } else if (evType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
                 && lastNonHomeWindowWasShadeOrRecents
                 && !onLauncherForBadges
                 && screenInteractiveCache
+                && !isKeyguardLockedNow()
                 && IconBadgeEngine.isEnabled(this)
                 && IconBadgeEngine.hasAnyActiveDisplayBadges(this)) {
-            scheduleHomeBadgeSync(170L);
+            scheduleHomeBadgeSync(150L);
         }
         if (chatGpt.isActive()) chatGpt.onWindowEvent(event, pkg);
         engine().onAccessibilityEvent(event, pkg, evType);

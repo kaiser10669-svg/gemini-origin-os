@@ -1182,6 +1182,17 @@ public final class OemDriversAndProfileTest {
                         && !gmsCmd.contains("am set-standby-bucket"),
                 "FCM fix keeps GMS in EXEMPTED (5) and never calls am set-standby-bucket active on GMS");
 
+        // --- 10n. Icon Badges v6.8.4 regressions ---
+        check(com.kaiserdev.geminitrigger.GeminiPowerService.isToastWindowClass("android.widget.Toast")
+                        && com.kaiserdev.geminitrigger.GeminiPowerService.isToastWindowClass("android.widget.Toast$TN"),
+                "Toast window detection ignores Toast overlays cleanly");
+        check(!com.kaiserdev.geminitrigger.GeminiPowerService.isToastWindowClass("com.bbk.launcher2.Launcher"),
+                "Launcher is not classified as Toast window");
+        check(com.kaiserdev.geminitrigger.IconBadgeEngine.DEFAULT_MESSENGER_PKGS.contains("com.maxmessenger")
+                        && com.kaiserdev.geminitrigger.IconBadgeEngine.DEFAULT_MESSENGER_PKGS.contains("org.telegram.messenger")
+                        && com.kaiserdev.geminitrigger.IconBadgeEngine.DEFAULT_MESSENGER_PKGS.contains("ua.itaysonlab.vkx"),
+                "Default badge messengers include MAX (com.maxmessenger), Telegram, and VK X");
+
         System.out.println("ALL " + passed + " ASSERTIONS PASSED!");
     }
 }

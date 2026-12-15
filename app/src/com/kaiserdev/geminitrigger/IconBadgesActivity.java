@@ -87,6 +87,7 @@ public final class IconBadgesActivity extends Activity {
     private TextView masterSubText;
     private TextView grantAccessBtn;
     private Switch smsMuteSwitch;
+    private TextView smsSubText;
     private Switch systemBadgesSwitch;
     private TextView tabActiveBtn;
     private TextView tabAllBtn;
@@ -101,6 +102,7 @@ public final class IconBadgesActivity extends Activity {
             mainHandler.post(new Runnable() {
                 @Override
                 public void run() {
+                    refreshHeaderAndSwitches();
                     renderAppsList();
                 }
             });
@@ -332,7 +334,7 @@ public final class IconBadgesActivity extends Activity {
                                 IconBadgeEngine.setSmsBadgeMuted(IconBadgesActivity.this, checked);
                                 if (checked) {
                                     Toast.makeText(IconBadgesActivity.this,
-                                            "Счётчик СМС сброшен · можно также отключить бейдж в настройках СМС ниже",
+                                            "Счётчик СМС сброшен · если точка осталась, выключите «Системные счётчики» ниже",
                                             Toast.LENGTH_LONG).show();
                                 }
                                 refreshHeaderAndSwitches();
@@ -340,6 +342,12 @@ public final class IconBadgesActivity extends Activity {
                         });
                     }
                 });
+        if (smsRow.getChildAt(0) instanceof LinearLayout) {
+            LinearLayout smsTexts = (LinearLayout) smsRow.getChildAt(0);
+            if (smsTexts.getChildCount() > 1 && smsTexts.getChildAt(1) instanceof TextView) {
+                smsSubText = (TextView) smsTexts.getChildAt(1);
+            }
+        }
         card2.addView(smsRow);
 
         // System global notification_badging toggle
@@ -629,21 +637,38 @@ public final class IconBadgesActivity extends Activity {
             boolean enabled = IconBadgeEngine.isEnabled(this);
             boolean listenerOk = IconBadgeEngine.isNotificationListenerGranted(this);
             boolean a11yOk = GeminiPowerService.instance != null;
+            boolean smsMuted = IconBadgeEngine.isSmsBadgeMuted(this);
+            boolean sysBadgesOn = IconBadgeEngine.isSystemNotificationBadgingEnabled(this);
 
             if (masterSwitch != null) masterSwitch.setChecked(enabled);
-            if (smsMuteSwitch != null) smsMuteSwitch.setChecked(IconBadgeEngine.isSmsBadgeMuted(this));
+            if (smsMuteSwitch != null) smsMuteSwitch.setChecked(smsMuted);
+            if (smsSubText != null) {
+                if (smsMuted && sysBadgesOn) {
+                    smsSubText.setText("На OriginOS 7 родная точка СМС полностью исчезнет после выключения «Системные счётчики Android» ниже или в настройках СМС ↗");
+                    smsSubText.setTextColor(COL_AMBER);
+                } else if (smsMuted) {
+                    smsSubText.setText("Скрыто: системные бейджи выключены, работают только выбранные ниже");
+                    smsSubText.setTextColor(COL_GREEN);
+                } else {
+                    smsSubText.setText("Обнуляет и скрывает надоедливый бейдж на «Сообщениях»");
+                    smsSubText.setTextColor(COL_MUTED);
+                }
+            }
             if (systemBadgesSwitch != null) {
-                systemBadgesSwitch.setChecked(IconBadgeEngine.isSystemNotificationBadgingEnabled(this));
+                systemBadgesSwitch.setChecked(sysBadgesOn);
             }
             if (grantAccessBtn != null) {
                 grantAccessBtn.setVisibility(enabled && !listenerOk ? View.VISIBLE : View.GONE);
             }
             if (statusBadge != null) {
-                if (enabled && listenerOk) {
+                if (enabled && listenerOk && a11yOk) {
                     statusBadge.setText("● Вкл");
                     statusBadge.setTextColor(COL_GREEN);
+                } else if (enabled && !listenerOk) {
+                    statusBadge.setText("Нет увед.");
+                    statusBadge.setTextColor(COL_AMBER);
                 } else if (enabled) {
-                    statusBadge.setText("Нужен доступ");
+                    statusBadge.setText("Нет жестов");
                     statusBadge.setTextColor(COL_AMBER);
                 } else {
                     statusBadge.setText("Выкл");
@@ -652,8 +677,18 @@ public final class IconBadgesActivity extends Activity {
             }
             if (masterSubText != null) {
                 if (enabled && listenerOk && a11yOk) {
-                    masterSubText.setText("Активно · цифры обновляются мгновенно (0% в простое)");
-                    masterSubText.setTextColor(COL_GREEN);
+                    java.util.Map<String, Integer> activeDisp = IconBadgeEngine.getActiveDisplayCounts(this);
+                    if (activeDisp.isEmpty()) {
+                        masterSubText.setText("Активно (0% в простое) · в шторке сейчас 0 непрочитанных у выбранных приложений (нажмите «Проверить» для теста «3»)");
+                        masterSubText.setTextColor(COL_SUB);
+                    } else {
+                        int total = 0;
+                        for (Integer v : activeDisp.values()) {
+                            if (v != null) total += v.intValue();
+                        }
+                        masterSubText.setText("Активно (0% в простое) · непрочитанных в шторке: " + total + " (" + activeDisp.size() + " прил.)");
+                        masterSubText.setTextColor(COL_GREEN);
+                    }
                 } else if (enabled && !listenerOk) {
                     masterSubText.setText("Выдайте доступ к уведомлениям, чтобы считать сообщения");
                     masterSubText.setTextColor(COL_AMBER);

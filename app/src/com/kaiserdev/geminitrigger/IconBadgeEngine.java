@@ -48,6 +48,7 @@ public final class IconBadgeEngine {
     private static final String KEY_ENABLED_PKGS = "enabled_pkgs";
     private static final String KEY_MUTED_PKGS = "muted_pkgs";
     private static final String KEY_INIT_DONE = "defaults_seeded";
+    private static final String KEY_V2_MESSENGERS_SEEDED = "defaults_v2_messengers_seeded";
 
     public static final int STYLE_NUMBER = 0;
     public static final int STYLE_DOT = 1;
@@ -68,6 +69,8 @@ public final class IconBadgeEngine {
             "org.telegram.messenger",
             "org.telegram.messenger.web",
             "org.thunderdog.challegram",
+            "tw.nekomimi.nekogram",
+            "xyz.nextalone.nagram",
             "uz.unnarsx.cherrygram",
             "com.radolyn.ayugram",
             "com.exteragram.messenger",
@@ -75,14 +78,23 @@ public final class IconBadgeEngine {
             "com.whatsapp.w4b",
             "com.vkontakte.android",
             "com.vk.im",
+            "ua.itaysonlab.vkx",
             "com.viber.voip",
             "com.discord",
             "com.instagram.android",
             "com.google.android.gm",
             "ru.yandex.mail",
             "ru.mail.mailapp",
+            "com.maxmessenger",
             "ru.oneme.app"
     ));
+
+    private static final String[] V2_EXTRA_MESSENGERS = {
+            "com.maxmessenger",
+            "ua.itaysonlab.vkx",
+            "tw.nekomimi.nekogram",
+            "xyz.nextalone.nagram"
+    };
 
     /** Pure-JVM notification record for unit-testing exact unread counting & group deduplication. */
     public static final class NotifRecord {
@@ -132,7 +144,27 @@ public final class IconBadgeEngine {
     public static void ensureDefaultsSeeded(Context ctx) {
         if (ctx == null) return;
         SharedPreferences sp = prefs(ctx);
-        if (sp.getBoolean(KEY_INIT_DONE, false)) return;
+        if (sp.getBoolean(KEY_INIT_DONE, false)) {
+            if (!sp.getBoolean(KEY_V2_MESSENGERS_SEEDED, false)) {
+                Set<String> existing = sp.getStringSet(KEY_ENABLED_PKGS, null);
+                Set<String> next = existing != null ? new LinkedHashSet<String>(existing) : new LinkedHashSet<String>();
+                Set<String> muted = sp.getStringSet(KEY_MUTED_PKGS, null);
+                PackageManager pm = ctx.getPackageManager();
+                for (String pkg : V2_EXTRA_MESSENGERS) {
+                    if (muted != null && muted.contains(pkg)) continue;
+                    try {
+                        pm.getApplicationInfo(pkg, 0);
+                        next.add(pkg);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                sp.edit()
+                        .putStringSet(KEY_ENABLED_PKGS, next)
+                        .putBoolean(KEY_V2_MESSENGERS_SEEDED, true)
+                        .apply();
+            }
+            return;
+        }
         Set<String> defaults = new LinkedHashSet<String>();
         PackageManager pm = ctx.getPackageManager();
         for (String pkg : DEFAULT_MESSENGER_PKGS) {
@@ -149,6 +181,7 @@ public final class IconBadgeEngine {
         sp.edit()
                 .putStringSet(KEY_ENABLED_PKGS, defaults)
                 .putBoolean(KEY_INIT_DONE, true)
+                .putBoolean(KEY_V2_MESSENGERS_SEEDED, true)
                 .apply();
     }
 
@@ -497,6 +530,11 @@ public final class IconBadgeEngine {
         if (pkg == null) return 0;
         Integer v = LIVE_COUNTS.get(pkg);
         return v != null ? v.intValue() : 0;
+    }
+
+    /** Returns a snapshot of all raw non-ongoing notification counts currently seen by the listener. */
+    public static Map<String, Integer> getRawLiveCountsSnapshot() {
+        return new LinkedHashMap<String, Integer>(LIVE_COUNTS);
     }
 
     /** Activates a 12-second preview badge ("3") on enabled apps so user can immediately see it on Home! */

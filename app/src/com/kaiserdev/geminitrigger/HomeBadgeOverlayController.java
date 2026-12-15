@@ -257,10 +257,12 @@ public final class HomeBadgeOverlayController {
         if (norm.isEmpty() || norm.length() > 40) return null;
         Integer direct = map.get(norm);
         if (direct != null) return direct;
-        // OriginOS accessibility description sometimes appends ", N unread" or ", уведомление"
-        int comma = norm.indexOf(',');
-        if (comma > 1) {
-            String head = norm.substring(0, comma).trim();
+        // OriginOS accessibility description sometimes appends ", N unread", " · N", or " (N)"
+        int sep = norm.indexOf(',');
+        if (sep < 0) sep = norm.indexOf(" · ");
+        if (sep < 0) sep = norm.indexOf(" (");
+        if (sep > 1) {
+            String head = norm.substring(0, sep).trim();
             Integer c = map.get(head);
             if (c != null) return c;
         }
@@ -297,6 +299,10 @@ public final class HomeBadgeOverlayController {
             putMax(map, "телеграм", count);
         } else if ("org.thunderdog.challegram".equals(pkg)) {
             putMax(map, "telegram x", count);
+        } else if ("tw.nekomimi.nekogram".equals(pkg)) {
+            putMax(map, "nekogram", count);
+        } else if ("xyz.nextalone.nagram".equals(pkg)) {
+            putMax(map, "nagram", count);
         } else if ("com.whatsapp".equals(pkg)) {
             putMax(map, "whatsapp", count);
         } else if ("com.whatsapp.w4b".equals(pkg)) {
@@ -309,6 +315,8 @@ public final class HomeBadgeOverlayController {
         } else if ("com.vk.im".equals(pkg)) {
             putMax(map, "vk мессенджер", count);
             putMax(map, "vk messenger", count);
+        } else if ("ua.itaysonlab.vkx".equals(pkg)) {
+            putMax(map, "vk x", count);
         } else if ("com.google.android.gm".equals(pkg)) {
             putMax(map, "gmail", count);
         } else if ("ru.yandex.mail".equals(pkg)) {
@@ -319,7 +327,7 @@ public final class HomeBadgeOverlayController {
             putMax(map, "почта mail", count);
             putMax(map, "почта mail.ru", count);
             putMax(map, "mail", count);
-        } else if ("ru.oneme.app".equals(pkg)) {
+        } else if ("com.maxmessenger".equals(pkg) || "ru.oneme.app".equals(pkg)) {
             putMax(map, "max", count);
             putMax(map, "макс", count);
         }
