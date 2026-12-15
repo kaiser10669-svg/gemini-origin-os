@@ -1090,6 +1090,98 @@ public final class OemDriversAndProfileTest {
         check(!com.kaiserdev.geminitrigger.GeminiPowerService.isRecentsOrOverviewClass("com.bbk.launcher2.Launcher"),
                 "Real Home Launcher allows badge overlay");
 
+        // 10m. v6.8.3 PushPermissionsEngine & AutoStartAutomationEngine safety / anti-delay guards
+        // 1) Wizard override forces A11Y_MODE_BOOST_ACTIVE even when gestures are paused or app is blacklisted
+        checkEq(com.kaiserdev.geminitrigger.GeminiPowerService.A11Y_MODE_BOOST_ACTIVE,
+                com.kaiserdev.geminitrigger.GeminiPowerService.resolveAccessibilityProfileMode(false, false, true, false, true),
+                "Active AutoStart/BlueLM wizard overrides Master OFF -> BOOST_ACTIVE (FLAG_INCLUDE_NOT_IMPORTANT_VIEWS)");
+        checkEq(com.kaiserdev.geminitrigger.GeminiPowerService.A11Y_MODE_BOOST_ACTIVE,
+                com.kaiserdev.geminitrigger.GeminiPowerService.resolveAccessibilityProfileMode(true, true, true, false, true),
+                "Active AutoStart/BlueLM wizard overrides Blacklisted -> BOOST_ACTIVE");
+
+        // 2) Leaf Switch verifier rejects Vivo's broken outer com.vivo.permissionmanager:id/content wrapper (checked=false always!)
+        check(!com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isReliableLeafToggle(
+                true, "android.widget.Switch", "com.vivo.permissionmanager:id/content", 3, 1138, 1260),
+                "Rejects Vivo outer id/content Switch wrapper with children & full row width");
+        check(!com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isReliableLeafToggle(
+                true, "android.widget.Switch", "com.vivo.permissionmanager:id/content", 0, 1138, 1260),
+                "Rejects Vivo outer id/content Switch wrapper even when childCount=0 (not-important views hidden!)");
+        check(!com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isReliableLeafToggle(
+                true, "android.widget.Switch", "", 1, 141, 1260),
+                "Rejects non-leaf Switch container");
+        check(!com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isReliableLeafToggle(
+                true, "android.widget.Switch", "", 0, 900, 1260),
+                "Rejects full-row-width fake Switch (>45% screen width)");
+        check(com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isReliableLeafToggle(
+                true, "android.widget.Switch", "", 0, 141, 1260),
+                "Accepts real OriginOS 7 inner leaf Switch (childCount=0, width=141/1260)");
+
+        // 3) Autostart & Associated Startup label matchers
+        check(com.kaiserdev.geminitrigger.AutoStartAutomationEngine.matchesAutostartLabel("Автозапуск"),
+                "Matches RU Автозапуск");
+        check(!com.kaiserdev.geminitrigger.AutoStartAutomationEngine.matchesAutostartLabel("Связанный запуск"),
+                "Autostart matcher does NOT confuse Связанный запуск");
+        check(com.kaiserdev.geminitrigger.AutoStartAutomationEngine.matchesAssociatedStartupLabel("Связанный запуск"),
+                "Matches OriginOS 7 RU Связанный запуск");
+        check(com.kaiserdev.geminitrigger.AutoStartAutomationEngine.matchesAssociatedStartupLabel("Associated startup"),
+                "Matches EN Associated startup");
+        check(com.kaiserdev.geminitrigger.AutoStartAutomationEngine.matchesAssociatedStartupLabel("关联启动"),
+                "Matches CN 关联启动");
+        check(!com.kaiserdev.geminitrigger.AutoStartAutomationEngine.matchesAssociatedStartupLabel("Автозапуск"),
+                "Associated startup matcher does NOT match Автозапуск");
+
+        // 4) Stale-window guard protects identical-label transitions (Telegram + Telegram Web)
+        check(com.kaiserdev.geminitrigger.AutoStartAutomationEngine.shouldDeferForStaleWindow(
+                "org.telegram.messenger", "org.telegram.messenger.web", "Telegram", "Telegram", true, true, 500L),
+                "Same-label multi-app transition defers until settle window passes");
+        check(!com.kaiserdev.geminitrigger.AutoStartAutomationEngine.shouldDeferForStaleWindow(
+                "org.telegram.messenger", "org.telegram.messenger.web", "Telegram", "Telegram", true, true, 1000L),
+                "Same-label multi-app transition proceeds after settle window");
+        check(com.kaiserdev.geminitrigger.AutoStartAutomationEngine.shouldDeferForStaleWindow(
+                "com.whatsapp", "org.telegram.messenger", "WhatsApp", "Telegram", true, false, 700L),
+                "Different-label stale window defers while previous app title is still visible");
+
+        // 5) PushPermissionsEngine safety: zero auto-select, UID POST_NOTIFICATION repair, bucket ordering, safe rollback, GMS EXEMPTED
+        com.kaiserdev.geminitrigger.PushPermissionsEngine.AppEntry testEntry =
+                new com.kaiserdev.geminitrigger.PushPermissionsEngine.AppEntry(
+                        "org.telegram.messenger", "Telegram", 10476, true, false,
+                        false, true, false, true, true, false);
+        check(!testEntry.selected, "Priority app is NOT blindly auto-selected on open (no 50-app mass blast)");
+
+        String unlockCmd = com.kaiserdev.geminitrigger.PushPermissionsEngine.buildShellCommandsForPackage(
+                "org.telegram.messenger", 10476,
+                com.kaiserdev.geminitrigger.PushPermissionsEngine.DEFAULT_FLAGS,
+                com.kaiserdev.geminitrigger.PushPermissionsEngine.REVERT_NONE);
+        check(unlockCmd.contains("cmd appops set --uid org.telegram.messenger POST_NOTIFICATION default"),
+                "Unlock clears prior UID-mode POST_NOTIFICATION ignore before granting");
+        check(unlockCmd.indexOf("am set-standby-bucket org.telegram.messenger active")
+                        < unlockCmd.indexOf("cmd deviceidle whitelist +org.telegram.messenger"),
+                "am set-standby-bucket active runs BEFORE deviceidle whitelist + so EXEMPTED (5) wins");
+
+        String safeRevertCmd = com.kaiserdev.geminitrigger.PushPermissionsEngine.buildShellCommandsForPackage(
+                "org.telegram.messenger", 10476,
+                com.kaiserdev.geminitrigger.PushPermissionsEngine.DEFAULT_FLAGS,
+                com.kaiserdev.geminitrigger.PushPermissionsEngine.REVERT_SAFE_ONLY);
+        check(safeRevertCmd.contains("cmd deviceidle whitelist -org.telegram.messenger"),
+                "Safe rollback removes Doze whitelist");
+        check(!safeRevertCmd.contains("pm revoke") && !safeRevertCmd.contains("POST_NOTIFICATION ignore"),
+                "Safe rollback NEVER revokes POST_NOTIFICATIONS or mutes notifications");
+
+        String muteRevertCmd = com.kaiserdev.geminitrigger.PushPermissionsEngine.buildShellCommandsForPackage(
+                "org.telegram.messenger", 10476,
+                com.kaiserdev.geminitrigger.PushPermissionsEngine.DEFAULT_FLAGS,
+                com.kaiserdev.geminitrigger.PushPermissionsEngine.REVERT_FULL_MUTE);
+        check(muteRevertCmd.contains("pm revoke org.telegram.messenger android.permission.POST_NOTIFICATIONS")
+                        && muteRevertCmd.contains("cmd appops set org.telegram.messenger POST_NOTIFICATION ignore"),
+                "Explicit full-mute rollback disables notifications when user chooses it");
+
+        String gmsCmd = com.kaiserdev.geminitrigger.PushPermissionsEngine.buildFcmFixCommandsForPackage(
+                "com.google.android.gms", 10259);
+        check(gmsCmd.contains("cmd deviceidle whitelist +com.google.android.gms")
+                        && gmsCmd.contains("cmd app_hibernation set-state com.google.android.gms false")
+                        && !gmsCmd.contains("am set-standby-bucket"),
+                "FCM fix keeps GMS in EXEMPTED (5) and never calls am set-standby-bucket active on GMS");
+
         System.out.println("ALL " + passed + " ASSERTIONS PASSED!");
     }
 }

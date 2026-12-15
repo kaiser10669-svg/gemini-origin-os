@@ -3,7 +3,8 @@
     [string]$Mode = 'Menu',
     [string]$Serial = '',
     [string]$Packages = '',
-    [switch]$IncludeOverlay
+    [switch]$IncludeOverlay,
+    [switch]$DisableNotifications
 )
 
 $ErrorActionPreference = 'Stop'
@@ -237,7 +238,8 @@ function Unlock-AppBatch {
         [bool]$DoNet = $true,
         [bool]$DoOverlay = $false,
         [bool]$DoFcm = $true,
-        [bool]$Revert = $false
+        [bool]$Revert = $false,
+        [bool]$MuteNotifsOnRevert = $false
     )
     if (-not $Targets -or $Targets.Count -eq 0) {
         Write-Warn 'Список приложений пуст — выполнять нечего.'
@@ -257,8 +259,10 @@ function Unlock-AppBatch {
             if ($Revert) {
                 [void]$cmds.Append("cmd deviceidle whitelist -$p >/dev/null 2>&1; ")
                 [void]$cmds.Append("am set-standby-bucket $p working_set >/dev/null 2>&1; ")
-                [void]$cmds.Append("pm revoke $p android.permission.POST_NOTIFICATIONS >/dev/null 2>&1; ")
-                [void]$cmds.Append("cmd appops set $p POST_NOTIFICATION ignore >/dev/null 2>&1; ")
+                if ($MuteNotifsOnRevert) {
+                    [void]$cmds.Append("pm revoke $p android.permission.POST_NOTIFICATIONS >/dev/null 2>&1; ")
+                    [void]$cmds.Append("cmd appops set $p POST_NOTIFICATION ignore >/dev/null 2>&1; ")
+                }
                 [void]$cmds.Append("cmd appops set $p USE_FULL_SCREEN_INTENT default >/dev/null 2>&1; ")
                 [void]$cmds.Append("cmd appops set $p TURN_SCREEN_ON default >/dev/null 2>&1; ")
                 [void]$cmds.Append("cmd appops set $p SCHEDULE_EXACT_ALARM default >/dev/null 2>&1; ")
@@ -271,6 +275,7 @@ function Unlock-AppBatch {
                 }
             } else {
                 if ($DoNotifs) {
+                    [void]$cmds.Append("cmd appops set --uid $p POST_NOTIFICATION default >/dev/null 2>&1; ")
                     [void]$cmds.Append("pm grant $p android.permission.POST_NOTIFICATIONS >/dev/null 2>&1; ")
                     [void]$cmds.Append("cmd appops set $p POST_NOTIFICATION allow >/dev/null 2>&1; ")
                     [void]$cmds.Append("cmd appops set $p USE_FULL_SCREEN_INTENT allow >/dev/null 2>&1; ")
@@ -279,6 +284,7 @@ function Unlock-AppBatch {
                     [void]$cmds.Append("cmd appops set $p SCHEDULE_EXACT_ALARM allow >/dev/null 2>&1; ")
                 }
                 if ($DoBg) {
+                    [void]$cmds.Append("am set-standby-bucket $p active >/dev/null 2>&1; ")
                     [void]$cmds.Append("cmd deviceidle whitelist +$p >/dev/null 2>&1; ")
                     [void]$cmds.Append("cmd appops set $p RUN_IN_BACKGROUND allow >/dev/null 2>&1; ")
                     [void]$cmds.Append("cmd appops set $p RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1; ")
@@ -286,7 +292,6 @@ function Unlock-AppBatch {
                     [void]$cmds.Append("cmd appops set $p WAKE_LOCK allow >/dev/null 2>&1; ")
                     [void]$cmds.Append("cmd appops set $p AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore >/dev/null 2>&1; ")
                     [void]$cmds.Append("cmd app_hibernation set-state $p false >/dev/null 2>&1; ")
-                    [void]$cmds.Append("am set-standby-bucket $p active >/dev/null 2>&1; ")
                 }
                 if ($DoNet -and $u -ge 10000) {
                     [void]$cmds.Append("cmd netpolicy add restrict-background-whitelist $u >/dev/null 2>&1; ")
@@ -316,7 +321,7 @@ function Unlock-AppBatch {
                 [void]$fcmCmd.Append("cmd appops set $fpkg RUN_IN_BACKGROUND allow >/dev/null 2>&1; ")
                 [void]$fcmCmd.Append("cmd appops set $fpkg RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1; ")
                 [void]$fcmCmd.Append("cmd appops set $fpkg WAKE_LOCK allow >/dev/null 2>&1; ")
-                [void]$fcmCmd.Append("am set-standby-bucket $fpkg active >/dev/null 2>&1; ")
+                [void]$fcmCmd.Append("cmd app_hibernation set-state $fpkg false >/dev/null 2>&1; ")
                 if ($fuid -ge 10000) {
                     [void]$fcmCmd.Append("cmd netpolicy add restrict-background-whitelist $fuid >/dev/null 2>&1; ")
                     [void]$fcmCmd.Append("cmd netpolicy add app-idle-whitelist $fuid >/dev/null 2>&1; ")
@@ -479,7 +484,7 @@ try {
             $picked = @(Select-AppsInteractive $allApps)
         }
         if ($picked.Count -gt 0) {
-            Unlock-AppBatch -Targets $picked -Revert $true
+            Unlock-AppBatch -Targets $picked -Revert $true -MuteNotifsOnRevert:$DisableNotifications
         } else {
             Write-Warn 'Приложения не выбраны.'
         }
@@ -528,7 +533,8 @@ try {
             '4' {
                 $picked = @(Select-AppsInteractive $allApps)
                 if ($picked.Count -gt 0) {
-                    Unlock-AppBatch -Targets $picked -Revert $true
+                    $muteAns = (Read-Host '  Также полностью отключить уведомления у выбранных? [y/N — по умолчанию НЕТ, увед. сохранятся]').Trim().ToLowerInvariant() -eq 'y'
+                    Unlock-AppBatch -Targets $picked -Revert $true -MuteNotifsOnRevert:$muteAns
                     $allApps = Get-InstalledAppsAudit
                 }
             }

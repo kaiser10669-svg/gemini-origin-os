@@ -630,6 +630,10 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
     public static void refreshAccessibilityProfileNow() {
         final GeminiPowerService svc = instance;
         if (svc == null) return;
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            svc.refreshAccessibilityProfileInternal();
+            return;
+        }
         svc.handler.post(new Runnable() {
             @Override
             public void run() {
@@ -1735,6 +1739,18 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
      */
     public static int resolveAccessibilityProfileMode(
             boolean masterOn, boolean blacklisted, boolean screenOn, boolean boostActive) {
+        return resolveAccessibilityProfileMode(masterOn, blacklisted, screenOn, boostActive, false);
+    }
+
+    /**
+     * Explicit user-initiated automation wizards (e.g. AutoStart / BlueLM setup) MUST always receive
+     * A11Y_MODE_BOOST_ACTIVE (with FLAG_INCLUDE_NOT_IMPORTANT_VIEWS + FLAG_REPORT_VIEW_IDS), even
+     * if gestures are paused or an app is blacklisted — otherwise OriginOS SoftPermissionDetailActivity
+     * hides the real inner leaf Switch and exposes only the broken outer wrapper (checked=false!).
+     */
+    public static int resolveAccessibilityProfileMode(
+            boolean masterOn, boolean blacklisted, boolean screenOn, boolean boostActive, boolean wizardActive) {
+        if (wizardActive) return A11Y_MODE_BOOST_ACTIVE;
         if (!masterOn) return A11Y_MODE_OFF;
         if (blacklisted) return A11Y_MODE_BLACKLISTED;
         if (boostActive) return A11Y_MODE_BOOST_ACTIVE;
@@ -1775,8 +1791,9 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
     }
 
     private void applyDynamicAccessibilityProfile(boolean masterOn, boolean blacklisted) {
+        boolean wizardActive = AutoStartAutomationEngine.isActive() || BlueLmPowerWakeupEngine.isActive();
         boolean boost = masterOn && !blacklisted && isAccessibilityBoostActiveNow();
-        int targetMode = resolveAccessibilityProfileMode(masterOn, blacklisted, screenInteractiveCache, boost);
+        int targetMode = resolveAccessibilityProfileMode(masterOn, blacklisted, screenInteractiveCache, boost, wizardActive);
         boolean wantScroll = (targetMode == A11Y_MODE_ECO_IDLE
                 && onLauncherForBadges
                 && IconBadgeEngine.isEnabled(this)
@@ -2165,6 +2182,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         String pkg = pkgCs != null ? pkgCs.toString() : "";
         if (AutoStartAutomationEngine.isActive()) {
             AutoStartAutomationEngine.onAccessibilityEvent(this, event, pkg);
+            return;
         }
         if (BlueLmPowerWakeupEngine.isActive()) {
             BlueLmPowerWakeupEngine.onAccessibilityEvent(this, event, pkg);

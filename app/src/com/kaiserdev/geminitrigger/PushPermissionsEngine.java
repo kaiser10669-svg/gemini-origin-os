@@ -27,18 +27,31 @@ import java.util.regex.Pattern;
  * Scans all user-launchable apps, audits live Doze / Notification / NetPolicy health, and applies
  * batched sanctioned Android shell policies (via Shizuku) or exports an exact ADB script for PC.
  */
-final class PushPermissionsEngine {
-    static final int FLAG_NOTIFS = 1;
-    static final int FLAG_BACKGROUND = 1 << 1;
-    static final int FLAG_NETWORK = 1 << 2;
-    static final int FLAG_OVERLAY = 1 << 3;
-    static final int FLAG_FIX_FCM = 1 << 4;
-    static final int FLAG_AUTOSTART = 1 << 5;
+public final class PushPermissionsEngine {
+    public static final int FLAG_NOTIFS = 1;
+    public static final int FLAG_BACKGROUND = 1 << 1;
+    public static final int FLAG_NETWORK = 1 << 2;
+    public static final int FLAG_OVERLAY = 1 << 3;
+    public static final int FLAG_FIX_FCM = 1 << 4;
+    public static final int FLAG_AUTOSTART = 1 << 5;
 
-    static final int DEFAULT_FLAGS = FLAG_NOTIFS | FLAG_BACKGROUND | FLAG_NETWORK | FLAG_FIX_FCM | FLAG_AUTOSTART;
+    public static final int REVERT_NONE = 0;
+    /** Safe rollback: removes KaiAssist Doze/NetPolicy/background overrides WITHOUT revoking notifications or Autostart. */
+    public static final int REVERT_SAFE_ONLY = 1;
+    /** Explicit destructive mute: removes Doze/NetPolicy AND revokes POST_NOTIFICATIONS + sets POST_NOTIFICATION ignore. */
+    public static final int REVERT_FULL_MUTE = 2;
+
+    public static final int DEFAULT_FLAGS = FLAG_NOTIFS | FLAG_BACKGROUND | FLAG_NETWORK | FLAG_FIX_FCM | FLAG_AUTOSTART;
 
     private static final ExecutorService EXEC = Executors.newSingleThreadExecutor();
-    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static Handler mainHandler;
+
+    private static Handler mainHandler() {
+        if (mainHandler == null) {
+            mainHandler = new Handler(Looper.getMainLooper());
+        }
+        return mainHandler;
+    }
     private static final Pattern PKG_VALID = Pattern.compile("^[a-zA-Z0-9._]+$");
 
     /** Curated high-priority push apps (messengers, mail, banks, smart home, watches, delivery, VPN, AI). */
@@ -78,23 +91,23 @@ final class PushPermissionsEngine {
             "app.source.getcontact", "com.turbo.alarm"
     ));
 
-    static final class AppEntry {
-        final String pkg;
-        final String label;
-        final int uid;
-        final boolean priority;
-        final boolean systemApp;
-        boolean dozeExempt;
-        boolean notifGranted;
-        boolean netWhitelisted;
-        boolean shizukuAudited;
-        boolean autostartAudited;
-        boolean autostartAllowed;
-        boolean selected;
+    public static final class AppEntry {
+        public final String pkg;
+        public final String label;
+        public final int uid;
+        public final boolean priority;
+        public final boolean systemApp;
+        public boolean dozeExempt;
+        public boolean notifGranted;
+        public boolean netWhitelisted;
+        public boolean shizukuAudited;
+        public boolean autostartAudited;
+        public boolean autostartAllowed;
+        public boolean selected;
 
-        AppEntry(String pkg, String label, int uid, boolean priority, boolean systemApp,
-                 boolean dozeExempt, boolean notifGranted, boolean netWhitelisted, boolean shizukuAudited,
-                 boolean autostartAudited, boolean autostartAllowed) {
+        public AppEntry(String pkg, String label, int uid, boolean priority, boolean systemApp,
+                        boolean dozeExempt, boolean notifGranted, boolean netWhitelisted, boolean shizukuAudited,
+                        boolean autostartAudited, boolean autostartAllowed) {
             this.pkg = pkg;
             this.label = label;
             this.uid = uid;
@@ -106,7 +119,8 @@ final class PushPermissionsEngine {
             this.shizukuAudited = shizukuAudited;
             this.autostartAudited = autostartAudited;
             this.autostartAllowed = autostartAllowed;
-            this.selected = priority && !isFullyUnlocked();
+            // Never blindly auto-select 50 apps on screen open (prevents accidental mass-modification of already-working apps).
+            this.selected = false;
         }
 
         boolean isFullyUnlocked() {
@@ -198,7 +212,7 @@ final class PushPermissionsEngine {
             boolean fcmOk = dozePkgs.contains("com.google.android.gms")
                     || (pmgr != null && safeIsIgnoringBattery(pmgr, "com.google.android.gms"));
 
-            MAIN.post(() -> {
+            mainHandler().post(() -> {
                 if (cb != null) cb.onScanned(result, shizukuReady, fcmOk);
             });
         });
@@ -270,27 +284,41 @@ final class PushPermissionsEngine {
     }
 
     static String buildShellCommandsForApp(AppEntry app, int flags, boolean revert) {
-        if (app == null || app.pkg == null || !PKG_VALID.matcher(app.pkg).matches()) return "";
-        String p = app.pkg;
+        return buildShellCommandsForApp(app, flags, revert ? REVERT_SAFE_ONLY : REVERT_NONE);
+    }
+
+    static String buildShellCommandsForApp(AppEntry app, int flags, int revertMode) {
+        if (app == null) return "";
+        return buildShellCommandsForPackage(app.pkg, app.uid, flags, revertMode);
+    }
+
+    /** Pure-JVM shell command builder for PushPermissionsEngine (unit-tested for safety & ordering). */
+    public static String buildShellCommandsForPackage(String pkg, int uid, int flags, int revertMode) {
+        if (pkg == null || !PKG_VALID.matcher(pkg).matches()) return "";
+        String p = pkg;
         StringBuilder sb = new StringBuilder();
-        if (revert) {
+        if (revertMode != REVERT_NONE) {
             sb.append("cmd deviceidle whitelist -").append(p).append(" >/dev/null 2>&1; ");
             sb.append("am set-standby-bucket ").append(p).append(" working_set >/dev/null 2>&1; ");
-            sb.append("pm revoke ").append(p).append(" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1; ");
-            sb.append("cmd appops set ").append(p).append(" POST_NOTIFICATION ignore >/dev/null 2>&1; ");
+            if (revertMode == REVERT_FULL_MUTE) {
+                sb.append("pm revoke ").append(p).append(" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1; ");
+                sb.append("cmd appops set ").append(p).append(" POST_NOTIFICATION ignore >/dev/null 2>&1; ");
+            }
             sb.append("cmd appops set ").append(p).append(" USE_FULL_SCREEN_INTENT default >/dev/null 2>&1; ");
             sb.append("cmd appops set ").append(p).append(" TURN_SCREEN_ON default >/dev/null 2>&1; ");
             sb.append("cmd appops set ").append(p).append(" SCHEDULE_EXACT_ALARM default >/dev/null 2>&1; ");
             sb.append("cmd appops set ").append(p).append(" RUN_IN_BACKGROUND default >/dev/null 2>&1; ");
             sb.append("cmd appops set ").append(p).append(" RUN_ANY_IN_BACKGROUND default >/dev/null 2>&1; ");
             sb.append("cmd appops set ").append(p).append(" AUTO_REVOKE_PERMISSIONS_IF_UNUSED default >/dev/null 2>&1; ");
-            if (app.uid >= 10000) {
-                sb.append("cmd netpolicy remove restrict-background-whitelist ").append(app.uid).append(" >/dev/null 2>&1; ");
-                sb.append("cmd netpolicy remove app-idle-whitelist ").append(app.uid).append(" >/dev/null 2>&1; ");
+            if (uid >= 10000) {
+                sb.append("cmd netpolicy remove restrict-background-whitelist ").append(uid).append(" >/dev/null 2>&1; ");
+                sb.append("cmd netpolicy remove app-idle-whitelist ").append(uid).append(" >/dev/null 2>&1; ");
             }
             return sb.toString();
         }
         if ((flags & FLAG_NOTIFS) != 0) {
+            // Clear any prior UID-mode POST_NOTIFICATION ignore (e.g. from earlier destructive revert) BEFORE granting!
+            sb.append("cmd appops set --uid ").append(p).append(" POST_NOTIFICATION default >/dev/null 2>&1; ");
             sb.append("pm grant ").append(p).append(" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1; ");
             sb.append("cmd appops set ").append(p).append(" POST_NOTIFICATION allow >/dev/null 2>&1; ");
             sb.append("cmd appops set ").append(p).append(" USE_FULL_SCREEN_INTENT allow >/dev/null 2>&1; ");
@@ -299,6 +327,8 @@ final class PushPermissionsEngine {
             sb.append("cmd appops set ").append(p).append(" SCHEDULE_EXACT_ALARM allow >/dev/null 2>&1; ");
         }
         if ((flags & FLAG_BACKGROUND) != 0) {
+            // Set active bucket BEFORE adding to Doze whitelist so EXEMPTED (5) always takes final precedence!
+            sb.append("am set-standby-bucket ").append(p).append(" active >/dev/null 2>&1; ");
             sb.append("cmd deviceidle whitelist +").append(p).append(" >/dev/null 2>&1; ");
             sb.append("cmd appops set ").append(p).append(" RUN_IN_BACKGROUND allow >/dev/null 2>&1; ");
             sb.append("cmd appops set ").append(p).append(" RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1; ");
@@ -306,16 +336,31 @@ final class PushPermissionsEngine {
             sb.append("cmd appops set ").append(p).append(" WAKE_LOCK allow >/dev/null 2>&1; ");
             sb.append("cmd appops set ").append(p).append(" AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore >/dev/null 2>&1; ");
             sb.append("cmd app_hibernation set-state ").append(p).append(" false >/dev/null 2>&1; ");
-            sb.append("am set-standby-bucket ").append(p).append(" active >/dev/null 2>&1; ");
         }
-        if ((flags & FLAG_NETWORK) != 0 && app.uid >= 10000) {
-            sb.append("cmd netpolicy add restrict-background-whitelist ").append(app.uid).append(" >/dev/null 2>&1; ");
-            sb.append("cmd netpolicy add app-idle-whitelist ").append(app.uid).append(" >/dev/null 2>&1; ");
+        if ((flags & FLAG_NETWORK) != 0 && uid >= 10000) {
+            sb.append("cmd netpolicy add restrict-background-whitelist ").append(uid).append(" >/dev/null 2>&1; ");
+            sb.append("cmd netpolicy add app-idle-whitelist ").append(uid).append(" >/dev/null 2>&1; ");
         }
         if ((flags & FLAG_OVERLAY) != 0) {
             sb.append("cmd appops set ").append(p).append(" SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1; ");
             sb.append("cmd appops set ").append(p).append(" PICTURE_IN_PICTURE allow >/dev/null 2>&1; ");
             sb.append("cmd appops set ").append(p).append(" ACCESS_RESTRICTED_SETTINGS allow >/dev/null 2>&1; ");
+        }
+        return sb.toString();
+    }
+
+    /** Pure-JVM FCM channel command builder: keeps GMS/GSF in EXEMPTED (5) and never downgrades them to active (10). */
+    public static String buildFcmFixCommandsForPackage(String pkg, int uid) {
+        if (pkg == null || !PKG_VALID.matcher(pkg).matches()) return "";
+        StringBuilder sb = new StringBuilder();
+        sb.append("cmd deviceidle whitelist +").append(pkg).append(" >/dev/null 2>&1; ");
+        sb.append("cmd appops set ").append(pkg).append(" RUN_IN_BACKGROUND allow >/dev/null 2>&1; ");
+        sb.append("cmd appops set ").append(pkg).append(" RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1; ");
+        sb.append("cmd appops set ").append(pkg).append(" WAKE_LOCK allow >/dev/null 2>&1; ");
+        sb.append("cmd app_hibernation set-state ").append(pkg).append(" false >/dev/null 2>&1; ");
+        if (uid >= 10000) {
+            sb.append("cmd netpolicy add restrict-background-whitelist ").append(uid).append(" >/dev/null 2>&1; ");
+            sb.append("cmd netpolicy add app-idle-whitelist ").append(uid).append(" >/dev/null 2>&1; ");
         }
         return sb.toString();
     }
@@ -327,15 +372,7 @@ final class PushPermissionsEngine {
             try {
                 ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
                 if (ai == null || !ai.enabled) continue;
-                sb.append("cmd deviceidle whitelist +").append(pkg).append(" >/dev/null 2>&1; ");
-                sb.append("cmd appops set ").append(pkg).append(" RUN_IN_BACKGROUND allow >/dev/null 2>&1; ");
-                sb.append("cmd appops set ").append(pkg).append(" RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1; ");
-                sb.append("cmd appops set ").append(pkg).append(" WAKE_LOCK allow >/dev/null 2>&1; ");
-                sb.append("am set-standby-bucket ").append(pkg).append(" active >/dev/null 2>&1; ");
-                if (ai.uid >= 10000) {
-                    sb.append("cmd netpolicy add restrict-background-whitelist ").append(ai.uid).append(" >/dev/null 2>&1; ");
-                    sb.append("cmd netpolicy add app-idle-whitelist ").append(ai.uid).append(" >/dev/null 2>&1; ");
-                }
+                sb.append(buildFcmFixCommandsForPackage(pkg, ai.uid));
             } catch (Throwable ignored) {}
         }
         return sb.toString();
@@ -343,7 +380,8 @@ final class PushPermissionsEngine {
 
     /** Executes all selected unlocks in clean Shizuku shell batches (fast, zero process spam). */
     static void applyAsync(final Context context, final List<AppEntry> targets, final int flags,
-                           final boolean revert, final ActionCallback cb) {
+                           final int revertMode, final ActionCallback cb) {
+        final boolean revert = (revertMode != REVERT_NONE);
         final Context appCtx = context.getApplicationContext();
         EXEC.execute(() -> {
             ShizukuHelper.tryRequestBinderSync(appCtx);
@@ -367,7 +405,7 @@ final class PushPermissionsEngine {
                 postProgress(cb, (revert ? "Сброс (" : "Разблокировка (") + end + "/" + targets.size() + "): " + firstName + "…");
                 StringBuilder batch = new StringBuilder();
                 for (int i = start; i < end; i++) {
-                    batch.append(buildShellCommandsForApp(targets.get(i), flags, revert));
+                    batch.append(buildShellCommandsForApp(targets.get(i), flags, revertMode));
                 }
                 if (batch.length() == 0) continue;
                 batch.append("true");
@@ -415,8 +453,11 @@ final class PushPermissionsEngine {
             String summary;
             if (revert) {
                 int removedDoze = targets.size() - verifiedDoze;
-                summary = "Сброс выполнен (" + done + "/" + targets.size()
-                        + "). Снято с Doze: " + removedDoze + "/" + targets.size() + " · Уведомления отключены.";
+                summary = (revertMode == REVERT_FULL_MUTE)
+                        ? ("Сброс выполнен (" + done + "/" + targets.size()
+                                + "). Снято с Doze: " + removedDoze + "/" + targets.size() + " · Уведомления отключены.")
+                        : ("Стандарт восстановлен (" + done + "/" + targets.size()
+                                + "). Снято с Doze: " + removedDoze + "/" + targets.size() + " · Уведомления сохранены.");
             } else {
                 StringBuilder s = new StringBuilder();
                 s.append("Подтверждено системой: ");
@@ -462,10 +503,10 @@ final class PushPermissionsEngine {
     }
 
     private static void postProgress(ActionCallback cb, String msg) {
-        if (cb != null) MAIN.post(() -> cb.onProgress(msg));
+        if (cb != null) mainHandler().post(() -> cb.onProgress(msg));
     }
 
     private static void postComplete(ActionCallback cb, boolean ok, int count, String msg) {
-        if (cb != null) MAIN.post(() -> cb.onComplete(ok, count, msg));
+        if (cb != null) mainHandler().post(() -> cb.onComplete(ok, count, msg));
     }
 }

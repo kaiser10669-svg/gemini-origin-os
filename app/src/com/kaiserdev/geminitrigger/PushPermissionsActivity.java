@@ -461,7 +461,7 @@ public final class PushPermissionsActivity extends Activity {
         });
 
         TextView tvAsTitle = new TextView(this);
-        tvAsTitle.setText("Автозапуск " + RomProfile.getOsShortLabel(this) + " (1 клик)");
+        tvAsTitle.setText("Автозапуск + Связанный (" + RomProfile.getOsShortLabel(this) + ")");
         tvAsTitle.setTextSize(12f);
         tvAsTitle.setTypeface(AppTypography.semiBold(this));
         tvAsTitle.setTextColor(COL_INK);
@@ -473,12 +473,25 @@ public final class PushPermissionsActivity extends Activity {
         chipAutostart.addView(tvAutostartBadge);
         modulesBody.addView(chipAutostart);
 
-        // Batch Selection, OEM Autostart & Reset inside the drawer
+        // Batch Selection, OEM Autostart & Background Power inside the drawer
         LinearLayout quickRow1 = new LinearLayout(this);
         quickRow1.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams qr1Lp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
         qr1Lp.topMargin = dp(8);
         quickRow1.setLayoutParams(qr1Lp);
+
+        TextView btnSelectPrio = createSmallActionPill("Важные ★", COL_GREEN);
+        btnSelectPrio.setGravity(Gravity.CENTER);
+        btnSelectPrio.setOnClickListener(v -> {
+            GeminiPowerService.performHaptic(this);
+            for (PushPermissionsEngine.AppEntry e : visibleApps) {
+                if (e.priority) e.selected = true;
+            }
+            if (adapter != null) adapter.notifyDataSetChanged();
+            updateBottomButtons();
+        });
+        quickRow1.addView(btnSelectPrio, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f));
+        quickRow1.addView(new View(this), new LinearLayout.LayoutParams(dp(7), 1));
 
         TextView btnSelectVisible = createSmallActionPill("Выбрать все", COL_ACCENT);
         btnSelectVisible.setGravity(Gravity.CENTER);
@@ -522,14 +535,29 @@ public final class PushPermissionsActivity extends Activity {
         quickRow2.addView(btnAutostart, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f));
         quickRow2.addView(new View(this), new LinearLayout.LayoutParams(dp(7), 1));
 
+        TextView btnBgPower = createSmallActionPill("Питание в фоне ↗", COL_ACCENT);
+        btnBgPower.setGravity(Gravity.CENTER);
+        btnBgPower.setOnClickListener(v -> {
+            GeminiPowerService.performHaptic(this);
+            openOemBackgroundPowerManager();
+        });
+        quickRow2.addView(btnBgPower, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f));
+        modulesBody.addView(quickRow2);
+
+        LinearLayout quickRow3 = new LinearLayout(this);
+        quickRow3.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams qr3Lp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        qr3Lp.topMargin = dp(7);
+        quickRow3.setLayoutParams(qr3Lp);
+
         btnReset = createSmallActionPill("↺ Сбросить выбранные", COL_SUB);
         btnReset.setGravity(Gravity.CENTER);
         btnReset.setOnClickListener(v -> {
             GeminiPowerService.performHaptic(this);
             onResetClicked();
         });
-        quickRow2.addView(btnReset, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f));
-        modulesBody.addView(quickRow2);
+        quickRow3.addView(btnReset, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        modulesBody.addView(quickRow3);
 
         modCard.addView(modulesBody);
         rootLayout.addView(modCard);
@@ -901,7 +929,7 @@ public final class PushPermissionsActivity extends Activity {
         }
         boolean onActiveTab = (filterMode == FILTER_ACTIVE);
         if (onActiveTab) {
-            btnApply.setText(busy ? "Отмена защиты…" : ("Отменить (" + sel + ")"));
+            btnApply.setText(busy ? "Сброс защиты…" : ("Снять защиту (" + sel + ")"));
             btnApply.setTextColor(0xFFFFFFFF);
             btnApply.setBackground(roundRect(COL_CORAL, 0, 0, 14));
         } else {
@@ -956,7 +984,7 @@ public final class PushPermissionsActivity extends Activity {
             return;
         }
 
-        runUnlockJob(targets, false);
+        runUnlockJob(targets, PushPermissionsEngine.REVERT_NONE);
     }
 
     private void onResetClicked() {
@@ -966,8 +994,12 @@ public final class PushPermissionsActivity extends Activity {
             L10n.makeToast(this, "Отметьте приложения для сброса", Toast.LENGTH_SHORT).show();
             return;
         }
-        boolean shizukuOk = ShizukuHelper.getState(this) == ShizukuHelper.State.READY;
-        boolean a11yOk = AutoStartAutomationEngine.canRun(this);
+        showResetChoiceModal(targets);
+    }
+
+    private void showResetChoiceModal(final List<PushPermissionsEngine.AppEntry> targets) {
+        final boolean shizukuOk = ShizukuHelper.getState(this) == ShizukuHelper.State.READY;
+        final boolean a11yOk = AutoStartAutomationEngine.canRun(this);
         if (!shizukuOk && !a11yOk) {
             showNoShizukuModal(true);
             return;
@@ -975,43 +1007,62 @@ public final class PushPermissionsActivity extends Activity {
 
         final Dialog d = createModalDialog();
         String msg = shizukuOk
-                ? ("Для выбранных приложений (" + targets.size()
-                        + ") будут сняты исключения Doze, фоновая сеть, отключены Уведомления"
-                        + (a11yOk ? " и снят флажок Автозапуска прошивки." : "."))
-                : ("Shizuku не запущен — будет снят флажок Автозапуска прошивки для выбранных приложений (" + targets.size() + "). Для отключения Doze и уведомлений также запустите Shizuku.");
-        LinearLayout card = createModalCard("Отменить защиту и уведомления?", msg);
-        LinearLayout btns = new LinearLayout(this);
-        btns.setOrientation(LinearLayout.HORIZONTAL);
-        btns.setGravity(Gravity.END);
-        btns.setPadding(0, dp(14), 0, 0);
+                ? ("Выберите режим сброса для выбранных приложений (" + targets.size() + "):\n\n"
+                        + "• «Вернуть стандарт» — безопасно снимает исключения Doze и Сети 24/7, СОХРАНЯЯ ваши уведомления и Автозапуск.\n"
+                        + "• «Отключить увед. и автозапуск» — полностью глушит уведомления"
+                        + (a11yOk ? " и выключает флажок Автозапуска." : "."))
+                : ("Shizuku не запущен — доступно только снятие флажка Автозапуска прошивки для выбранных приложений (" + targets.size() + "). Для возврата Doze/Сети запустите Shizuku.");
+        LinearLayout card = createModalCard("Снять защиту (" + targets.size() + ")?", msg);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(0, dp(12), 0, 0);
+
+        if (shizukuOk) {
+            TextView bSafe = createModalBtn("Вернуть стандарт (увед. сохранятся)", true);
+            bSafe.setOnClickListener(v -> {
+                d.dismiss();
+                runUnlockJob(targets, PushPermissionsEngine.REVERT_SAFE_ONLY);
+            });
+            col.addView(bSafe, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            col.addView(new View(this), new LinearLayout.LayoutParams(1, dp(8)));
+
+            TextView bMute = createModalBtn("Отключить увед. и автозапуск", false);
+            bMute.setTextColor(COL_CORAL);
+            bMute.setOnClickListener(v -> {
+                d.dismiss();
+                runUnlockJob(targets, PushPermissionsEngine.REVERT_FULL_MUTE);
+            });
+            col.addView(bMute, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            col.addView(new View(this), new LinearLayout.LayoutParams(1, dp(8)));
+        } else {
+            TextView bAutoOff = createModalBtn("Снять Автозапуск (" + targets.size() + ")", true);
+            bAutoOff.setOnClickListener(v -> {
+                d.dismiss();
+                runAutostartOnlyBatch(targets, "", false);
+            });
+            col.addView(bAutoOff, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            col.addView(new View(this), new LinearLayout.LayoutParams(1, dp(8)));
+        }
 
         TextView bCancel = createModalBtn("Отмена", false);
         bCancel.setOnClickListener(v -> d.dismiss());
-        btns.addView(bCancel);
-        btns.addView(new View(this), new LinearLayout.LayoutParams(dp(8), 1));
+        col.addView(bCancel, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
-        TextView bOk = createModalBtn("Сбросить", true);
-        bOk.setOnClickListener(v -> {
-            d.dismiss();
-            if (shizukuOk) {
-                runUnlockJob(targets, true);
-            } else {
-                runAutostartOnlyBatch(targets, "", false);
-            }
-        });
-        btns.addView(bOk);
-        card.addView(btns);
+        card.addView(col);
         showModalDialog(d, card);
     }
 
-    private void runUnlockJob(final List<PushPermissionsEngine.AppEntry> targets, final boolean revert) {
+    private void runUnlockJob(final List<PushPermissionsEngine.AppEntry> targets, final int revertMode) {
+        final boolean revert = (revertMode != PushPermissionsEngine.REVERT_NONE);
         busy = true;
         updateBottomButtons();
         tvStatusBanner.setVisibility(View.VISIBLE);
         tvStatusBanner.setTextColor(COL_AMBER);
-        tvStatusBanner.setText(revert ? "Сброс политик и уведомлений…" : "Запуск пакетной разблокировки…");
+        tvStatusBanner.setText(revert
+                ? (revertMode == PushPermissionsEngine.REVERT_FULL_MUTE ? "Отключение защиты и уведомлений…" : "Возврат стандартных политик…")
+                : "Запуск пакетной разблокировки…");
 
-        PushPermissionsEngine.applyAsync(this, targets, activeFlags, revert, new PushPermissionsEngine.ActionCallback() {
+        PushPermissionsEngine.applyAsync(this, targets, activeFlags, revertMode, new PushPermissionsEngine.ActionCallback() {
             @Override
             public void onProgress(String status) {
                 if (isFinishing() || isDestroyed()) return;
@@ -1040,7 +1091,8 @@ public final class PushPermissionsActivity extends Activity {
                         return;
                     }
                 }
-                boolean wantAutoStartDisable = revert
+                // Safe rollback (REVERT_SAFE_ONLY) preserves Autostart; ONLY explicit REVERT_FULL_MUTE turns it OFF!
+                boolean wantAutoStartDisable = (revertMode == PushPermissionsEngine.REVERT_FULL_MUTE)
                         && ok
                         && AutoStartAutomationEngine.canRun(PushPermissionsActivity.this);
                 if (wantAutoStartDisable) {
@@ -1251,7 +1303,7 @@ public final class PushPermissionsActivity extends Activity {
         col.setPadding(0, dp(10), 0, 0);
 
         TextView bUnlockOne = createModalBtn(
-                entry.isFullyUnlocked() ? "Сбросить защиту, автозапуск и увед." : "Разблокировать только это приложение",
+                entry.isFullyUnlocked() ? "Снять защиту (выбор режима)" : "Разблокировать только это приложение",
                 true
         );
         bUnlockOne.setOnClickListener(v -> {
@@ -1259,15 +1311,25 @@ public final class PushPermissionsActivity extends Activity {
             List<PushPermissionsEngine.AppEntry> single = new ArrayList<>();
             single.add(entry);
             boolean revertOne = entry.isFullyUnlocked();
-            if (ShizukuHelper.getState(this) == ShizukuHelper.State.READY) {
-                runUnlockJob(single, revertOne);
+            if (revertOne) {
+                showResetChoiceModal(single);
+            } else if (ShizukuHelper.getState(this) == ShizukuHelper.State.READY) {
+                runUnlockJob(single, PushPermissionsEngine.REVERT_NONE);
             } else if (AutoStartAutomationEngine.canRun(this)) {
-                runAutostartOnlyBatch(single, "", !revertOne);
+                runAutostartOnlyBatch(single, "", true);
             } else {
-                showNoShizukuModal(revertOne);
+                showNoShizukuModal(false);
             }
         });
         col.addView(bUnlockOne, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        col.addView(new View(this), new LinearLayout.LayoutParams(1, dp(8)));
+
+        TextView bBgPow = createModalBtn("Питание в фоне (Высокое) ↗", false);
+        bBgPow.setOnClickListener(v -> {
+            d.dismiss();
+            openOemBackgroundPowerManager();
+        });
+        col.addView(bBgPow, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         col.addView(new View(this), new LinearLayout.LayoutParams(1, dp(8)));
 
         TextView bAuto = createModalBtn("Автозапуск / Батарея (" + RomProfile.getOsShortLabel(this) + ") ↗", false);
@@ -1302,6 +1364,23 @@ public final class PushPermissionsActivity extends Activity {
 
         card.addView(col);
         showModalDialog(d, card);
+    }
+
+    private void openOemBackgroundPowerManager() {
+        try {
+            Intent i = new Intent();
+            i.setClassName("com.iqoo.powersaving", "com.iqoo.powersaving.BackgroundHighUsageActivity");
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            return;
+        } catch (Throwable ignored) {}
+        try {
+            Intent i = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            return;
+        } catch (Throwable ignored) {}
+        openAppSystemSettings(getPackageName());
     }
 
     private void openAppSystemSettings(String pkg) {

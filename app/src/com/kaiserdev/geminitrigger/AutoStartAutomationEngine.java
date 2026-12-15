@@ -31,12 +31,14 @@ import java.util.Locale;
  * for each user-selected package, verifies the toggled switch state, and returns cleanly to
  * PushPermissionsActivity (with per-app timeout and immediate abort if the user navigates away).
  */
-final class AutoStartAutomationEngine {
+public final class AutoStartAutomationEngine {
 
     private static final String TAG = "AutoStartAuto";
-    private static final long PER_APP_TIMEOUT_MS = 4500L;
-    private static final long MIN_WINDOW_SETTLE_MS = 460L;
-    private static final long VERIFY_DELAY_MS = 380L;
+    private static final long PER_APP_TIMEOUT_MS = 5000L;
+    private static final long MIN_WINDOW_SETTLE_MS = 520L;
+    private static final long SAME_LABEL_SETTLE_MS = 950L;
+    private static final long A11Y_PROFILE_SETTLE_MS = 200L;
+    private static final long VERIFY_DELAY_MS = 420L;
     private static final long POLL_INTERVAL_MS = 220L;
     private static final int MAX_SCROLLS = 2;
 
@@ -55,7 +57,14 @@ final class AutoStartAutomationEngine {
         }
     }
 
-    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static Handler mainHandler;
+
+    private static Handler mainHandler() {
+        if (mainHandler == null) {
+            mainHandler = new Handler(Looper.getMainLooper());
+        }
+        return mainHandler;
+    }
     private static volatile boolean active = false;
 
     private static Context appCtx;
@@ -68,17 +77,22 @@ final class AutoStartAutomationEngine {
     private static long currentStartElapsedMs = 0L;
     private static boolean clickedCurrent = false;
     private static long clickedAtElapsedMs = 0L;
+    private static boolean autostartVerifiedForCurrent = false;
+    private static boolean clickedAssociatedCurrent = false;
+    private static long clickedAssociatedAtElapsedMs = 0L;
+    private static boolean transitionPending = false;
     private static int scrollCount = 0;
     private static boolean isColorOs = false;
     private static boolean targetEnabledState = true;
     private static String lastProcessedLabel = null;
+    private static String lastProcessedPkg = null;
     private static Rect lastSeenToggleBounds = null;
     private static long lastSeenToggleTimeMs = 0L;
 
     private static final Runnable POLL_RUNNABLE = new Runnable() {
         @Override
         public void run() {
-            if (!active) return;
+            if (!active || transitionPending) return;
             GeminiPowerService svc = GeminiPowerService.instance;
             if (svc == null) {
                 finishBatch(true);
@@ -86,14 +100,21 @@ final class AutoStartAutomationEngine {
             }
             long elapsed = SystemClock.elapsedRealtime() - currentStartElapsedMs;
             if (elapsed > PER_APP_TIMEOUT_MS) {
-                Log.w(TAG, "Timeout for " + currentPkgSafe() + " (clicked=" + clickedCurrent + ")");
-                skippedCount++;
+                Log.w(TAG, "Timeout for " + currentPkgSafe()
+                        + " (autostartOk=" + autostartVerifiedForCurrent
+                        + ", clicked=" + clickedCurrent + ")");
+                if (autostartVerifiedForCurrent) {
+                    if (clickedCurrent) toggledCount++;
+                    else alreadyOnCount++;
+                } else {
+                    skippedCount++;
+                }
                 advanceToNext();
                 return;
             }
             inspectWindow(svc);
-            if (active) {
-                MAIN.postDelayed(this, POLL_INTERVAL_MS);
+            if (active && !transitionPending) {
+                mainHandler().postDelayed(this, POLL_INTERVAL_MS);
             }
         }
     };
@@ -120,11 +141,11 @@ final class AutoStartAutomationEngine {
 
     static void startBatch(Context context, List<Target> targets, final boolean enableAutostart, BatchCallback cb) {
         if (context == null || targets == null || targets.isEmpty() || GeminiPowerService.instance == null) {
-            if (cb != null) MAIN.post(() -> cb.onComplete(0, 0, targets != null ? targets.size() : 0, false));
+            if (cb != null) mainHandler().post(() -> cb.onComplete(0, 0, targets != null ? targets.size() : 0, false));
             return;
         }
-        MAIN.post(() -> {
-            MAIN.removeCallbacks(POLL_RUNNABLE);
+        mainHandler().post(() -> {
+            mainHandler().removeCallbacks(POLL_RUNNABLE);
             appCtx = context.getApplicationContext();
             queue = new ArrayList<>(targets);
             callback = cb;
@@ -134,28 +155,35 @@ final class AutoStartAutomationEngine {
             alreadyOnCount = 0;
             skippedCount = 0;
             lastProcessedLabel = null;
+            lastProcessedPkg = null;
+            transitionPending = true;
+            autostartVerifiedForCurrent = false;
+            clickedAssociatedCurrent = false;
+            clickedAssociatedAtElapsedMs = 0L;
             String drvId = OemDriverRegistry.getActiveDriver(appCtx).getDriverId();
             isColorOs = OemInterceptionDriver.DRIVER_COLOROS_OPLUS.equals(drvId);
             active = true;
+            // Synchronously elevate A11y service to BOOST_ACTIVE (FLAG_INCLUDE_NOT_IMPORTANT_VIEWS + REPORT_VIEW_IDS)
+            // and give AccessibilityManagerService 200ms to apply it BEFORE opening the first permission screen.
             GeminiPowerService.refreshAccessibilityProfileNow();
-            launchCurrentTarget();
+            mainHandler().postDelayed(AutoStartAutomationEngine::launchCurrentTarget, A11Y_PROFILE_SETTLE_MS);
         });
     }
 
     static void onAccessibilityEvent(AccessibilityService service, AccessibilityEvent event, String pkg) {
-        if (!active || service == null) return;
+        if (!active || transitionPending || service == null) return;
         if (pkg != null && !pkg.isEmpty() && !isAllowedPackage(pkg)) {
             // If user explicitly navigated to launcher or another app after launch grace, abort safely
             long sinceStart = SystemClock.elapsedRealtime() - currentStartElapsedMs;
-            if (sinceStart > 1400L && !pkg.contains("systemui")) {
+            if (sinceStart > 1600L && !pkg.contains("systemui")) {
                 Log.i(TAG, "User navigated to " + pkg + ", cancelling autostart batch");
-                MAIN.post(() -> finishBatch(true));
+                mainHandler().post(() -> finishBatch(true));
                 return;
             }
             return;
         }
-        MAIN.post(() -> {
-            if (active && GeminiPowerService.instance != null) {
+        mainHandler().post(() -> {
+            if (active && !transitionPending && GeminiPowerService.instance != null) {
                 inspectWindow(GeminiPowerService.instance);
             }
         });
@@ -185,10 +213,14 @@ final class AutoStartAutomationEngine {
         Target t = queue.get(currentIdx);
         clickedCurrent = false;
         clickedAtElapsedMs = 0L;
+        autostartVerifiedForCurrent = false;
+        clickedAssociatedCurrent = false;
+        clickedAssociatedAtElapsedMs = 0L;
         scrollCount = 0;
         lastSeenToggleBounds = null;
         lastSeenToggleTimeMs = 0L;
         currentStartElapsedMs = SystemClock.elapsedRealtime();
+        transitionPending = false;
 
         if (callback != null) {
             callback.onProgress(currentIdx + 1, queue.size(), t.label);
@@ -201,8 +233,8 @@ final class AutoStartAutomationEngine {
             advanceToNext();
             return;
         }
-        MAIN.removeCallbacks(POLL_RUNNABLE);
-        MAIN.postDelayed(POLL_RUNNABLE, 480L);
+        mainHandler().removeCallbacks(POLL_RUNNABLE);
+        mainHandler().postDelayed(POLL_RUNNABLE, 520L);
     }
 
     private static boolean launchOemAppPermissionScreen(Context ctx, String pkg, boolean colorOs) {
@@ -242,7 +274,7 @@ final class AutoStartAutomationEngine {
     }
 
     private static void inspectWindow(AccessibilityService service) {
-        if (!active || queue == null || currentIdx >= queue.size()) return;
+        if (!active || transitionPending || queue == null || currentIdx >= queue.size()) return;
         AccessibilityNodeInfo root = null;
         try {
             root = service.getRootInActiveWindow();
@@ -258,31 +290,46 @@ final class AutoStartAutomationEngine {
 
             // Guard against stale previous-app window still animating out during multi-app transition
             Target curTarget = queue.get(currentIdx);
-            if (!clickedCurrent && lastProcessedLabel != null
-                    && !lastProcessedLabel.equalsIgnoreCase(curTarget.label)
-                    && (SystemClock.elapsedRealtime() - currentStartElapsedMs) < 1400L) {
-                if (windowContainsText(root, lastProcessedLabel) && !windowContainsText(root, curTarget.label)) {
-                    return;
-                }
+            long now = SystemClock.elapsedRealtime();
+            long sinceLaunch = now - currentStartElapsedMs;
+            boolean hasPrevLabel = lastProcessedLabel != null && windowContainsText(root, lastProcessedLabel);
+            boolean hasCurLabel = curTarget.label != null && windowContainsText(root, curTarget.label);
+            if (!clickedCurrent && !autostartVerifiedForCurrent
+                    && shouldDeferForStaleWindow(lastProcessedPkg, curTarget.pkg,
+                            lastProcessedLabel, curTarget.label,
+                            hasPrevLabel, hasCurLabel, sinceLaunch)) {
+                return;
             }
 
             // 1. If a confirmation dialog popped up after clicking, confirm it safely
-            if (clickedCurrent) {
+            if (clickedCurrent || clickedAssociatedCurrent) {
                 AccessibilityNodeInfo confirmBtn = findConfirmButton(root);
                 if (confirmBtn != null) {
                     confirmBtn.performAction(AccessibilityNodeInfo.ACTION_CLICK);
                     confirmBtn.recycle();
-                    clickedAtElapsedMs = SystemClock.elapsedRealtime();
+                    if (clickedAssociatedCurrent) {
+                        clickedAssociatedAtElapsedMs = SystemClock.elapsedRealtime();
+                    } else {
+                        clickedAtElapsedMs = SystemClock.elapsedRealtime();
+                    }
                     return;
                 }
             }
 
-            // 2. Locate the "Autostart" ("Автозапуск") text node
+            int screenW = service.getResources().getDisplayMetrics().widthPixels;
+
+            // 2. If Autostart is already verified ON on OriginOS, also safely enable "Связанный запуск"
+            //    (Associated Startup) when present so Google FCM can wake up the app in background!
+            if (autostartVerifiedForCurrent && targetEnabledState && !isColorOs) {
+                inspectAssociatedStartup(service, root, screenW);
+                return;
+            }
+
+            // 3. Locate the "Autostart" ("Автозапуск") text node
             AccessibilityNodeInfo labelNode = findAutostartLabelNode(root);
             if (labelNode == null) {
                 // Not visible yet — try scrolling down if we haven't clicked yet
-                long elapsed = SystemClock.elapsedRealtime() - currentStartElapsedMs;
-                if (!clickedCurrent && scrollCount < MAX_SCROLLS && elapsed > 650L) {
+                if (!clickedCurrent && scrollCount < MAX_SCROLLS && sinceLaunch > 680L) {
                     AccessibilityNodeInfo scrollable = findScrollable(root);
                     if (scrollable != null) {
                         scrollCount++;
@@ -293,43 +340,49 @@ final class AutoStartAutomationEngine {
                 return;
             }
 
-            AccessibilityNodeInfo toggle = findToggleForRow(labelNode);
-            AccessibilityNodeInfo clickableRow = findClickableAncestor(labelNode);
-
-            boolean isChecked = false;
-            boolean hasState = false;
-            if (toggle != null) {
-                isChecked = toggle.isChecked();
-                hasState = true;
-            } else if (clickableRow != null && clickableRow.isCheckable()) {
-                isChecked = clickableRow.isChecked();
-                hasState = true;
+            AccessibilityNodeInfo toggle = findVerifiedToggleForRow(labelNode, screenW);
+            if (toggle == null) {
+                // FAIL-SAFE: Never fall back to Vivo's broken outer id/content wrapper (checked=false always!)
+                // or blind-tap an unreadable switch, which could flip an already-ON Autostart OFF!
+                if (sinceLaunch > 1800L) {
+                    Log.w(TAG, "Skipping " + curTarget.pkg + ": no verified leaf Autostart switch (fail-safe)");
+                    skippedCount++;
+                    recycleSafe(labelNode);
+                    advanceToNext();
+                } else {
+                    recycleSafe(labelNode);
+                }
+                return;
             }
 
-            if (hasState && (isChecked == targetEnabledState)) {
+            boolean isChecked = toggle.isChecked();
+            if (isChecked == targetEnabledState) {
+                recycleSafe(toggle);
+                recycleSafe(labelNode);
+                if (targetEnabledState && !isColorOs) {
+                    // Mark Autostart verified and check Associated Startup ("Связанный запуск") on the same screen
+                    autostartVerifiedForCurrent = true;
+                    lastSeenToggleBounds = null;
+                    lastSeenToggleTimeMs = 0L;
+                    inspectAssociatedStartup(service, root, screenW);
+                    return;
+                }
                 if (clickedCurrent) {
                     toggledCount++;
                 } else {
                     alreadyOnCount++;
                 }
-                recycleSafe(toggle);
-                recycleSafe(clickableRow);
-                recycleSafe(labelNode);
                 advanceToNext();
                 return;
             }
 
             if (!clickedCurrent) {
-                long now = SystemClock.elapsedRealtime();
-                long sinceLaunch = now - currentStartElapsedMs;
-                AccessibilityNodeInfo boundsTarget = toggle != null ? toggle : labelNode;
                 Rect tb = new Rect();
-                boundsTarget.getBoundsInScreen(tb);
-                // Wait for the window slide-in transition to finish and the toggle coordinates to settle
-                // completely inside the display viewport before reading or tapping.
+                toggle.getBoundsInScreen(tb);
+                // Wait for the window slide-in transition to finish and the verified leaf Switch
+                // coordinates to settle completely inside the display viewport before tapping.
                 if (sinceLaunch < MIN_WINDOW_SETTLE_MS || !isInsideDisplayBounds(service, tb)) {
                     recycleSafe(toggle);
-                    recycleSafe(clickableRow);
                     recycleSafe(labelNode);
                     return;
                 }
@@ -337,54 +390,31 @@ final class AutoStartAutomationEngine {
                     lastSeenToggleBounds = new Rect(tb);
                     lastSeenToggleTimeMs = now;
                     recycleSafe(toggle);
-                    recycleSafe(clickableRow);
                     recycleSafe(labelNode);
                     return;
                 }
-                if ((now - lastSeenToggleTimeMs) < 80L) {
+                if ((now - lastSeenToggleTimeMs) < 120L) {
                     recycleSafe(toggle);
-                    recycleSafe(clickableRow);
                     recycleSafe(labelNode);
                     return;
                 }
 
                 boolean didClick = false;
-                if (toggle != null) {
-                    if (toggle.isClickable()) {
-                        didClick = toggle.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-                    }
-                    // OriginOS 7 SoftPermissionDetailActivity marks the Switch non-clickable and ignores row ACTION_CLICK,
-                    // so dispatch a direct gesture tap on the settled leaf Switch bounds when accessibility click cannot trigger it.
-                    if (!didClick) {
-                        didClick = tapNodeByGesture(service, toggle);
-                    }
+                if (toggle.isClickable()) {
+                    didClick = toggle.performAction(AccessibilityNodeInfo.ACTION_CLICK);
                 }
-                if (!didClick && clickableRow != null) {
-                    didClick = clickableRow.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-                }
+                // OriginOS 7 SoftPermissionDetailActivity marks the leaf Switch non-clickable and ignores row ACTION_CLICK,
+                // so dispatch a direct gesture tap strictly on the settled leaf Switch bounds.
                 if (!didClick) {
-                    didClick = labelNode.isClickable()
-                            ? labelNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-                            : tapNodeByGesture(service, labelNode);
+                    didClick = tapNodeByGesture(service, toggle);
                 }
                 if (didClick) {
                     clickedCurrent = true;
                     clickedAtElapsedMs = SystemClock.elapsedRealtime();
                 }
-            } else {
-                // Already clicked — give OEM 380ms to flip state or finish
-                if ((SystemClock.elapsedRealtime() - clickedAtElapsedMs) >= VERIFY_DELAY_MS && !hasState) {
-                    toggledCount++;
-                    recycleSafe(toggle);
-                    recycleSafe(clickableRow);
-                    recycleSafe(labelNode);
-                    advanceToNext();
-                    return;
-                }
             }
 
             recycleSafe(toggle);
-            recycleSafe(clickableRow);
             recycleSafe(labelNode);
         } catch (Throwable t) {
             Log.w(TAG, "inspectWindow error", t);
@@ -393,24 +423,108 @@ final class AutoStartAutomationEngine {
         }
     }
 
+    /**
+     * Safely enables OriginOS "Связанный запуск" / "Associated startup" on the same
+     * SoftPermissionDetailActivity screen (required for Google FCM to wake sleeping apps).
+     * Strictly uses verified leaf Switch detection so an already-ON toggle is NEVER flipped OFF.
+     */
+    private static void inspectAssociatedStartup(AccessibilityService service,
+                                                 AccessibilityNodeInfo root, int screenW) {
+        AccessibilityNodeInfo assocLabel = findAssociatedStartupLabelNode(root);
+        if (assocLabel == null) {
+            finishCurrentTargetSuccess();
+            return;
+        }
+        AccessibilityNodeInfo assocToggle = findVerifiedToggleForRow(assocLabel, screenW);
+        if (assocToggle == null) {
+            recycleSafe(assocLabel);
+            finishCurrentTargetSuccess();
+            return;
+        }
+        if (assocToggle.isChecked()) {
+            recycleSafe(assocToggle);
+            recycleSafe(assocLabel);
+            finishCurrentTargetSuccess();
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        if (!clickedAssociatedCurrent) {
+            Rect tb = new Rect();
+            assocToggle.getBoundsInScreen(tb);
+            if (!isInsideDisplayBounds(service, tb)) {
+                recycleSafe(assocToggle);
+                recycleSafe(assocLabel);
+                finishCurrentTargetSuccess();
+                return;
+            }
+            if (lastSeenToggleBounds == null || !lastSeenToggleBounds.equals(tb)) {
+                lastSeenToggleBounds = new Rect(tb);
+                lastSeenToggleTimeMs = now;
+                recycleSafe(assocToggle);
+                recycleSafe(assocLabel);
+                return;
+            }
+            if ((now - lastSeenToggleTimeMs) < 100L) {
+                recycleSafe(assocToggle);
+                recycleSafe(assocLabel);
+                return;
+            }
+            boolean didClick = assocToggle.isClickable()
+                    ? assocToggle.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                    : tapNodeByGesture(service, assocToggle);
+            if (didClick) {
+                clickedAssociatedCurrent = true;
+                clickedAssociatedAtElapsedMs = now;
+            } else {
+                recycleSafe(assocToggle);
+                recycleSafe(assocLabel);
+                finishCurrentTargetSuccess();
+                return;
+            }
+        } else if ((now - clickedAssociatedAtElapsedMs) >= 1200L) {
+            // Don't block queue if ROM keeps Associated Startup locked
+            recycleSafe(assocToggle);
+            recycleSafe(assocLabel);
+            finishCurrentTargetSuccess();
+            return;
+        }
+        recycleSafe(assocToggle);
+        recycleSafe(assocLabel);
+    }
+
+    private static void finishCurrentTargetSuccess() {
+        if (clickedCurrent || clickedAssociatedCurrent) {
+            toggledCount++;
+        } else {
+            alreadyOnCount++;
+        }
+        advanceToNext();
+    }
+
     private static void advanceToNext() {
-        MAIN.removeCallbacks(POLL_RUNNABLE);
+        transitionPending = true;
+        clickedCurrent = false;
+        autostartVerifiedForCurrent = false;
+        clickedAssociatedCurrent = false;
+        mainHandler().removeCallbacks(POLL_RUNNABLE);
         if (queue != null && currentIdx >= 0 && currentIdx < queue.size()) {
             lastProcessedLabel = queue.get(currentIdx).label;
+            lastProcessedPkg = queue.get(currentIdx).pkg;
         }
         currentIdx++;
         if (queue == null || currentIdx >= queue.size()) {
             finishBatch(false);
             return;
         }
-        MAIN.postDelayed(AutoStartAutomationEngine::launchCurrentTarget, 220L);
+        mainHandler().postDelayed(AutoStartAutomationEngine::launchCurrentTarget, 240L);
     }
 
     private static void finishBatch(boolean cancelled) {
         if (!active) return;
         active = false;
+        transitionPending = false;
         GeminiPowerService.refreshAccessibilityProfileNow();
-        MAIN.removeCallbacks(POLL_RUNNABLE);
+        mainHandler().removeCallbacks(POLL_RUNNABLE);
         final int t = toggledCount;
         final int a = alreadyOnCount;
         final int s = skippedCount;
@@ -430,7 +544,7 @@ final class AutoStartAutomationEngine {
             } catch (Throwable ignored) {}
         }
         if (cb != null) {
-            MAIN.postDelayed(() -> cb.onComplete(t, a, s, cancelled), 260L);
+            mainHandler().postDelayed(() -> cb.onComplete(t, a, s, cancelled), 260L);
         }
     }
 
@@ -452,7 +566,7 @@ final class AutoStartAutomationEngine {
         return null;
     }
 
-    private static boolean matchesAutostartLabel(CharSequence cs) {
+    public static boolean matchesAutostartLabel(CharSequence cs) {
         if (cs == null) return false;
         String s = cs.toString().trim().toLowerCase(Locale.ROOT);
         if (s.isEmpty() || s.length() > 42) return false;
@@ -475,10 +589,99 @@ final class AutoStartAutomationEngine {
                 || s.startsWith("автозапуск");
     }
 
-    private static AccessibilityNodeInfo findToggleForRow(AccessibilityNodeInfo labelNode) {
+    public static boolean matchesAssociatedStartupLabel(CharSequence cs) {
+        if (cs == null) return false;
+        String s = cs.toString().trim().toLowerCase(Locale.ROOT);
+        if (s.isEmpty() || s.length() > 42) return false;
+        if (s.contains("запрет") || s.contains("forbid") || s.contains("отключ")) {
+            return false;
+        }
+        return s.equals("связанный запуск")
+                || s.equals("связанный автозапуск")
+                || s.equals("associated startup")
+                || s.equals("associated start")
+                || s.equals("associated launch")
+                || s.equals("allow associated startup")
+                || s.equals("关联启动")
+                || s.equals("允许关联启动");
+    }
+
+    private static AccessibilityNodeInfo findAssociatedStartupLabelNode(AccessibilityNodeInfo node) {
+        if (node == null) return null;
+        CharSequence txtCs = node.getText();
+        if (matchesAssociatedStartupLabel(txtCs)) {
+            return AccessibilityNodeInfo.obtain(node);
+        }
+        int count = node.getChildCount();
+        for (int i = 0; i < count; i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child == null) continue;
+            AccessibilityNodeInfo found = findAssociatedStartupLabelNode(child);
+            child.recycle();
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    /**
+     * Pure-JVM guard against Vivo OriginOS's broken outer row wrapper (com.vivo.permissionmanager:id/content),
+     * which reports class=android.widget.Switch, checkable=true, checked=false ALWAYS even when the
+     * real inner leaf Switch is checked=true!
+     * Only a true leaf switch (childCount == 0, checkable, width <= 45% of screen, not :id/content)
+     * is trusted for reading state or tapping.
+     */
+    public static boolean isReliableLeafToggle(boolean checkable, String className, String viewId,
+                                               int childCount, int widthPx, int screenWidthPx) {
+        if (childCount != 0) return false;
+        String id = viewId != null ? viewId.toLowerCase(Locale.ROOT) : "";
+        if (id.endsWith(":id/content") || id.endsWith(":id/rootview") || id.endsWith(":id/authorize_list")) {
+            return false;
+        }
+        String cls = className != null ? className : "";
+        boolean isSwitchLike = checkable || cls.contains("Switch") || cls.contains("CheckBox") || cls.contains("ToggleButton");
+        if (!isSwitchLike) return false;
+        if (screenWidthPx > 0 && widthPx > (screenWidthPx * 45) / 100) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Pure-JVM stale-window guard during multi-app transitions (including identical-label apps
+     * such as org.telegram.messenger & org.telegram.messenger.web).
+     */
+    public static boolean shouldDeferForStaleWindow(String prevPkg, String curPkg,
+                                                    String prevLabel, String curLabel,
+                                                    boolean windowHasPrevLabel, boolean windowHasCurLabel,
+                                                    long sinceLaunchMs) {
+        if (prevPkg == null || prevPkg.isEmpty() || prevPkg.equals(curPkg)) {
+            return false;
+        }
+        boolean sameLabel = prevLabel != null && curLabel != null && prevLabel.equalsIgnoreCase(curLabel);
+        if (sameLabel) {
+            return sinceLaunchMs < SAME_LABEL_SETTLE_MS;
+        }
+        if (sinceLaunchMs < 1500L && windowHasPrevLabel && !windowHasCurLabel) {
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean isListOrContainerClass(CharSequence cls) {
+        if (cls == null) return false;
+        String s = cls.toString();
+        return s.contains("RecyclerView") || s.contains("ListView")
+                || s.contains("ScrollView") || s.contains("GridView");
+    }
+
+    private static AccessibilityNodeInfo findVerifiedToggleForRow(AccessibilityNodeInfo labelNode, int screenW) {
         AccessibilityNodeInfo parent = labelNode.getParent();
-        for (int depth = 0; depth < 3 && parent != null; depth++) {
-            AccessibilityNodeInfo sw = findCheckableDescendant(parent);
+        for (int depth = 0; depth < 2 && parent != null; depth++) {
+            if (isListOrContainerClass(parent.getClassName())) {
+                parent.recycle();
+                return null;
+            }
+            AccessibilityNodeInfo sw = findVerifiedLeafCheckableDescendant(parent, screenW);
             if (sw != null) {
                 parent.recycle();
                 return sw;
@@ -491,21 +694,25 @@ final class AutoStartAutomationEngine {
         return null;
     }
 
-    private static AccessibilityNodeInfo findCheckableDescendant(AccessibilityNodeInfo node) {
+    private static AccessibilityNodeInfo findVerifiedLeafCheckableDescendant(AccessibilityNodeInfo node, int screenW) {
         if (node == null) return null;
-        // Leaf-first search: on OriginOS 7, VListContent wrapper reports Switch/checkable=true
-        // with checked=false even when the real inner leaf Switch is checked=true!
         int count = node.getChildCount();
         for (int i = 0; i < count; i++) {
             AccessibilityNodeInfo child = node.getChild(i);
             if (child == null) continue;
-            AccessibilityNodeInfo found = findCheckableDescendant(child);
+            AccessibilityNodeInfo found = findVerifiedLeafCheckableDescendant(child, screenW);
             child.recycle();
             if (found != null) return found;
         }
         CharSequence cls = node.getClassName();
         String clsStr = cls != null ? cls.toString() : "";
-        if (node.isCheckable() || clsStr.contains("Switch") || clsStr.contains("CheckBox")) {
+        String viewId = null;
+        try {
+            viewId = node.getViewIdResourceName();
+        } catch (Throwable ignored) {}
+        Rect r = new Rect();
+        node.getBoundsInScreen(r);
+        if (isReliableLeafToggle(node.isCheckable(), clsStr, viewId, count, r.width(), screenW)) {
             return AccessibilityNodeInfo.obtain(node);
         }
         return null;
