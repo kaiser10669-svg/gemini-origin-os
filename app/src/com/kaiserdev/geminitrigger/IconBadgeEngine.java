@@ -54,6 +54,7 @@ public final class IconBadgeEngine {
 
     private static final String VIVO_LAUNCHER_PKG = "com.bbk.launcher2";
     private static final String VIVO_BADGE_ACTION = "launcher.action.CHANGE_APPLICATION_NOTIFICATION_NUM";
+    private static final String VIVO_ABE_BADGE_ACTION = "abe.action.CHANGE_APPLICATION_NOTIFICATION_NUM";
     private static final int FLAG_RECEIVER_INCLUDE_BACKGROUND = 0x01000000;
 
     public static final List<String> SMS_PACKAGES = Collections.unmodifiableList(Arrays.asList(
@@ -255,19 +256,22 @@ public final class IconBadgeEngine {
         notifyChanged(ctx);
     }
 
-    /** Reads Android's global system notification_badging setting (1=ON, 0=OFF). */
+    /** Reads Android's global notification_badging AND OriginOS's show_badge_visible settings (1=ON, 0=OFF). */
     public static boolean isSystemNotificationBadgingEnabled(Context ctx) {
         if (ctx == null) return true;
         try {
-            return Settings.Secure.getInt(ctx.getContentResolver(), "notification_badging", 1) != 0;
+            boolean secOn = Settings.Secure.getInt(ctx.getContentResolver(), "notification_badging", 1) != 0;
+            boolean vivoOn = Settings.Global.getInt(ctx.getContentResolver(), "show_badge_visible", 1) != 0;
+            return secOn && vivoOn;
         } catch (Throwable ignored) {
             return true;
         }
     }
 
     /**
-     * Toggles Android's global notification_badging setting (0 = hides ALL stock Vivo counters including SMS
-     * while KaiAssist's own badges still render cleanly ONLY for your selected apps!).
+     * Toggles Android's global notification_badging AND OriginOS's show_badge_visible settings
+     * (0 = hides ALL stock Vivo counters including SMS while KaiAssist's own badges still render
+     * cleanly ONLY for your selected apps!).
      */
     public static boolean setSystemNotificationBadging(final Context ctx, final boolean enabled) {
         if (ctx == null) return false;
@@ -276,6 +280,10 @@ public final class IconBadgeEngine {
             if (ctx.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
                     == PackageManager.PERMISSION_GRANTED) {
                 Settings.Secure.putInt(ctx.getContentResolver(), "notification_badging", val);
+                try {
+                    Settings.Global.putInt(ctx.getContentResolver(), "show_badge_visible", val);
+                } catch (Throwable ignored) {
+                }
                 return true;
             }
         } catch (Throwable ignored) {
@@ -285,7 +293,9 @@ public final class IconBadgeEngine {
             SHELL_EXEC.execute(new Runnable() {
                 @Override
                 public void run() {
-                    ShizukuHelper.exec(app, "settings put secure notification_badging " + val);
+                    ShizukuHelper.exec(app,
+                            "settings put secure notification_badging " + val
+                                    + "; settings put global show_badge_visible " + val);
                 }
             });
             return true;
@@ -573,15 +583,17 @@ public final class IconBadgeEngine {
         if (cls.isEmpty()) return;
         final int safeCount = Math.max(0, Math.min(999, count));
 
-        try {
-            Intent intent = new Intent(VIVO_BADGE_ACTION);
-            intent.setPackage(VIVO_LAUNCHER_PKG);
-            intent.putExtra("packageName", pkg);
-            intent.putExtra("className", cls);
-            intent.putExtra("notificationNum", safeCount);
-            intent.addFlags(FLAG_RECEIVER_INCLUDE_BACKGROUND);
-            ctx.sendBroadcast(intent);
-        } catch (Throwable ignored) {
+        for (String act : new String[]{VIVO_BADGE_ACTION, VIVO_ABE_BADGE_ACTION}) {
+            try {
+                Intent intent = new Intent(act);
+                intent.setPackage(VIVO_LAUNCHER_PKG);
+                intent.putExtra("packageName", pkg);
+                intent.putExtra("className", cls);
+                intent.putExtra("notificationNum", safeCount);
+                intent.addFlags(FLAG_RECEIVER_INCLUDE_BACKGROUND);
+                ctx.sendBroadcast(intent);
+            } catch (Throwable ignored) {
+            }
         }
 
         if (ShizukuHelper.isBinderAlive() && ShizukuHelper.hasPermission()) {

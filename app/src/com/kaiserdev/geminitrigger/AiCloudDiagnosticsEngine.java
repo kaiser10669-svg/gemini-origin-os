@@ -123,9 +123,9 @@ public final class AiCloudDiagnosticsEngine {
                 EndpointProbe pGemini = probeHttpsEndpoint("Gemini Cloud", "gemini.google.com", "https://gemini.google.com/");
                 EndpointProbe pApi = probeHttpsEndpoint("Gemini API", "generativelanguage.googleapis.com", "https://generativelanguage.googleapis.com/");
                 EndpointProbe pGoogle = probeHttpsEndpoint("Google Core", "www.googleapis.com", "https://www.googleapis.com/generate_204");
-                postProgress(cb, "3/3 · Проверка облака Vivo AI и контрольного узла РФ...");
-                EndpointProbe pVivoAi = probeHttpsEndpoint("Vivo AI Cloud", "api-ai.vivo.com.cn", "https://api-ai.vivo.com.cn/");
-                EndpointProbe pVivoAigc = probeHttpsEndpoint("Vivo AIGC (Ластик)", "aigc.vivo.com.cn", "https://aigc.vivo.com.cn/");
+                postProgress(cb, "3/3 · Проверка облака Vivo AI (Галерея / Камера) и узла РФ...");
+                EndpointProbe pVivoAi = probeHttpsEndpoint("Vivo AI Улучшение", "image-enhance.vivo.com.cn", "https://image-enhance.vivo.com.cn/");
+                EndpointProbe pVivoAigc = probeHttpsEndpoint("Vivo ИИ-Ластик", "imagic-unified-prd.vivo.com.cn", "https://imagic-unified-prd.vivo.com.cn/");
                 EndpointProbe pControl = probeHttpsEndpoint("Контроль РФ", "kaistudio.ru", "https://kaistudio.ru/");
 
                 r.probes.add(pGemini);
@@ -238,7 +238,7 @@ public final class AiCloudDiagnosticsEngine {
             EndpointProbe control, EndpointProbe vivoAi, EndpointProbe vivoAigc) {
         String vivoNote = "";
         if (vivoAi != null && vivoAigc != null && (!vivoAi.tlsOk || !vivoAigc.tlsOk) && control.tlsOk) {
-            vivoNote = "\n\nОблако Vivo AI/Ластик (api-ai.vivo.com.cn / aigc.vivo.com.cn): TCP 443 не отвечает с текущего IP/маршрута (при том что сайт РФ доступен). Для работы без VPN используйте скачанную локальную NPU-модель Vivo (временно выключив сеть Галерее при ретуши) либо встроенную оффлайн-Фотостудию KaiAssist.";
+            vivoNote = "\n\nОблачный ИИ-ластик и улучшение фото Vivo (image-enhance.vivo.com.cn / imagic-unified-prd.vivo.com.cn): TCP 443 в Китай не отвечает с текущего маршрута, поэтому обработка доходит до 10% (инициализация на CloudFront) и сбрасывается. Для работы без VPN скачайте офлайн-модель «Удаление объектов с изображений» в Больших моделях ИИ либо используйте встроенную 100% офлайн Фотостудию KaiAssist.";
         }
         if (!control.tlsOk && !gemini.tlsOk) {
             r.verdictTone = 2;

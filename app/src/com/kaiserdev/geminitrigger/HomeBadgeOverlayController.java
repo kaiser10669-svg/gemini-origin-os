@@ -55,6 +55,14 @@ public final class HomeBadgeOverlayController {
 
     private BadgeCanvasView overlayView;
     private boolean attached = false;
+    private int lastScannedNodes = 0;
+    private int lastMaxDepth = 0;
+    private int lastMatchedBadges = 0;
+
+    public String getDiagnosticSummary() {
+        return "attached=" + attached + ",matched=" + lastMatchedBadges
+                + ",nodes=" + lastScannedNodes + ",maxD=" + lastMaxDepth;
+    }
 
     public HomeBadgeOverlayController(AccessibilityService service) {
         this.service = service;
@@ -112,7 +120,7 @@ public final class HomeBadgeOverlayController {
             if (count <= 0) continue;
             String lbl = getAppLabelNormalized(pkg);
             if (!lbl.isEmpty()) {
-                labelToCount.put(lbl, count);
+                putMax(labelToCount, lbl, count);
             }
             addCommonAliases(pkg, count, labelToCount);
         }
@@ -138,7 +146,10 @@ public final class HomeBadgeOverlayController {
         List<BadgeItem> items = new ArrayList<BadgeItem>();
         Set<String> placedKeys = new HashSet<String>();
         Rect tmpRect = new Rect();
+        lastScannedNodes = 0;
+        lastMaxDepth = 0;
         collectMatchingIcons(root, labelToCount, style, screenW, screenH, tmpRect, items, placedKeys, 0);
+        lastMatchedBadges = items.size();
 
         if (items.isEmpty()) {
             hideAndDetach();
@@ -161,7 +172,20 @@ public final class HomeBadgeOverlayController {
             List<BadgeItem> out,
             Set<String> placedKeys,
             int depth) {
-        if (node == null || depth > 8 || out.size() >= 24) return;
+        if (node == null || depth > 22 || out.size() >= 24) return;
+        lastScannedNodes++;
+        if (depth > lastMaxDepth) lastMaxDepth = depth;
+
+        // Fast-prune off-screen launcher pages (e.g. OriginOS ExploreCellLayout pages 2..6)
+        if (depth >= 4 && depth <= 10) {
+            node.getBoundsInScreen(tmpRect);
+            if (tmpRect.width() > 0 && tmpRect.height() > 0) {
+                if (tmpRect.right <= 4 || tmpRect.left >= screenW - 4
+                        || tmpRect.bottom <= 4 || tmpRect.top >= screenH - 4) {
+                    return;
+                }
+            }
+        }
 
         CharSequence txt = node.getText();
         CharSequence desc = node.getContentDescription();
@@ -173,8 +197,8 @@ public final class HomeBadgeOverlayController {
         if (matchedCount != null && matchedCount.intValue() > 0 && node.isVisibleToUser()) {
             node.getBoundsInScreen(tmpRect);
             int minIconPx = Math.round(32f * density);
-            int maxIconPx = Math.round(145f * density);
-            int maxHeightPx = Math.round(175f * density);
+            int maxIconPx = Math.round(165f * density);
+            int maxHeightPx = Math.round(185f * density);
 
             // Handle ViewGroup(ImageView + TextView) launchers where the label TextView is short (< 38dp)
             if (tmpRect.height() < Math.round(38f * density)) {
@@ -259,37 +283,45 @@ public final class HomeBadgeOverlayController {
         return label;
     }
 
+    private static void putMax(Map<String, Integer> map, String key, int count) {
+        if (key == null || key.isEmpty() || count <= 0) return;
+        Integer cur = map.get(key);
+        if (cur == null || count > cur.intValue()) {
+            map.put(key, count);
+        }
+    }
+
     private static void addCommonAliases(String pkg, int count, Map<String, Integer> map) {
         if ("org.telegram.messenger".equals(pkg) || "org.telegram.messenger.web".equals(pkg)) {
-            map.put("telegram", count);
-            map.put("телеграм", count);
+            putMax(map, "telegram", count);
+            putMax(map, "телеграм", count);
         } else if ("org.thunderdog.challegram".equals(pkg)) {
-            map.put("telegram x", count);
+            putMax(map, "telegram x", count);
         } else if ("com.whatsapp".equals(pkg)) {
-            map.put("whatsapp", count);
+            putMax(map, "whatsapp", count);
         } else if ("com.whatsapp.w4b".equals(pkg)) {
-            map.put("wa business", count);
-            map.put("whatsapp business", count);
+            putMax(map, "wa business", count);
+            putMax(map, "whatsapp business", count);
         } else if ("com.vkontakte.android".equals(pkg)) {
-            map.put("vk", count);
-            map.put("вк", count);
-            map.put("вконтакте", count);
+            putMax(map, "vk", count);
+            putMax(map, "вк", count);
+            putMax(map, "вконтакте", count);
         } else if ("com.vk.im".equals(pkg)) {
-            map.put("vk мессенджер", count);
-            map.put("vk messenger", count);
+            putMax(map, "vk мессенджер", count);
+            putMax(map, "vk messenger", count);
         } else if ("com.google.android.gm".equals(pkg)) {
-            map.put("gmail", count);
+            putMax(map, "gmail", count);
         } else if ("ru.yandex.mail".equals(pkg)) {
-            map.put("яндекс почта", count);
-            map.put("почта", count);
-            map.put("yandex mail", count);
+            putMax(map, "яндекс почта", count);
+            putMax(map, "почта", count);
+            putMax(map, "yandex mail", count);
         } else if ("ru.mail.mailapp".equals(pkg)) {
-            map.put("почта mail", count);
-            map.put("почта mail.ru", count);
-            map.put("mail", count);
+            putMax(map, "почта mail", count);
+            putMax(map, "почта mail.ru", count);
+            putMax(map, "mail", count);
         } else if ("ru.oneme.app".equals(pkg)) {
-            map.put("max", count);
-            map.put("макс", count);
+            putMax(map, "max", count);
+            putMax(map, "макс", count);
         }
     }
 

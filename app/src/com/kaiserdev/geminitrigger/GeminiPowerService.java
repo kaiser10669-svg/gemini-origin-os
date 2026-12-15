@@ -720,7 +720,8 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
             refreshAccessibilityProfileInternal();
         }
         if (masterEnabledCache && screenInteractiveCache && IconBadgeEngine.isEnabled(this)) {
-            scheduleHomeBadgeSync(140L);
+            scheduleHomeBadgeSync(150L);
+            handler.postDelayed(homeBadgeSyncRunnable, 460L);
         }
     }
 
@@ -2451,8 +2452,8 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         writer.println("appliedA11yProfileMode=" + appliedA11yProfileMode);
         writer.println("iconBadgesEnabled=" + IconBadgeEngine.isEnabled(this)
                 + " (onLauncher=" + onLauncherForBadges
-                + ",attached=" + (homeBadgeOverlay != null && homeBadgeOverlay.isAttached())
-                + ",scrollListen=" + appliedLauncherScrollFlag + ")");
+                + ",scrollListen=" + appliedLauncherScrollFlag
+                + "," + (homeBadgeOverlay != null ? homeBadgeOverlay.getDiagnosticSummary() : "overlay=null") + ")");
         writer.println("lastCtsSource=" + lastCtsSource);
         writer.println("backTapEnabled=" + isPrefEnabled(this, PREF_BACK_TAP_CTS, false));
         writer.println("backTapListening=" + (backTapDetector != null && backTapDetector.isActiveListening()));

@@ -267,6 +267,33 @@ public final class PushPermissionsActivity extends Activity {
         header.addView(tvShizukuPill);
         rootLayout.addView(header);
 
+        // 1b. Quick shortcut to Icon Notification Badges (Telegram counters + SMS badge disable)
+        LinearLayout badgeBar = new LinearLayout(this);
+        badgeBar.setOrientation(LinearLayout.HORIZONTAL);
+        badgeBar.setGravity(Gravity.CENTER_VERTICAL);
+        badgeBar.setPadding(dp(12), dp(8), dp(12), dp(8));
+        badgeBar.setBackground(roundRect(0x1C5B95FF, 0x555B95FF, 1, 13));
+        LinearLayout.LayoutParams bbLp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        bbLp.setMargins(dp(12), 0, dp(12), dp(7));
+        badgeBar.setLayoutParams(bbLp);
+        TextView bbTxt = new TextView(this);
+        bbTxt.setText("Счётчики на иконках (Telegram · убрать СМС)");
+        bbTxt.setTextSize(12.5f);
+        bbTxt.setTypeface(AppTypography.semiBold(this));
+        bbTxt.setTextColor(COL_INK);
+        badgeBar.addView(bbTxt, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f));
+        TextView bbArr = new TextView(this);
+        bbArr.setText("Открыть ›");
+        bbArr.setTextSize(12f);
+        bbArr.setTypeface(AppTypography.bold(this));
+        bbArr.setTextColor(COL_ACCENT);
+        badgeBar.addView(bbArr);
+        badgeBar.setOnClickListener(v -> {
+            GeminiPowerService.performHaptic(this);
+            startActivity(new Intent(this, IconBadgesActivity.class));
+        });
+        rootLayout.addView(badgeBar);
+
         // 2. Search Box + Filter Pills (clean primary navigation)
         LinearLayout searchRow = new LinearLayout(this);
         searchRow.setOrientation(LinearLayout.HORIZONTAL);

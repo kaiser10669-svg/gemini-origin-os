@@ -1397,6 +1397,19 @@ public class InfoActivity extends Activity {
                 }
         ));
         actionsSheet.addView(createSheetNavRow(
+                EliteUiComponents.ICON_BELL_BOOST,
+                "Счётчики на иконках",
+                "Цифры на Telegram · отключение на СМС",
+                true,
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        HapticEngine.playClick(InfoActivity.this, v);
+                        startActivity(new Intent(InfoActivity.this, IconBadgesActivity.class));
+                    }
+                }
+        ));
+        actionsSheet.addView(createSheetNavRow(
                 EliteUiComponents.ICON_VOICE_WAVE,
                 "Голос " + RomProfile.getVoiceAssistantName(this),
                 "Настройка пробуждения и клавиши " + RomProfile.getOsShortLabel(this),
@@ -2715,10 +2728,21 @@ public class InfoActivity extends Activity {
                 EliteUiComponents.ICON_BELL_BOOST, EliteUiComponents.PAL_AMBER,
                 "Пуши и права (Анти-сон)",
                 "Активные / Неактивные · Автозапуск и откат",
-                false,
+                true,
                 v -> {
                     HapticEngine.playClick(InfoActivity.this, v);
                     OriginOsLabDialogs.showPushBoosterDialog(InfoActivity.this);
+                }
+        ));
+        pushCard.addView(ModernShellRenderer.createChromaticSheetNavRow(
+                this, dp,
+                EliteUiComponents.ICON_BELL_BOOST, EliteUiComponents.PAL_AMETHYST,
+                "Счётчики на иконках",
+                "Цифры на Telegram · отключение на СМС",
+                false,
+                v -> {
+                    HapticEngine.playClick(InfoActivity.this, v);
+                    startActivity(new Intent(InfoActivity.this, IconBadgesActivity.class));
                 }
         ));
         page.addView(pushCard);
