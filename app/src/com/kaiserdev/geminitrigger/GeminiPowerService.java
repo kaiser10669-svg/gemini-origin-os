@@ -1552,12 +1552,15 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
             if (!masterEnabledCache) {
                 return;
             }
-            if (AppUpdateManager.isBackgroundCheckDue(GeminiPowerService.this)) {
-                UpdateNotificationHelper.checkAndNotifyInBackground(GeminiPowerService.this, false);
+            // Never wake Wi-Fi/cellular radio while screen is off (zero overnight modem drain)
+            if (isScreenInteractiveNow()) {
+                if (AppUpdateManager.isBackgroundCheckDue(GeminiPowerService.this)) {
+                    UpdateNotificationHelper.checkAndNotifyInBackground(GeminiPowerService.this, false);
+                }
+                RemoteProfileManager.syncIfDueAsync(GeminiPowerService.this, false, null);
+                OnlineLogManager.flushIfDueAsync(GeminiPowerService.this, false);
             }
-            RemoteProfileManager.syncIfDueAsync(GeminiPowerService.this, false, null);
-            OnlineLogManager.flushIfDueAsync(GeminiPowerService.this, false);
-            handler.postDelayed(this, 10L * 60L * 1000L);
+            handler.postDelayed(this, 30L * 60L * 1000L);
         }
     };
 

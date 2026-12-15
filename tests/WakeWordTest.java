@@ -317,8 +317,29 @@ public final class WakeWordTest {
                 "Short silence uses 128 ms (2048 samples)");
         check(com.kaiserdev.geminitrigger.CustomWakeWordEngine.resolveRecommendedBatchSamples(true, false, 6000L) == 4096,
                 "Deep silence (>=4s) uses 256 ms (4096 samples)");
-        check(com.kaiserdev.geminitrigger.CustomWakeWordEngine.resolveRecommendedBatchSamples(true, false, 30000L) == 6144,
-                "Ultra silence (>=25s) uses 384 ms (6144 samples = 2.6 wakeups/s)");
+        check(com.kaiserdev.geminitrigger.CustomWakeWordEngine.resolveRecommendedBatchSamples(true, false, 20000L) == 8192,
+                "Ultra silence (>=15s) uses 512 ms (8192 samples = 1.95 wakeups/s)");
+
+        // 16) Smart Hybrid power policy (screen-off smartwatch SCO never keeps WakeLock!)
+        check(com.kaiserdev.geminitrigger.WakeWordService.shouldListenInHybridSmart(true, true, false, false),
+                "Hybrid listens when screen ON & unlocked");
+        check(!com.kaiserdev.geminitrigger.WakeWordService.shouldListenInHybridSmart(true, false, false, false),
+                "Hybrid sleeps on lockscreen notifications (screen ON but locked, unplugged)");
+        check(!com.kaiserdev.geminitrigger.WakeWordService.shouldListenInHybridSmart(false, false, false, false),
+                "Hybrid sleeps at 0% when screen OFF unplugged (Hi Jovi DSP takes over)");
+        check(com.kaiserdev.geminitrigger.WakeWordService.shouldListenInHybridSmart(false, false, true, false),
+                "Hybrid listens when screen OFF on charger");
+        check(com.kaiserdev.geminitrigger.WakeWordService.shouldListenInHybridSmart(false, false, false, true),
+                "Hybrid listens with dedicated A2DP BT headset/car (backed by 2-min stationary sleep)");
+
+        // High-frequency 3800 Hz hiss attenuation in 2x-decimated 8 kHz Stage-0 bandpass
+        bp.reset();
+        short[] hfHiss = new short[512];
+        for (int i = 0; i < 512; i++) hfHiss[i] = (short) Math.round(1400.0 * Math.sin(2.0 * Math.PI * 3800.0 * i / 16000.0));
+        bp.analyzeChunk(hfHiss, 0, 512);
+        WakeWordMatcher.AcousticStats hissStats = bp.analyzeChunk(hfHiss, 0, 512);
+        check(hissStats.bandRms < hissStats.rawRms * 0.25f,
+                "8 kHz decimated bandpass attenuates 3800 Hz hiss (" + hissStats.bandRms + " vs " + hissStats.rawRms + ")");
 
         System.out.println("WakeWordTest: " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);

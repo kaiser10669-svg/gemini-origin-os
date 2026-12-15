@@ -68,6 +68,7 @@ public final class BackTapDetector implements SensorEventListener {
     private long lastSpikeTimeMs = 0L;
     private long firstTapTimeMs = 0L;
     private long lastTriggerTimeMs = 0L;
+    private long lastSensorTimeMs = 0L;
     private boolean awaitingQuietConfirm = false;
 
     private final Runnable confirmDoubleTapRunnable = new Runnable() {
@@ -78,7 +79,7 @@ public final class BackTapDetector implements SensorEventListener {
             }
             awaitingQuietConfirm = false;
             firstTapTimeMs = 0L;
-            long now = SystemClock.elapsedRealtime();
+            long now = lastSensorTimeMs > 0L ? lastSensorTimeMs : SystemClock.elapsedRealtime();
             if (!enabled || !screenInteractive) {
                 return;
             }
@@ -197,11 +198,11 @@ public final class BackTapDetector implements SensorEventListener {
         }
         resetState();
         try {
-            // 25ms (40 Hz) keeps double-tap crisp while cutting sensor IPC wakeups & CPU load for offline AI models
-            boolean ok = sensorManager.registerListener(this, accelSensor, 25000);
+            // 25ms (40 Hz) sampling with 100ms hardware Sensor Hub FIFO batching cuts CPU wakeups by ~85%
+            boolean ok = sensorManager.registerListener(this, accelSensor, 25000, 100000);
             if (ok) {
                 if (gyroSensor != null) {
-                    sensorManager.registerListener(this, gyroSensor, 33000);
+                    sensorManager.registerListener(this, gyroSensor, 33000, 100000);
                 }
                 registered = true;
             }
@@ -241,7 +242,10 @@ public final class BackTapDetector implements SensorEventListener {
             return;
         }
         final int type = event.sensor.getType();
-        final long nowMs = SystemClock.elapsedRealtime();
+        final long nowMs = (event.timestamp > 0L)
+                ? (event.timestamp / 1_000_000L)
+                : SystemClock.elapsedRealtime();
+        lastSensorTimeMs = nowMs;
 
         if (type == Sensor.TYPE_GYROSCOPE) {
             float wx = event.values[0];

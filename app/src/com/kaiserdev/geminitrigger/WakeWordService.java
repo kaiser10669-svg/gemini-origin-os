@@ -62,7 +62,9 @@ public class WakeWordService extends Service {
     public static final int MODE_SCREEN_ON = MODE_HYBRID_SMART;
     public static final int MODE_CHARGING_BT = MODE_SCREEN_ON_ONLY;
 
-    private static final long STATIONARY_SLEEP_TIMEOUT_MS = 180_000L; // 3 min untouched screen-off -> Deep Sleep
+    private static final long STATIONARY_SLEEP_TIMEOUT_MS = 120_000L; // 2 min untouched screen-off -> Deep Sleep
+    private static final long FULL_ONNX_UNLOAD_DELAY_MS = 45_000L;    // Release all ONNX sessions after 45s sleep
+    private static final long SPEAKER_MEDIA_SUSPEND_MS = 5_000L;      // Suspend AudioRecord after 5s loud speaker video/music
     private static final int LOW_BATTERY_CUTOFF_PCT = 15;
 
     private static final String ACTION_REFRESH = "com.kaiserdev.geminitrigger.WAKEWORD_REFRESH";
@@ -98,6 +100,8 @@ public class WakeWordService extends Service {
     private volatile AudioRecord activeRecord;
     private volatile int ownAudioSessionId = -1;
     private volatile boolean pausedByExternalMic = false;
+    private volatile boolean pausedBySpeakerMedia = false;
+    private volatile long speakerMediaActiveSinceMs = 0L;
     private volatile long pausedAfterTriggerUntilMs = 0L;
 
     // Hardware zero-power sensor gates (Qualcomm SSC)
@@ -450,16 +454,28 @@ public class WakeWordService extends Service {
         }
     }
 
+    /**
+     * Pure-JVM power policy for Smart Hybrid mode:
+     *  - Screen ON & unlocked -> listen (no WakeLock)
+     *  - Screen OFF on charger -> listen (zero battery drain)
+     *  - Screen OFF on dedicated BT media (A2DP / car / headphones — NOT smartwatch SCO!) -> listen with 2-min stationary Deep Sleep
+     *  - Screen OFF unplugged without A2DP -> 0% Deep Sleep (Hi Jovi DSP takes over)
+     */
+    public static boolean shouldListenInHybridSmart(
+            boolean screenOn, boolean unlocked, boolean charging, boolean btMediaConnected) {
+        return (screenOn && unlocked) || charging || btMediaConnected;
+    }
+
     private boolean isBluetoothAudioConnected() {
         if (audioManager == null) return false;
         try {
             AudioDeviceInfo[] devs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS);
             for (AudioDeviceInfo d : devs) {
                 int t = d.getType();
+                // Require true media audio output (A2DP / BLE headset) so paired smartwatches (SCO-only)
+                // NEVER prevent overnight Deep Sleep!
                 if (t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
-                        || t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
-                        || t == 26 /* TYPE_BLE_HEADSET */
-                        || t == 27 /* TYPE_BLE_SPEAKER */) {
+                        || t == 26 /* TYPE_BLE_HEADSET */) {
                     return true;
                 }
             }
@@ -536,6 +552,8 @@ public class WakeWordService extends Service {
             return;
         }
         mainHandler.removeCallbacks(stationarySleepCheckRunnable);
+        mainHandler.removeCallbacks(idleOnnxUnloadRunnable);
+        mainHandler.removeCallbacks(speakerMediaResumeRunnable);
 
         long now = SystemClock.elapsedRealtime();
         boolean eco = isEcoEnabled();
@@ -572,10 +590,13 @@ public class WakeWordService extends Service {
 
         // Eco Guard #1: System Power Saver or Battery <= 15% (when unplugged)
         if (eco && !charging && (isPowerSaveMode() || getBatteryLevelPct() <= LOW_BATTERY_CUTOFF_PCT)) {
+            pausedBySpeakerMedia = false;
+            speakerMediaActiveSinceMs = 0L;
             stopCaptureLoop();
             unregisterProximitySensor();
             cancelSignificantMotion();
             releaseWakeLock();
+            scheduleFullOnnxUnload();
             updateStatus("Эко-пауза (энергосбережение / заряд ≤15%)");
             return;
         }
@@ -594,18 +615,20 @@ public class WakeWordService extends Service {
             baseShouldListen = screenOn && unlocked;
             needWakeLock = false;
         } else {
-            // MODE_HYBRID_SMART (default): Screen ON or Charging/Bluetooth -> "Привет Кай";
-            // Screen OFF unplugged -> 0% standby drain (Hi Jovi DSP handles screen-off wakeups!)
-            boolean chgOrBt = charging || bt;
-            baseShouldListen = (screenOn && unlocked) || chgOrBt;
-            needWakeLock = !screenOn && chgOrBt;
+            // MODE_HYBRID_SMART (default): Screen ON or Charging/A2DP-BT -> "Привет Кай";
+            // Screen OFF unplugged (including smartwatch SCO) -> 0% standby drain (Hi Jovi DSP!)
+            baseShouldListen = shouldListenInHybridSmart(screenOn, unlocked, charging, bt);
+            needWakeLock = !screenOn && (charging || bt);
         }
 
         if (!baseShouldListen) {
+            pausedBySpeakerMedia = false;
+            speakerMediaActiveSinceMs = 0L;
             stopCaptureLoop();
             unregisterProximitySensor();
             cancelSignificantMotion();
             releaseWakeLock();
+            scheduleFullOnnxUnload();
             boolean joviOn = GeminiPowerService.isPrefEnabled(this,
                     GeminiPowerService.PREF_JOVI_VOICE_INTERCEPT, true);
             updateStatus(joviOn
@@ -614,12 +637,32 @@ public class WakeWordService extends Service {
             return;
         }
 
-        // Eco Guard #2: Pocket / Face-down Proximity auto-sleep (0% drain while in pocket!)
-        if (eco && !bt) {
+        // Eco Guard #1b: Speaker media auto-suspend (0 mA AudioRecord while watching YouTube/Reels on speaker!)
+        if (eco && !charging && pausedBySpeakerMedia) {
+            if (isSpeakerMediaPlayingNow()) {
+                stopCaptureLoop();
+                unregisterProximitySensor();
+                releaseWakeLock();
+                scheduleFullOnnxUnload();
+                updateStatus("🌿 Эко-пауза (видео/музыка с динамика · 0%)");
+                mainHandler.postDelayed(speakerMediaResumeRunnable, 2500L);
+                return;
+            } else {
+                pausedBySpeakerMedia = false;
+                speakerMediaActiveSinceMs = 0L;
+            }
+        } else if (!eco || charging) {
+            pausedBySpeakerMedia = false;
+            speakerMediaActiveSinceMs = 0L;
+        }
+
+        // Eco Guard #2: Proximity sensor ONLY when screen is off or locked (saves 3-8 mA IR/ultrasonic while screen is on!)
+        if (eco && (!screenOn || !unlocked) && !bt) {
             registerProximitySensor();
             if (proximityNear) {
                 stopCaptureLoop();
                 releaseWakeLock();
+                scheduleFullOnnxUnload();
                 updateStatus("Эко-пауза (в кармане / экраном вниз · 0%)");
                 return;
             }
@@ -627,14 +670,15 @@ public class WakeWordService extends Service {
             unregisterProximitySensor();
         }
 
-        // Eco Guard #3: Stationary Deep-Sleep when screen OFF (not charging, no BT) in 24/7 mode
-        if (eco && !screenOn && !charging && !bt && significantMotionSensor != null) {
+        // Eco Guard #3: Stationary Deep-Sleep whenever screen is OFF & unplugged (even with BT paired, so forgotten BT never drains overnight!)
+        if (eco && !screenOn && !charging && significantMotionSensor != null) {
             long lastActivity = Math.max(lastMotionWakeMs, engine != null ? engine.getLastSpeechActivityMs() : 0L);
             if (stationaryDeepSleep || (lastActivity > 0L && (now - lastActivity) >= STATIONARY_SLEEP_TIMEOUT_MS)) {
                 stationaryDeepSleep = true;
                 stopCaptureLoop();
                 releaseWakeLock();
                 armSignificantMotion();
+                scheduleFullOnnxUnload();
                 updateStatus("Эко-сон на столе (0% · проснётся при движении)");
                 return;
             }
@@ -670,6 +714,30 @@ public class WakeWordService extends Service {
         }
     };
 
+    private final Runnable speakerMediaResumeRunnable = new Runnable() {
+        @Override
+        public void run() {
+            reconcileCaptureState();
+        }
+    };
+
+    private final Runnable idleOnnxUnloadRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!workerActive.get() && engine != null && engine.isInitialized()) {
+                engine.release();
+                Log.i(TAG, "Released all ONNX sessions after 45s sleep (0 MB RAM, 0 native threads)");
+            }
+        }
+    };
+
+    private void scheduleFullOnnxUnload() {
+        mainHandler.removeCallbacks(idleOnnxUnloadRunnable);
+        if (engine != null && engine.isInitialized()) {
+            mainHandler.postDelayed(idleOnnxUnloadRunnable, FULL_ONNX_UNLOAD_DELAY_MS);
+        }
+    }
+
     private synchronized void startCaptureLoop() {
         if (workerActive.get()) return;
         workerActive.set(true);
@@ -701,6 +769,11 @@ public class WakeWordService extends Service {
     }
 
     private void runCaptureWorker() {
+        // True Linux nice +10 background cgroup priority: keeps thread strictly on low-voltage LITTLE cores!
+        try {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+        } catch (Throwable ignored) {
+        }
         if (engine == null || !engine.initialize(this)) {
             workerActive.set(false);
             updateStatus("Ошибка инициализации ONNX");
@@ -712,7 +785,7 @@ public class WakeWordService extends Service {
                 CustomWakeWordEngine.SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT);
-        // Large enough buffer for 384 ms ultra-idle batching with zero underruns
+        // Large enough buffer for 512 ms ultra-idle batching with zero underruns
         int bufSize = Math.max(minBuf * 2, CustomWakeWordEngine.ULTRA_IDLE_BATCH_SAMPLES * 3 * 2);
 
         AudioRecord rec = null;
@@ -745,16 +818,46 @@ public class WakeWordService extends Service {
 
             short[] batchBuf = new short[CustomWakeWordEngine.ULTRA_IDLE_BATCH_SAMPLES];
             long lastMediaCheckMs = 0L;
+            long lastIdleHousekeepMs = 0L;
+            boolean inLowestNice = false;
             while (workerActive.get() && running.get()) {
                 long loopNow = SystemClock.elapsedRealtime();
                 if (loopNow - lastMediaCheckMs >= 500L) {
                     lastMediaCheckMs = loopNow;
-                    engine.setSpeakerMediaActive(isSpeakerMediaPlayingNow());
+                    boolean spkMedia = isSpeakerMediaPlayingNow();
+                    engine.setSpeakerMediaActive(spkMedia);
+                    if (spkMedia && isEcoEnabled() && !isChargingNow()) {
+                        if (speakerMediaActiveSinceMs == 0L) {
+                            speakerMediaActiveSinceMs = loopNow;
+                        } else if ((loopNow - speakerMediaActiveSinceMs) >= SPEAKER_MEDIA_SUSPEND_MS) {
+                            // Continuous YouTube/Reels/music on phone speaker -> suspend AudioRecord completely (0 mA!)
+                            pausedBySpeakerMedia = true;
+                            mainHandler.post(reconcileDelayedRunnable);
+                            break;
+                        }
+                    } else {
+                        speakerMediaActiveSinceMs = 0L;
+                    }
+                }
+                if (loopNow - lastIdleHousekeepMs >= 15_000L) {
+                    lastIdleHousekeepMs = loopNow;
+                    engine.releaseStage2IfIdle(loopNow);
                 }
 
-                // 3-tier eco idle batching: 32 ms speech -> 128 ms -> 256 ms (4s) -> 384 ms (25s, 2.6 wakeups/s!)
+                // 4-tier eco idle batching: 32 ms speech -> 128 ms -> 256 ms (4s) -> 512 ms (15s = 1.95 wakeups/s!)
                 int wantSamples = engine.getRecommendedBatchSamples(loopNow);
                 if (wantSamples > batchBuf.length) wantSamples = batchBuf.length;
+
+                boolean wantLowest = wantSamples >= CustomWakeWordEngine.DEEP_IDLE_BATCH_SAMPLES;
+                if (wantLowest != inLowestNice) {
+                    inLowestNice = wantLowest;
+                    try {
+                        android.os.Process.setThreadPriority(wantLowest
+                                ? android.os.Process.THREAD_PRIORITY_LOWEST
+                                : android.os.Process.THREAD_PRIORITY_BACKGROUND);
+                    } catch (Throwable ignored) {
+                    }
+                }
 
                 int filled = 0;
                 while (filled < wantSamples && workerActive.get()) {

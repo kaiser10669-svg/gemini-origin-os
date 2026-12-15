@@ -36,9 +36,10 @@ public final class CustomWakeWordEngine {
     public static final int IDLE_BATCH_CHUNKS = 4;           // 128 ms (7.8 wakeups/s)
     public static final int IDLE_BATCH_SAMPLES = VAD_CHUNK_SAMPLES * IDLE_BATCH_CHUNKS;
     public static final int DEEP_IDLE_BATCH_SAMPLES = VAD_CHUNK_SAMPLES * 8;   // 256 ms (3.9 wakeups/s)
-    public static final int ULTRA_IDLE_BATCH_SAMPLES = VAD_CHUNK_SAMPLES * 12; // 384 ms (2.6 wakeups/s)
+    public static final int ULTRA_IDLE_BATCH_SAMPLES = VAD_CHUNK_SAMPLES * 16; // 512 ms (1.95 wakeups/s!)
     public static final long DEEP_IDLE_QUIET_MS = 4_000L;
-    public static final long ULTRA_IDLE_QUIET_MS = 25_000L;
+    public static final long ULTRA_IDLE_QUIET_MS = 15_000L;
+    public static final long STAGE2_IDLE_UNLOAD_MS = 120_000L; // Unload Mel+Emb after 2 min of silence
 
     public static final int VAD_CONTEXT_SAMPLES = 64;        // 4 ms required by Silero VAD v5
     public static final int STEP_SAMPLES = 1280;             // 80 ms openWakeWord stride
@@ -118,10 +119,13 @@ public final class CustomWakeWordEngine {
     }
 
     private final Object lock = new Object();
+    private Context appContext;
     private OrtEnvironment env;
     private OrtSession vadSession;
     private OrtSession melSession;
     private OrtSession embSession;
+    private boolean stage2Loaded = false;
+    private long lastStage2UseMs = 0L;
 
     // Persistent direct-buffer OnnxTensors (zero JNI createTensor/close allocations in hot loop!)
     private FloatBuffer vadInputDirect;
@@ -264,6 +268,10 @@ public final class CustomWakeWordEngine {
         return opts;
     }
 
+    public boolean isStage2Loaded() {
+        return stage2Loaded;
+    }
+
     public boolean initialize(Context context) {
         synchronized (lock) {
             if (initialized) return true;
@@ -271,43 +279,27 @@ public final class CustomWakeWordEngine {
                 Log.w(TAG, "KWS ONNX models not downloaded yet");
                 return false;
             }
+            appContext = context.getApplicationContext();
             OrtSession.SessionOptions opts = null;
             try {
                 env = OrtEnvironment.getEnvironment();
                 opts = createEcoSessionOptions();
 
-                File vadFile = AiModelManager.getModelFile(context, AiModelManager.MODEL_KWS_VAD);
-                File melFile = AiModelManager.getModelFile(context, AiModelManager.MODEL_KWS_MEL);
-                File embFile = AiModelManager.getModelFile(context, AiModelManager.MODEL_KWS_EMB);
-
+                // Lazy Stage-2 loading: only load Silero VAD (2.1 MB) at idle startup;
+                // Mel + Google 96d sessions load on-demand at first speech & auto-unload after 2 min silence!
+                File vadFile = AiModelManager.getModelFile(appContext, AiModelManager.MODEL_KWS_VAD);
                 vadSession = env.createSession(vadFile.getAbsolutePath(), opts);
-                melSession = env.createSession(melFile.getAbsolutePath(), opts);
-                embSession = env.createSession(embFile.getAbsolutePath(), opts);
 
                 reusableSrTensor = OnnxTensor.createTensor(
                         env, LongBuffer.wrap(new long[]{(long) SAMPLE_RATE}), new long[]{});
 
-                // Persistent DirectFloatBuffers -> zero-copy, zero JNI createTensor/close churn
                 vadInputDirect = allocateDirectFloatBuffer(VAD_CONTEXT_SAMPLES + VAD_CHUNK_SAMPLES);
                 vadStateDirect = allocateDirectFloatBuffer(vadState.length);
-                melStepDirect = allocateDirectFloatBuffer(MEL_OVERLAP_SAMPLES + STEP_SAMPLES);
-                embSingleDirect = allocateDirectFloatBuffer(EMB_WINDOW_FRAMES * MEL_BINS);
-
                 reusableVadInputTensor = OnnxTensor.createTensor(env, vadInputDirect,
                         new long[]{1L, (long) (VAD_CONTEXT_SAMPLES + VAD_CHUNK_SAMPLES)});
                 reusableVadStateTensor = OnnxTensor.createTensor(env, vadStateDirect,
                         new long[]{2L, 1L, 128L});
-                reusableMelStepTensor = OnnxTensor.createTensor(env, melStepDirect,
-                        new long[]{1L, (long) (MEL_OVERLAP_SAMPLES + STEP_SAMPLES)});
-                reusableEmbSingleTensor = OnnxTensor.createTensor(env, embSingleDirect,
-                        new long[]{1L, (long) EMB_WINDOW_FRAMES, (long) MEL_BINS, 1L});
 
-                if (!melSession.getInputNames().isEmpty()) {
-                    melInputName = melSession.getInputNames().iterator().next();
-                }
-                if (!embSession.getInputNames().isEmpty()) {
-                    embInputName = embSession.getInputNames().iterator().next();
-                }
                 for (String n : vadSession.getInputNames()) {
                     if (n.equals("input")) vadInputName = n;
                     else if (n.equals("state")) vadStateName = n;
@@ -319,15 +311,9 @@ public final class CustomWakeWordEngine {
                 reusableVadInputs.put(vadStateName, reusableVadStateTensor);
                 reusableVadInputs.put(vadSrName, reusableSrTensor);
 
-                reusableMelInputs.clear();
-                reusableMelInputs.put(melInputName, reusableMelStepTensor);
-
-                reusableEmbInputs.clear();
-                reusableEmbInputs.put(embInputName, reusableEmbSingleTensor);
-
                 resetStreamStateLocked();
                 initialized = true;
-                Log.i(TAG, "Initialized Eco KWS v2 ONNX sessions (DirectBuffer zero-copy, 280-3400Hz bandpass, Channel-B)");
+                Log.i(TAG, "Initialized Eco KWS v2.1 (Lazy Stage-2, DirectBuffer, 8kHz decimated bandpass, 512ms Ultra Idle)");
                 return true;
             } catch (Throwable t) {
                 Log.e(TAG, "Failed to initialize KWS ONNX sessions", t);
@@ -335,6 +321,78 @@ public final class CustomWakeWordEngine {
                 return false;
             } finally {
                 closeQuietly(opts);
+            }
+        }
+    }
+
+    private boolean ensureStage2LoadedLocked() {
+        if (stage2Loaded && melSession != null && embSession != null) {
+            lastStage2UseMs = SystemClock.elapsedRealtime();
+            return true;
+        }
+        if (!initialized || env == null || appContext == null) return false;
+        OrtSession.SessionOptions opts = null;
+        try {
+            opts = createEcoSessionOptions();
+            File melFile = AiModelManager.getModelFile(appContext, AiModelManager.MODEL_KWS_MEL);
+            File embFile = AiModelManager.getModelFile(appContext, AiModelManager.MODEL_KWS_EMB);
+            melSession = env.createSession(melFile.getAbsolutePath(), opts);
+            embSession = env.createSession(embFile.getAbsolutePath(), opts);
+
+            melStepDirect = allocateDirectFloatBuffer(MEL_OVERLAP_SAMPLES + STEP_SAMPLES);
+            embSingleDirect = allocateDirectFloatBuffer(EMB_WINDOW_FRAMES * MEL_BINS);
+            reusableMelStepTensor = OnnxTensor.createTensor(env, melStepDirect,
+                    new long[]{1L, (long) (MEL_OVERLAP_SAMPLES + STEP_SAMPLES)});
+            reusableEmbSingleTensor = OnnxTensor.createTensor(env, embSingleDirect,
+                    new long[]{1L, (long) EMB_WINDOW_FRAMES, (long) MEL_BINS, 1L});
+
+            if (!melSession.getInputNames().isEmpty()) {
+                melInputName = melSession.getInputNames().iterator().next();
+            }
+            if (!embSession.getInputNames().isEmpty()) {
+                embInputName = embSession.getInputNames().iterator().next();
+            }
+            reusableMelInputs.clear();
+            reusableMelInputs.put(melInputName, reusableMelStepTensor);
+            reusableEmbInputs.clear();
+            reusableEmbInputs.put(embInputName, reusableEmbSingleTensor);
+
+            stage2Loaded = true;
+            lastStage2UseMs = SystemClock.elapsedRealtime();
+            Log.i(TAG, "Lazy-loaded Stage-2 ONNX sessions (Mel + Google 96d)");
+            return true;
+        } catch (Throwable t) {
+            Log.e(TAG, "Failed to lazy-load Stage-2 ONNX sessions", t);
+            releaseStage2Locked();
+            return false;
+        } finally {
+            closeQuietly(opts);
+        }
+    }
+
+    private void releaseStage2Locked() {
+        stage2Loaded = false;
+        reusableMelInputs.clear();
+        reusableEmbInputs.clear();
+        closeQuietly(reusableMelStepTensor);
+        closeQuietly(reusableEmbSingleTensor);
+        closeQuietly(melSession);
+        closeQuietly(embSession);
+        reusableMelStepTensor = null;
+        reusableEmbSingleTensor = null;
+        melStepDirect = null;
+        embSingleDirect = null;
+        melSession = null;
+        embSession = null;
+    }
+
+    /** Releases Stage-2 (Mel + Google 96d) ONNX sessions after prolonged quiet idle to save RAM & threads. */
+    public void releaseStage2IfIdle(long nowMs) {
+        synchronized (lock) {
+            if (stage2Loaded && !speechActive && lastStage2UseMs > 0L
+                    && (nowMs - lastStage2UseMs) >= STAGE2_IDLE_UNLOAD_MS) {
+                releaseStage2Locked();
+                Log.i(TAG, "Auto-unloaded Stage-2 ONNX sessions after 2 min silence");
             }
         }
     }
@@ -388,29 +446,18 @@ public final class CustomWakeWordEngine {
 
     private void releaseLocked() {
         initialized = false;
+        releaseStage2Locked();
         reusableVadInputs.clear();
-        reusableMelInputs.clear();
-        reusableEmbInputs.clear();
         closeQuietly(reusableVadInputTensor);
         closeQuietly(reusableVadStateTensor);
-        closeQuietly(reusableMelStepTensor);
-        closeQuietly(reusableEmbSingleTensor);
         closeQuietly(reusableSrTensor);
         closeQuietly(vadSession);
-        closeQuietly(melSession);
-        closeQuietly(embSession);
         reusableVadInputTensor = null;
         reusableVadStateTensor = null;
-        reusableMelStepTensor = null;
-        reusableEmbSingleTensor = null;
         reusableSrTensor = null;
         vadInputDirect = null;
         vadStateDirect = null;
-        melStepDirect = null;
-        embSingleDirect = null;
         vadSession = null;
-        melSession = null;
-        embSession = null;
     }
 
     private static void closeQuietly(AutoCloseable c) {
@@ -490,7 +537,7 @@ public final class CustomWakeWordEngine {
     }
 
     private float[][] runMelSpectrogramLocked(short[] pcm, int offset, int length, boolean useReusable) {
-        if (melSession == null || length < 512) return null;
+        if (!ensureStage2LoadedLocked() || melSession == null || length < 512) return null;
         boolean fastDirect = useReusable && length == reusableStepRaw.length && melStepDirect != null;
         OnnxTensor tTemp = null;
         OrtSession.Result res = null;
@@ -538,7 +585,7 @@ public final class CustomWakeWordEngine {
     }
 
     private float[][] runEmbeddingsBatchLocked(float[][][] windows) {
-        if (embSession == null || windows == null || windows.length == 0) return null;
+        if (!ensureStage2LoadedLocked() || embSession == null || windows == null || windows.length == 0) return null;
         int batch = windows.length;
         boolean fastSingle = (batch == 1 && embSingleDirect != null);
         float[] flat = fastSingle ? reusableSingleEmbFlat : new float[batch * EMB_WINDOW_FRAMES * MEL_BINS];
