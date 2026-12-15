@@ -36,6 +36,7 @@ import android.util.Log;
 import java.io.File;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Ultra-Low-Power Foreground microphone service running KaiAssist's offline custom wake-word
@@ -84,7 +85,11 @@ public class WakeWordService extends Service {
 
     private static volatile WakeWordService instance;
     private static volatile LiveListener liveListener;
+    private static volatile Runnable statusListener;
     private static volatile boolean enrollmentPaused = false;
+    private static volatile int enrollmentAudioSessionId = -1;
+    private static volatile int lastEnrollmentAudioSessionId = -1;
+    private static volatile long lastEnrollmentSessionStoppedMs = 0L;
     private static volatile String lastStatusText = "Выключен";
     private static volatile long lastTriggerElapsedMs = 0L;
     private static volatile float lastTriggerScore = 0f;
@@ -94,6 +99,7 @@ public class WakeWordService extends Service {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicBoolean workerActive = new AtomicBoolean(false);
+    private final AtomicLong captureGeneration = new AtomicLong(0L);
     private final Object idleSleepLock = new Object();
 
     private String lastNotifiedStatus = "";
@@ -103,9 +109,13 @@ public class WakeWordService extends Service {
     private long lastBatteryQueryMs = 0L;
 
     private CustomWakeWordEngine engine;
-    private Thread audioThread;
+    private volatile Thread audioThread;
     private volatile AudioRecord activeRecord;
     private volatile int ownAudioSessionId = -1;
+    private volatile int lastOwnAudioSessionId = -1;
+    private volatile long lastOwnSessionStoppedMs = 0L;
+    private volatile int preferredAudioSource = MediaRecorder.AudioSource.VOICE_RECOGNITION;
+    private volatile int consecutiveCaptureFailures = 0;
     private volatile boolean pausedByExternalMic = false;
     private volatile boolean pausedBySpeakerMedia = false;
     private volatile boolean cachedHeadsetConnected = false;
@@ -180,17 +190,95 @@ public class WakeWordService extends Service {
         liveListener = l;
     }
 
+    public static void setStatusListener(Runnable r) {
+        statusListener = r;
+    }
+
+    private static void notifyStatusListener() {
+        final Runnable r = statusListener;
+        if (r != null) {
+            new Handler(Looper.getMainLooper()).post(r);
+        }
+    }
+
+    public static void setEnrollmentAudioSessionId(int sessionId) {
+        if (sessionId > 0) {
+            enrollmentAudioSessionId = sessionId;
+        } else {
+            if (enrollmentAudioSessionId > 0) {
+                lastEnrollmentAudioSessionId = enrollmentAudioSessionId;
+                lastEnrollmentSessionStoppedMs = SystemClock.elapsedRealtime();
+            }
+            enrollmentAudioSessionId = -1;
+        }
+    }
+
     public static void setEnrollmentPaused(Context ctx, boolean paused) {
         enrollmentPaused = paused;
-        if (instance != null) {
-            instance.reconcileCaptureState();
-        } else if (!paused && ctx != null) {
+        final WakeWordService svc = instance;
+        if (paused) {
+            if (svc != null) {
+                svc.mainHandler.removeCallbacks(svc.reconcileDelayedRunnable);
+                svc.stopCaptureLoop();
+                svc.releaseWakeLock();
+                svc.updateStatus("Запись голоса…");
+            }
+            return;
+        }
+        onEnrollmentFinished(ctx, false);
+    }
+
+    /**
+     * Cleanly hands the microphone back from WakeWordActivity enrollment to WakeWordService:
+     * clears stale external-mic/media/sleep latches, refreshes Smart Window (30s) so the user
+     * can test their newly recorded phrase immediately, and starts/reconciles ONCE.
+     */
+    public static void onEnrollmentFinished(Context ctx, boolean enrollmentSucceeded) {
+        setEnrollmentAudioSessionId(-1);
+        enrollmentPaused = false;
+        final WakeWordService svc = instance;
+        if (svc != null && svc.running.get()) {
+            long now = SystemClock.elapsedRealtime();
+            svc.pausedByExternalMic = false;
+            svc.pausedBySpeakerMedia = false;
+            svc.speakerMediaActiveSinceMs = 0L;
+            svc.stationaryDeepSleep = false;
+            svc.consecutiveCaptureFailures = 0;
+            svc.preferredAudioSource = MediaRecorder.AudioSource.VOICE_RECOGNITION;
+            svc.lastMotionWakeMs = now;
+            svc.smartWindowUntilMs = Math.max(svc.smartWindowUntilMs, now + 30_000L);
+            if (enrollmentSucceeded) {
+                svc.reloadConfigAndTemplates();
+            }
+            svc.mainHandler.removeCallbacks(svc.reconcileDelayedRunnable);
+            // Brief 180ms settle lets AudioFlinger finish tearing down enrollment's AudioRecord cleanly
+            svc.mainHandler.postDelayed(svc.reconcileDelayedRunnable, 180L);
+        } else if (ctx != null) {
             syncState(ctx);
+        }
+    }
+
+    /** Blocks briefly (off UI thread) until WakeWordService has fully released its AudioRecord. */
+    public static void waitForCaptureStopped(long timeoutMs) {
+        WakeWordService svc = instance;
+        if (svc == null) return;
+        long deadline = SystemClock.elapsedRealtime() + Math.max(100L, timeoutMs);
+        while (SystemClock.elapsedRealtime() < deadline) {
+            Thread t = svc.audioThread;
+            if (!svc.workerActive.get() && svc.activeRecord == null && (t == null || !t.isAlive())) {
+                return;
+            }
+            SystemClock.sleep(25L);
         }
     }
 
     public static boolean isRunning() {
         return instance != null && instance.running.get();
+    }
+
+    public static boolean isActivelyListening() {
+        WakeWordService svc = instance;
+        return svc != null && svc.running.get() && svc.workerActive.get();
     }
 
     public static String getLastStatusText() {
@@ -328,6 +416,10 @@ public class WakeWordService extends Service {
 
     /** Keeps Smart Window awake while the user is on the Voice settings screen testing the phrase. */
     public static void onVoiceUiOpened() {
+        final WakeWordService svc = instance;
+        if (svc != null && svc.running.get()) {
+            svc.consecutiveCaptureFailures = 0;
+        }
         openSmartWindowStatic(30_000L, true);
     }
 
@@ -412,12 +504,18 @@ public class WakeWordService extends Service {
         } catch (Throwable t) {
             Log.e(TAG, "startForeground(microphone) failed", t);
             lastStatusText = "Нет доступа к микрофону в фоне";
+            notifyStatusListener();
             stopSelf();
             return START_NOT_STICKY;
         }
 
-        // Open initial 15s Smart Window right after enabling/restarting so user can test immediately!
-        smartWindowUntilMs = SystemClock.elapsedRealtime() + 15_000L;
+        // Open initial 25s Smart Window right after enabling/restarting so user can test immediately!
+        pausedByExternalMic = false;
+        pausedBySpeakerMedia = false;
+        consecutiveCaptureFailures = 0;
+        long nowStart = SystemClock.elapsedRealtime();
+        lastMotionWakeMs = nowStart;
+        smartWindowUntilMs = Math.max(smartWindowUntilMs, nowStart + 25_000L);
         reloadConfigAndTemplates();
         reconcileCaptureState();
         return START_STICKY;
@@ -446,6 +544,7 @@ public class WakeWordService extends Service {
             instance = null;
         }
         lastStatusText = "Выключен";
+        notifyStatusListener();
         super.onDestroy();
     }
 
@@ -535,7 +634,10 @@ public class WakeWordService extends Service {
     private boolean isSpeakerMediaPlayingNow() {
         if (audioManager == null) return false;
         try {
-            return audioManager.isMusicActive() && !cachedHeadsetConnected;
+            if (!audioManager.isMusicActive()) return false;
+            // Query live headset state only when media is actually playing (fixes stale USB-C / BLE Audio cache)
+            cachedHeadsetConnected = isHeadsetOutputConnected();
+            return !cachedHeadsetConnected;
         } catch (Throwable ignored) {
             return false;
         }
@@ -577,6 +679,60 @@ public class WakeWordService extends Service {
         return false;
     }
 
+    /**
+     * Pure-JVM filter for non-microphone / OEM background audio sources that must NEVER lock out
+     * WakeWordService as an "external microphone":
+     *  - 1999: HOTWORD (Vivo/Qualcomm/Google hardware DSP hotword)
+     *  - 2000: ULTRASOUND (Vivo/OPPO/Xiaomi ultrasonic virtual proximity sensor!)
+     *  - 1997: ECHO_REFERENCE (DSP acoustic echo cancellation reference)
+     *  - 1998: RADIO_TUNER (hardware FM/radio capture)
+     *  - 8:    REMOTE_SUBMIX (screen cast / virtual audio mirroring)
+     */
+    public static boolean isIgnoredExternalAudioSource(int source) {
+        return source == 1999
+                || source == 2000
+                || source == 1997
+                || source == 1998
+                || source == 8;
+    }
+
+    /**
+     * Pure-JVM session matcher preventing WakeWordService from mistaking its own closing AudioRecord
+     * or WakeWordActivity's enrollment AudioRecord for an external app during AudioService teardown.
+     */
+    public static boolean isOwnOrRecentSession(
+            int sessionId,
+            int ownSessionId,
+            int lastOwnSessionId,
+            long lastOwnStopMs,
+            int enrollSessionId,
+            int lastEnrollSessionId,
+            long lastEnrollStopMs,
+            long nowMs) {
+        if (sessionId <= 0) return false;
+        if (sessionId == ownSessionId || sessionId == enrollSessionId) return true;
+        if (sessionId == lastOwnSessionId && lastOwnStopMs > 0L && (nowMs - lastOwnStopMs) <= 1200L) return true;
+        if (sessionId == lastEnrollSessionId && lastEnrollStopMs > 0L && (nowMs - lastEnrollStopMs) <= 1200L) return true;
+        return false;
+    }
+
+    /** Pure-JVM detector for 100% digital zero PCM (silenced by AudioPolicyManager or dead HAL route). */
+    public static boolean isDigitalSilence(short[] pcm, int count) {
+        if (pcm == null || count <= 0) return true;
+        int lim = Math.min(count, pcm.length);
+        for (int i = 0; i < lim; i++) {
+            if (pcm[i] != 0) return false;
+        }
+        return true;
+    }
+
+    /** Pure-JVM audio source fallback helper: VOICE_RECOGNITION -> MIC when silenced or init-failed. */
+    public static int selectFallbackAudioSource(int currentSource) {
+        return currentSource == MediaRecorder.AudioSource.VOICE_RECOGNITION
+                ? MediaRecorder.AudioSource.MIC
+                : MediaRecorder.AudioSource.VOICE_RECOGNITION;
+    }
+
     private boolean isExternalMicBusy() {
         if (audioManager == null) return false;
         try {
@@ -587,11 +743,17 @@ public class WakeWordService extends Service {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 List<AudioRecordingConfiguration> list = audioManager.getActiveRecordingConfigurations();
                 if (list != null) {
+                    long now = SystemClock.elapsedRealtime();
                     for (AudioRecordingConfiguration c : list) {
                         if (c == null) continue;
-                        if (c.getClientAudioSessionId() == ownAudioSessionId) continue;
+                        int sid = c.getClientAudioSessionId();
+                        if (isOwnOrRecentSession(sid, ownAudioSessionId, lastOwnAudioSessionId,
+                                lastOwnSessionStoppedMs, enrollmentAudioSessionId,
+                                lastEnrollmentAudioSessionId, lastEnrollmentSessionStoppedMs, now)) {
+                            continue;
+                        }
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && c.isClientSilenced()) continue;
-                        if (c.getClientAudioSource() == 1999) continue; // Vivo DSP HOTWORD
+                        if (isIgnoredExternalAudioSource(c.getClientAudioSource())) continue;
                         return true;
                     }
                 }
@@ -869,13 +1031,18 @@ public class WakeWordService extends Service {
         }
     }
 
+    private boolean isGenerationCurrent(long gen) {
+        return workerActive.get() && running.get() && !enrollmentPaused && captureGeneration.get() == gen;
+    }
+
     private synchronized void startCaptureLoop() {
         if (workerActive.get()) return;
+        final long myGen = captureGeneration.incrementAndGet();
         workerActive.set(true);
         audioThread = new Thread(new Runnable() {
             @Override
             public void run() {
-                runCaptureWorker();
+                runCaptureWorker(myGen);
             }
         }, "KaiWakeWordAudio");
         // Lower priority keeps execution on ultra-efficient LITTLE CPU cores (never waking Prime cores!)
@@ -884,9 +1051,15 @@ public class WakeWordService extends Service {
     }
 
     private synchronized void stopCaptureLoop() {
+        captureGeneration.incrementAndGet();
         workerActive.set(false);
         synchronized (idleSleepLock) {
             idleSleepLock.notifyAll();
+        }
+        int prevSid = ownAudioSessionId;
+        if (prevSid > 0) {
+            lastOwnAudioSessionId = prevSid;
+            lastOwnSessionStoppedMs = SystemClock.elapsedRealtime();
         }
         AudioRecord rec = activeRecord;
         activeRecord = null;
@@ -896,16 +1069,74 @@ public class WakeWordService extends Service {
             try { rec.release(); } catch (Throwable ignored) {}
         }
         Thread t = audioThread;
-        audioThread = null;
         if (t != null && t != Thread.currentThread()) {
-            try { t.join(400L); } catch (InterruptedException ignored) {}
+            try { t.join(500L); } catch (InterruptedException ignored) {}
+            if (!t.isAlive()) {
+                audioThread = null;
+            }
+        } else {
+            audioThread = null;
         }
     }
 
-    private void sleepWorkerInterruptible(long ms) {
-        if (ms <= 0L || !workerActive.get()) return;
+    private void scheduleCaptureRecovery(final String reason) {
+        if (!running.get() || enrollmentPaused || pausedByExternalMic || pausedBySpeakerMedia) return;
+        int attempt = ++consecutiveCaptureFailures;
+        if (attempt > 6) {
+            Log.w(TAG, "Mic self-heal paused after " + attempt + " consecutive failures (" + reason + ")");
+            updateStatus("Микрофон недоступен");
+            return;
+        }
+        long delayMs = attempt == 1 ? 900L : (attempt == 2 ? 1800L : (attempt == 3 ? 3500L : 8000L));
+        Log.w(TAG, "Scheduling mic self-heal #" + attempt + " in " + delayMs + "ms (" + reason + ")");
+        mainHandler.removeCallbacks(reconcileDelayedRunnable);
+        mainHandler.postDelayed(reconcileDelayedRunnable, delayMs);
+    }
+
+    private AudioRecord createAndStartAudioRecord(int source, int bufSize, long gen) {
+        AudioRecord r = null;
+        try {
+            r = new AudioRecord(
+                    source,
+                    CustomWakeWordEngine.SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    bufSize);
+            if (r.getState() != AudioRecord.STATE_INITIALIZED) {
+                try { r.release(); } catch (Throwable ignored) {}
+                return null;
+            }
+            if (!isGenerationCurrent(gen)) {
+                try { r.release(); } catch (Throwable ignored) {}
+                return null;
+            }
+            ownAudioSessionId = r.getAudioSessionId();
+            activeRecord = r;
+            r.startRecording();
+            if (!isGenerationCurrent(gen) || r.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
+                if (activeRecord == r) activeRecord = null;
+                if (captureGeneration.get() == gen) ownAudioSessionId = -1;
+                try { r.stop(); } catch (Throwable ignored) {}
+                try { r.release(); } catch (Throwable ignored) {}
+                return null;
+            }
+            return r;
+        } catch (Throwable t) {
+            Log.w(TAG, "AudioRecord open failed (src=" + source + "): " + t.getMessage());
+            if (activeRecord == r) activeRecord = null;
+            if (captureGeneration.get() == gen) ownAudioSessionId = -1;
+            if (r != null) {
+                try { r.stop(); } catch (Throwable ignored) {}
+                try { r.release(); } catch (Throwable ignored) {}
+            }
+            return null;
+        }
+    }
+
+    private void sleepWorkerInterruptible(long ms, long gen) {
+        if (ms <= 0L || !isGenerationCurrent(gen)) return;
         synchronized (idleSleepLock) {
-            if (!workerActive.get()) return;
+            if (!isGenerationCurrent(gen)) return;
             try {
                 idleSleepLock.wait(ms);
             } catch (InterruptedException ignored) {
@@ -913,15 +1144,26 @@ public class WakeWordService extends Service {
         }
     }
 
-    private void runCaptureWorker() {
+    private void runCaptureWorker(long myGen) {
         // True Linux nice +10 background cgroup priority: keeps thread strictly on low-voltage LITTLE cores!
         try {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
         } catch (Throwable ignored) {
         }
+        if (!isGenerationCurrent(myGen)) {
+            if (captureGeneration.get() == myGen) workerActive.set(false);
+            return;
+        }
         if (engine == null || !engine.initialize(this)) {
-            workerActive.set(false);
-            updateStatus("Ошибка инициализации ONNX");
+            if (captureGeneration.get() == myGen) {
+                workerActive.set(false);
+                updateStatus("Ошибка инициализации ONNX");
+            }
+            return;
+        }
+        // Re-check AFTER potentially slow ONNX init so stopCaptureLoop() / enrollment never races with AudioRecord!
+        if (!isGenerationCurrent(myGen)) {
+            if (captureGeneration.get() == myGen) workerActive.set(false);
             return;
         }
         engine.resetStream();
@@ -930,36 +1172,33 @@ public class WakeWordService extends Service {
                 CustomWakeWordEngine.SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT);
-        // Generous 2-second shared-memory ring buffer so true kernel sleep (up to 488 ms) never overruns!
+        // Generous 2-second shared-memory ring buffer so true kernel sleep (up to 640 ms) never overruns!
         int bufSize = Math.max(minBuf * 2, CustomWakeWordEngine.SAMPLE_RATE * 2 * 2);
 
         AudioRecord rec = null;
+        boolean needRecovery = false;
+        String recoveryReason = "unknown";
+        int activeSource = preferredAudioSource;
         try {
-            rec = new AudioRecord(
-                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                    CustomWakeWordEngine.SAMPLE_RATE,
-                    AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,
-                    bufSize);
-            if (rec.getState() != AudioRecord.STATE_INITIALIZED) {
-                rec.release();
-                rec = new AudioRecord(
-                        MediaRecorder.AudioSource.MIC,
-                        CustomWakeWordEngine.SAMPLE_RATE,
-                        AudioFormat.CHANNEL_IN_MONO,
-                        AudioFormat.ENCODING_PCM_16BIT,
-                        bufSize);
+            rec = createAndStartAudioRecord(activeSource, bufSize, myGen);
+            if (rec == null && isGenerationCurrent(myGen)) {
+                int altSource = selectFallbackAudioSource(activeSource);
+                rec = createAndStartAudioRecord(altSource, bufSize, myGen);
+                if (rec != null) {
+                    activeSource = altSource;
+                    preferredAudioSource = altSource;
+                    Log.i(TAG, "Switched WakeWord capture source to fallback src=" + activeSource);
+                }
             }
-            if (rec.getState() != AudioRecord.STATE_INITIALIZED) {
-                Log.e(TAG, "AudioRecord failed to initialize");
-                rec.release();
-                workerActive.set(false);
-                updateStatus("Микрофон недоступен");
+            if (!isGenerationCurrent(myGen)) {
                 return;
             }
-            activeRecord = rec;
-            ownAudioSessionId = rec.getAudioSessionId();
-            rec.startRecording();
+            if (rec == null) {
+                Log.e(TAG, "AudioRecord failed to initialize on both VOICE_RECOGNITION and MIC");
+                needRecovery = true;
+                recoveryReason = "init_failed";
+                return;
+            }
 
             refreshHeadsetCache();
             short[] batchBuf = new short[CustomWakeWordEngine.SUPER_IDLE_BATCH_SAMPLES];
@@ -968,7 +1207,10 @@ public class WakeWordService extends Service {
             long lastIdleHousekeepMs = 0L;
             long lastWakeLockRefreshMs = SystemClock.elapsedRealtime();
             boolean inLowestNice = false;
-            while (workerActive.get() && running.get()) {
+            int consecutiveReadErrors = 0;
+            int consecutiveZeroReads = 0;
+            long consecutiveDigitalZeroMs = 0L;
+            while (isGenerationCurrent(myGen)) {
                 long loopNow = SystemClock.elapsedRealtime();
                 if (loopNow - lastMediaCheckMs >= 1000L) {
                     lastMediaCheckMs = loopNow;
@@ -1014,41 +1256,85 @@ public class WakeWordService extends Service {
                 }
 
                 int filled = carryLen;
+                int readResult = 0;
                 if (wantSamples > CustomWakeWordEngine.VAD_CHUNK_SAMPLES) {
                     // TRUE kernel sleep + READ_NON_BLOCKING: eliminates AOSP AudioRecord::read()'s
                     // internal 20 ms futex loop (cuts real CPU wakeups from 50/s -> ~2.0/s!)
                     int toRead = Math.max(CustomWakeWordEngine.VAD_CHUNK_SAMPLES, wantSamples - carryLen);
                     long targetSleepMs = Math.max(40L, ((toRead * 1000L) / CustomWakeWordEngine.SAMPLE_RATE) - 24L);
-                    sleepWorkerInterruptible(targetSleepMs);
-                    if (!workerActive.get()) break;
+                    sleepWorkerInterruptible(targetSleepMs, myGen);
+                    if (!isGenerationCurrent(myGen)) break;
                     int n = rec.read(batchBuf, carryLen, batchBuf.length - carryLen, AudioRecord.READ_NON_BLOCKING);
+                    readResult = n;
                     if (n > 0) {
                         filled = carryLen + n;
                     } else if (n == 0) {
-                        sleepWorkerInterruptible(32L);
-                        if (!workerActive.get()) break;
+                        sleepWorkerInterruptible(32L, myGen);
+                        if (!isGenerationCurrent(myGen)) break;
                         int n2 = rec.read(batchBuf, carryLen, batchBuf.length - carryLen, AudioRecord.READ_NON_BLOCKING);
+                        readResult = n2;
                         if (n2 > 0) filled = carryLen + n2;
                     } else {
-                        sleepWorkerInterruptible(25L);
+                        sleepWorkerInterruptible(25L, myGen);
                     }
                 } else {
-                    while (filled < wantSamples && workerActive.get()) {
+                    while (filled < wantSamples && isGenerationCurrent(myGen)) {
                         int n = rec.read(batchBuf, filled, wantSamples - filled);
+                        readResult = n;
                         if (n <= 0) {
-                            if (!workerActive.get()) break;
-                            sleepWorkerInterruptible(25L);
+                            if (!isGenerationCurrent(myGen)) break;
+                            sleepWorkerInterruptible(25L, myGen);
                             break;
                         }
                         filled += n;
                     }
                 }
-                if (!workerActive.get() || filled < CustomWakeWordEngine.VAD_CHUNK_SAMPLES) {
+
+                if (!isGenerationCurrent(myGen)) break;
+
+                if (readResult < 0) {
+                    consecutiveReadErrors++;
+                    if (consecutiveReadErrors >= 3 || rec.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
+                        Log.w(TAG, "AudioRecord fatal read error=" + readResult + " -> recovering");
+                        needRecovery = true;
+                        recoveryReason = "read_err_" + readResult;
+                        break;
+                    }
+                    continue;
+                } else if (readResult == 0 && filled < CustomWakeWordEngine.VAD_CHUNK_SAMPLES) {
+                    consecutiveZeroReads++;
+                    if (consecutiveZeroReads >= 8 || rec.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
+                        Log.w(TAG, "AudioRecord stalled (0 frames x" + consecutiveZeroReads + ") -> recovering");
+                        needRecovery = true;
+                        recoveryReason = "read_stalled";
+                        break;
+                    }
+                } else {
+                    consecutiveReadErrors = 0;
+                    consecutiveZeroReads = 0;
+                }
+
+                if (filled < CustomWakeWordEngine.VAD_CHUNK_SAMPLES) {
                     carryLen = Math.min(filled, CustomWakeWordEngine.VAD_CHUNK_SAMPLES - 1);
                     continue;
                 }
                 int whole = (filled / CustomWakeWordEngine.VAD_CHUNK_SAMPLES) * CustomWakeWordEngine.VAD_CHUNK_SAMPLES;
                 int rem = filled - whole;
+
+                // Self-heal silenced AudioRecord (AudioPolicyManager fills 100% digital zeros when silenced!)
+                if (isDigitalSilence(batchBuf, whole)) {
+                    consecutiveDigitalZeroMs += (whole * 1000L) / CustomWakeWordEngine.SAMPLE_RATE;
+                    if (consecutiveDigitalZeroMs >= 4000L) {
+                        Log.w(TAG, "AudioRecord silenced (4s all-zero PCM on src=" + activeSource + ") -> switching source & recovering");
+                        preferredAudioSource = selectFallbackAudioSource(activeSource);
+                        needRecovery = true;
+                        recoveryReason = "digital_silence_src_" + activeSource;
+                        break;
+                    }
+                } else {
+                    consecutiveDigitalZeroMs = 0L;
+                    consecutiveCaptureFailures = 0;
+                }
 
                 CustomWakeWordEngine.StreamTelemetry t = engine.processStreamBatch(batchBuf, whole);
                 if (rem > 0) {
@@ -1066,15 +1352,33 @@ public class WakeWordService extends Service {
             }
         } catch (Throwable t) {
             Log.w(TAG, "Audio capture loop stopped: " + t.getMessage());
+            if (isGenerationCurrent(myGen)) {
+                needRecovery = true;
+                recoveryReason = "exception";
+            }
         } finally {
-            workerActive.set(false);
-            ownAudioSessionId = -1;
+            boolean stillMine = (captureGeneration.get() == myGen);
+            if (stillMine) {
+                workerActive.set(false);
+                int prevSid = ownAudioSessionId;
+                if (prevSid > 0) {
+                    lastOwnAudioSessionId = prevSid;
+                    lastOwnSessionStoppedMs = SystemClock.elapsedRealtime();
+                }
+                ownAudioSessionId = -1;
+            }
             if (activeRecord == rec) {
                 activeRecord = null;
             }
             if (rec != null) {
                 try { rec.stop(); } catch (Throwable ignored) {}
                 try { rec.release(); } catch (Throwable ignored) {}
+            }
+            if (audioThread == Thread.currentThread()) {
+                audioThread = null;
+            }
+            if (needRecovery && stillMine && running.get() && !enrollmentPaused) {
+                scheduleCaptureRecovery(recoveryReason);
             }
         }
     }
@@ -1089,6 +1393,12 @@ public class WakeWordService extends Service {
             lastTriggeredSequence = engine.getLastTriggeredSequence();
         }
 
+        int prevSid = ownAudioSessionId;
+        if (prevSid > 0) {
+            lastOwnAudioSessionId = prevSid;
+            lastOwnSessionStoppedMs = SystemClock.elapsedRealtime();
+        }
+        captureGeneration.incrementAndGet();
         AudioRecord rec = activeRecord;
         activeRecord = null;
         ownAudioSessionId = -1;
@@ -1115,6 +1425,7 @@ public class WakeWordService extends Service {
 
     private void updateStatus(final String text) {
         lastStatusText = text;
+        notifyStatusListener();
         final boolean showFalseBtn = hasPendingFalsePositiveSample()
                 && lastTriggerElapsedMs > 0L
                 && (SystemClock.elapsedRealtime() - lastTriggerElapsedMs) <= FALSE_FEEDBACK_WINDOW_MS;
@@ -1207,13 +1518,29 @@ public class WakeWordService extends Service {
             recCallback = new AudioManager.AudioRecordingCallback() {
                 @Override
                 public void onRecordingConfigChanged(List<AudioRecordingConfiguration> configs) {
+                    if (enrollmentPaused) {
+                        return;
+                    }
                     boolean externalBusy = false;
+                    boolean ownSilenced = false;
+                    long now = SystemClock.elapsedRealtime();
                     if (configs != null) {
                         for (AudioRecordingConfiguration c : configs) {
                             if (c == null) continue;
-                            if (c.getClientAudioSessionId() == ownAudioSessionId) continue;
+                            int sid = c.getClientAudioSessionId();
+                            if (sid > 0 && sid == ownAudioSessionId) {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && c.isClientSilenced()) {
+                                    ownSilenced = true;
+                                }
+                                continue;
+                            }
+                            if (isOwnOrRecentSession(sid, ownAudioSessionId, lastOwnAudioSessionId,
+                                    lastOwnSessionStoppedMs, enrollmentAudioSessionId,
+                                    lastEnrollmentAudioSessionId, lastEnrollmentSessionStoppedMs, now)) {
+                                continue;
+                            }
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && c.isClientSilenced()) continue;
-                            if (c.getClientAudioSource() == 1999) continue; // Vivo DSP HOTWORD
+                            if (isIgnoredExternalAudioSource(c.getClientAudioSource())) continue;
                             externalBusy = true;
                             break;
                         }
@@ -1224,8 +1551,14 @@ public class WakeWordService extends Service {
                         updateStatus("На паузе");
                     } else if (pausedByExternalMic) {
                         pausedByExternalMic = false;
+                        consecutiveCaptureFailures = 0;
                         mainHandler.removeCallbacks(reconcileDelayedRunnable);
-                        mainHandler.postDelayed(reconcileDelayedRunnable, 1400L);
+                        mainHandler.postDelayed(reconcileDelayedRunnable, 1100L);
+                    } else if (ownSilenced && workerActive.get() && running.get()) {
+                        Log.w(TAG, "Own AudioRecord silenced without external app -> self-healing with fallback source");
+                        preferredAudioSource = selectFallbackAudioSource(preferredAudioSource);
+                        stopCaptureLoop();
+                        scheduleCaptureRecovery("own_silenced");
                     }
                 }
             };

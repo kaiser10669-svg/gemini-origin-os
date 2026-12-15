@@ -3,6 +3,7 @@ package com.kaiserdev.geminitrigger;
 import android.Manifest;
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -68,6 +69,19 @@ public final class WakeWordActivity extends Activity {
     private int pendingActionAfterMicPerm = 0; // 1=enable flow, 2=re-enroll flow
     private boolean autoEnrollAfterDownload = false;
     private boolean advancedExpanded = false;
+    private volatile boolean enrollmentInFlight = false;
+    private volatile AudioRecord activeEnrollRecord;
+    private Dialog activeEnrollDialog;
+    private AtomicBoolean activeEnrollCancel;
+
+    private final Runnable statusRefreshRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!isFinishing() && !isDestroyed()) {
+                refreshUiState();
+            }
+        }
+    };
 
     // Minimalist UI refs
     private TextView headerSub;
@@ -180,7 +194,12 @@ public final class WakeWordActivity extends Activity {
         super.onResume();
         if (!BuildFlavor.IS_LITE) {
             WakeWordService.setLiveListener(liveListener);
+            WakeWordService.setStatusListener(statusRefreshRunnable);
             AiModelManager.addDownloadListener(kwsDownloadCb);
+            if (!enrollmentInFlight && WakeWordService.shouldServiceRun(this) && !WakeWordService.isRunning()) {
+                // Restart service from foreground Activity to satisfy Android 14+ microphone FGS eligibility after updates
+                WakeWordService.syncState(this);
+            }
             WakeWordService.onVoiceUiOpened();
         }
         refreshUiState();
@@ -190,9 +209,45 @@ public final class WakeWordActivity extends Activity {
     protected void onPause() {
         if (!BuildFlavor.IS_LITE) {
             WakeWordService.setLiveListener(null);
+            WakeWordService.setStatusListener(null);
             AiModelManager.removeDownloadListener(kwsDownloadCb);
         }
         super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (activeEnrollCancel != null) {
+            activeEnrollCancel.set(true);
+        }
+        abortActiveEnrollRecord();
+        safeDismissDialog(activeEnrollDialog);
+        activeEnrollDialog = null;
+        if (enrollmentInFlight) {
+            enrollmentInFlight = false;
+            WakeWordService.onEnrollmentFinished(getApplicationContext(), false);
+        }
+        mainHandler.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
+    private void safeDismissDialog(Dialog d) {
+        if (d == null) return;
+        try {
+            if (d.isShowing()) {
+                d.dismiss();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void abortActiveEnrollRecord() {
+        AudioRecord r = activeEnrollRecord;
+        activeEnrollRecord = null;
+        WakeWordService.setEnrollmentAudioSessionId(-1);
+        if (r != null) {
+            try { r.stop(); } catch (Throwable ignored) {}
+        }
     }
 
     @Override
@@ -657,6 +712,7 @@ public final class WakeWordActivity extends Activity {
                 @Override
                 public void run() {
                     WakeWordService.syncState(WakeWordActivity.this);
+                    WakeWordService.onVoiceUiOpened();
                     refreshUiState();
                 }
             });
@@ -690,6 +746,7 @@ public final class WakeWordActivity extends Activity {
             boolean bundleAllowed = WakeWordMatcher.isBundleAllowed(bundle, isPro);
             boolean enabled = GeminiPowerService.isPrefEnabled(this,
                     GeminiPowerService.PREF_WAKE_WORD_ENABLED, false);
+            boolean masterOn = GeminiPowerService.isMasterEnabled(this);
             boolean active = enabled && kwsReady && bundleAllowed;
 
             if (headerSub != null) {
@@ -698,10 +755,19 @@ public final class WakeWordActivity extends Activity {
             if (customWakeSwitch != null) {
                 customWakeSwitch.setChecked(active);
             }
+            String svcStatus = WakeWordService.getLastStatusText();
+            boolean svcRunning = WakeWordService.isRunning();
+            boolean svcListening = WakeWordService.isActivelyListening();
             if (statusBadge != null) {
-                if (active && WakeWordService.isRunning()) {
+                if (active && !masterOn) {
+                    statusBadge.setText("Пауза");
+                    statusBadge.setTextColor(COL_AMBER);
+                } else if (active && svcListening) {
                     statusBadge.setText("● Вкл");
                     statusBadge.setTextColor(COL_GREEN);
+                } else if (active && svcRunning) {
+                    statusBadge.setText("Ожидание");
+                    statusBadge.setTextColor(COL_AMBER);
                 } else if (active) {
                     statusBadge.setText("Готов");
                     statusBadge.setTextColor(COL_AMBER);
@@ -711,9 +777,23 @@ public final class WakeWordActivity extends Activity {
                 }
             }
             if (mainStatusLine != null && !AiModelManager.isDownloading()) {
-                if (active) {
+                if (active && !masterOn) {
+                    mainStatusLine.setText("Включите главный переключатель KaiAssist");
+                    mainStatusLine.setTextColor(COL_AMBER);
+                } else if (active && svcListening) {
                     mainStatusLine.setText("Активен · скажите «" + phrase + "»");
                     mainStatusLine.setTextColor(COL_GREEN);
+                } else if (active && svcRunning) {
+                    boolean isError = svcStatus != null && (svcStatus.contains("недоступ")
+                            || svcStatus.contains("Нет доступа") || svcStatus.contains("Ошибка"));
+                    mainStatusLine.setText((svcStatus != null && !svcStatus.isEmpty())
+                            ? svcStatus : ("Готов · скажите «" + phrase + "»"));
+                    mainStatusLine.setTextColor(isError ? COL_CORAL : COL_AMBER);
+                } else if (active) {
+                    boolean isError = svcStatus != null && (svcStatus.contains("Нет доступа")
+                            || svcStatus.contains("недоступ") || svcStatus.contains("Ошибка"));
+                    mainStatusLine.setText(isError ? svcStatus : ("Запускаю микрофон · «" + phrase + "»"));
+                    mainStatusLine.setTextColor(isError ? COL_CORAL : COL_AMBER);
                 } else if (hasTemplates && bundleAllowed) {
                     mainStatusLine.setText("Голос записан · включите для запуска");
                     mainStatusLine.setTextColor(COL_SUB);
@@ -769,6 +849,7 @@ public final class WakeWordActivity extends Activity {
                                 GeminiPowerService.PREF_JOVI_VOICE_INTERCEPT, true);
                     }
                     WakeWordService.syncState(WakeWordActivity.this);
+                    WakeWordService.onVoiceUiOpened();
                     refreshUiState();
                 }
             });
@@ -786,6 +867,7 @@ public final class WakeWordActivity extends Activity {
                     GeminiPowerService.setPrefInt(WakeWordActivity.this,
                             GeminiPowerService.PREF_WAKE_WORD_SENSITIVITY, val);
                     WakeWordService.syncState(WakeWordActivity.this);
+                    WakeWordService.onVoiceUiOpened();
                     refreshUiState();
                 }
             });
@@ -906,6 +988,8 @@ public final class WakeWordActivity extends Activity {
 
     /** Clean 3-take voice setup saving KWV3 (96d neural embeddings + 16x10 CMVN-MFCC spectral contours). */
     private void startEnrollmentFlow() {
+        if (enrollmentInFlight) return;
+        enrollmentInFlight = true;
         final String phrase = WakeWordMatcher.resolveEffectivePhrase(
                 GeminiPowerService.getPrefString(this,
                         GeminiPowerService.PREF_WAKE_WORD_PHRASE, WakeWordMatcher.DEFAULT_FREE_PHRASE),
@@ -913,6 +997,7 @@ public final class WakeWordActivity extends Activity {
         WakeWordService.setEnrollmentPaused(this, true);
 
         final Dialog dlg = new Dialog(this);
+        activeEnrollDialog = dlg;
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dlg.setCancelable(false);
         if (dlg.getWindow() != null) dlg.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -948,14 +1033,14 @@ public final class WakeWordActivity extends Activity {
         box.addView(levelTrack);
 
         final AtomicBoolean cancelled = new AtomicBoolean(false);
+        activeEnrollCancel = cancelled;
         TextView cancelBtn = makeActionButton("Отмена", COL_CARD_ACTIVE);
         cancelBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 cancelled.set(true);
-                dlg.dismiss();
-                WakeWordService.setEnrollmentPaused(WakeWordActivity.this, false);
-                refreshUiState();
+                abortActiveEnrollRecord();
+                safeDismissDialog(dlg);
             }
         });
         box.addView(cancelBtn);
@@ -969,23 +1054,25 @@ public final class WakeWordActivity extends Activity {
         new Thread(new Runnable() {
             @Override
             public void run() {
-                CustomWakeWordEngine enrollEngine = new CustomWakeWordEngine();
-                if (!enrollEngine.initialize(WakeWordActivity.this)) {
-                    mainHandler.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            dlg.dismiss();
-                            WakeWordService.setEnrollmentPaused(WakeWordActivity.this, false);
-                            Toast.makeText(WakeWordActivity.this, "Не удалось подготовить микрофон", Toast.LENGTH_LONG).show();
-                            refreshUiState();
-                        }
-                    });
-                    return;
-                }
+                final Context appCtx = getApplicationContext();
+                boolean enrollmentSucceeded = false;
+                String toastMessage = null;
+                int toastDuration = Toast.LENGTH_LONG;
 
-                List<float[][]> collected = new ArrayList<float[][]>(3);
-                List<float[][]> collectedSpectral = new ArrayList<float[][]>(3);
+                // Ensure WakeWordService completely released its AudioRecord before opening enrollment mic
+                WakeWordService.waitForCaptureStopped(1200L);
+                SystemClock.sleep(100L);
+
+                CustomWakeWordEngine enrollEngine = new CustomWakeWordEngine();
                 try {
+                    if (cancelled.get()) return;
+                    if (!enrollEngine.initialize(appCtx)) {
+                        toastMessage = "Не удалось подготовить микрофон";
+                        return;
+                    }
+
+                    List<float[][]> collected = new ArrayList<float[][]>(3);
+                    List<float[][]> collectedSpectral = new ArrayList<float[][]>(3);
                     int attempt = 0;
                     while (collected.size() < 3 && !cancelled.get() && attempt < 9) {
                         attempt++;
@@ -1026,6 +1113,7 @@ public final class WakeWordActivity extends Activity {
                                 public void run() {
                                     stepTv.setText("Не расслышал — повторите (" + idx + " из 3)");
                                     stepTv.setTextColor(COL_AMBER);
+                                    hintTv.setText("Проверьте, что микрофон не закрыт, и скажите чуть громче.");
                                 }
                             });
                             SystemClock.sleep(650L);
@@ -1037,6 +1125,7 @@ public final class WakeWordActivity extends Activity {
                             public void run() {
                                 stepTv.setText("Проверяю…");
                                 stepTv.setTextColor(COL_ACCENT);
+                                hintTv.setText("Обрабатываю запись голоса…");
                             }
                         });
                         CustomWakeWordEngine.EnrollmentSample sample = enrollEngine.extractEnrollmentSample(clip);
@@ -1046,6 +1135,7 @@ public final class WakeWordActivity extends Activity {
                                 public void run() {
                                     stepTv.setText("Слишком тихо или коротко — повторите «" + phrase + "»");
                                     stepTv.setTextColor(COL_AMBER);
+                                    hintTv.setText("Произнесите фразу целиком обычным голосом.");
                                 }
                             });
                             SystemClock.sleep(700L);
@@ -1061,6 +1151,7 @@ public final class WakeWordActivity extends Activity {
                                     public void run() {
                                         stepTv.setText("Произнесите так же, как в первый раз (" + idx + " из 3)");
                                         stepTv.setTextColor(COL_CORAL);
+                                        hintTv.setText("Постарайтесь сохранить тот же темп и интонацию.");
                                     }
                                 });
                                 SystemClock.sleep(850L);
@@ -1072,12 +1163,15 @@ public final class WakeWordActivity extends Activity {
                         if (sample.spectralContour != null) {
                             collectedSpectral.add(sample.spectralContour);
                         }
-                        GeminiPowerService.performHaptic(WakeWordActivity.this);
+                        GeminiPowerService.performHaptic(appCtx);
                         mainHandler.post(new Runnable() {
                             @Override
                             public void run() {
                                 stepTv.setText("✓ Принято (" + idx + " из 3)");
                                 stepTv.setTextColor(COL_GREEN);
+                                hintTv.setText(idx < 3
+                                        ? "Отлично! Готовлю следующий повтор…"
+                                        : "Сохраняю голосовой профиль…");
                             }
                         });
                         SystemClock.sleep(480L);
@@ -1088,49 +1182,46 @@ public final class WakeWordActivity extends Activity {
                         WakeWordMatcher.TemplateBundle bundle = new WakeWordMatcher.TemplateBundle(
                                 phrase, collected, null, null, collectedSpectral,
                                 consistency, System.currentTimeMillis());
-                        WakeWordMatcher.saveBundle(CustomWakeWordEngine.getTemplatesFile(WakeWordActivity.this), bundle);
-                        GeminiPowerService.setPrefEnabled(WakeWordActivity.this,
+                        WakeWordMatcher.saveBundle(CustomWakeWordEngine.getTemplatesFile(appCtx), bundle);
+                        GeminiPowerService.setPrefEnabled(appCtx,
                                 GeminiPowerService.PREF_WAKE_WORD_ECO, true);
-                        GeminiPowerService.setPrefEnabled(WakeWordActivity.this,
+                        GeminiPowerService.setPrefEnabled(appCtx,
                                 GeminiPowerService.PREF_WAKE_WORD_ENABLED, true);
-                        mainHandler.post(new Runnable() {
-                            @Override
-                            public void run() {
-                                dlg.dismiss();
-                                WakeWordService.setEnrollmentPaused(WakeWordActivity.this, false);
-                                WakeWordService.syncState(WakeWordActivity.this);
-                                refreshUiState();
-                                Toast.makeText(WakeWordActivity.this,
-                                        "Готово! Можно говорить «" + phrase + "»",
-                                        Toast.LENGTH_SHORT).show();
-                            }
-                        });
+                        enrollmentSucceeded = true;
+                        toastMessage = "Готово! Можно говорить «" + phrase + "»";
+                        toastDuration = Toast.LENGTH_SHORT;
                     } else if (!cancelled.get()) {
-                        mainHandler.post(new Runnable() {
-                            @Override
-                            public void run() {
-                                dlg.dismiss();
-                                WakeWordService.setEnrollmentPaused(WakeWordActivity.this, false);
-                                Toast.makeText(WakeWordActivity.this,
-                                        "Попробуйте записать ещё раз в тихом месте",
-                                        Toast.LENGTH_LONG).show();
-                                refreshUiState();
-                            }
-                        });
+                        toastMessage = "Попробуйте записать ещё раз в тихом месте";
                     }
                 } catch (Throwable t) {
                     Log.e(TAG, "Enrollment error", t);
+                    if (!cancelled.get()) {
+                        toastMessage = "Ошибка записи голоса";
+                    }
+                } finally {
+                    // Release enrollment ONNX sessions BEFORE resuming WakeWordService so memory/mic never overlap!
+                    enrollEngine.release();
+                    WakeWordService.setEnrollmentAudioSessionId(-1);
+                    enrollmentInFlight = false;
+                    activeEnrollCancel = null;
+                    final boolean finalOk = enrollmentSucceeded;
+                    final String finalToast = toastMessage;
+                    final int finalToastDur = toastDuration;
                     mainHandler.post(new Runnable() {
                         @Override
                         public void run() {
-                            dlg.dismiss();
-                            WakeWordService.setEnrollmentPaused(WakeWordActivity.this, false);
-                            Toast.makeText(WakeWordActivity.this, "Ошибка записи голоса", Toast.LENGTH_LONG).show();
-                            refreshUiState();
+                            safeDismissDialog(dlg);
+                            if (activeEnrollDialog == dlg) activeEnrollDialog = null;
+                            WakeWordService.onEnrollmentFinished(appCtx, finalOk);
+                            if (!isFinishing() && !isDestroyed()) {
+                                refreshUiState();
+                                mainHandler.postDelayed(statusRefreshRunnable, 600L);
+                                if (finalToast != null) {
+                                    Toast.makeText(WakeWordActivity.this, finalToast, finalToastDur).show();
+                                }
+                            }
                         }
                     });
-                } finally {
-                    enrollEngine.release();
                 }
             }
         }, "KaiWakeWordEnroll").start();
@@ -1140,80 +1231,161 @@ public final class WakeWordActivity extends Activity {
         void onLevel(float vadProb, boolean speaking);
     }
 
-    /** Records a single utterance up to 3.5s, auto-stopping ~380ms after speech ends. */
-    private short[] recordSingleUtterance(CustomWakeWordEngine engine, AtomicBoolean cancelled, LevelCallback cb) {
-        engine.resetStream();
-        int minBuf = AudioRecord.getMinBufferSize(
-                CustomWakeWordEngine.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
-        int bufSize = Math.max(minBuf * 2, CustomWakeWordEngine.VAD_CHUNK_SAMPLES * 8 * 2);
-        AudioRecord rec = new AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                CustomWakeWordEngine.SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                bufSize);
-        if (rec.getState() != AudioRecord.STATE_INITIALIZED) {
-            rec.release();
+    private AudioRecord openEnrollmentAudioRecord(int source, int bufSize) {
+        AudioRecord rec = null;
+        try {
+            rec = new AudioRecord(
+                    source,
+                    CustomWakeWordEngine.SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    bufSize);
+            if (rec.getState() != AudioRecord.STATE_INITIALIZED) {
+                try { rec.release(); } catch (Throwable ignored) {}
+                return null;
+            }
+            WakeWordService.setEnrollmentAudioSessionId(rec.getAudioSessionId());
+            activeEnrollRecord = rec;
+            rec.startRecording();
+            if (rec.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
+                if (activeEnrollRecord == rec) activeEnrollRecord = null;
+                WakeWordService.setEnrollmentAudioSessionId(-1);
+                try { rec.stop(); } catch (Throwable ignored) {}
+                try { rec.release(); } catch (Throwable ignored) {}
+                return null;
+            }
+            return rec;
+        } catch (Throwable t) {
+            Log.w(TAG, "Enrollment AudioRecord open failed (src=" + source + "): " + t.getMessage());
+            if (activeEnrollRecord == rec) activeEnrollRecord = null;
+            WakeWordService.setEnrollmentAudioSessionId(-1);
+            if (rec != null) {
+                try { rec.stop(); } catch (Throwable ignored) {}
+                try { rec.release(); } catch (Throwable ignored) {}
+            }
             return null;
         }
+    }
 
-        int maxChunks = 140;
-        short[] all = new short[maxChunks * CustomWakeWordEngine.VAD_CHUNK_SAMPLES];
-        int totalSamples = 0;
-        boolean speechStarted = false;
-        int speechChunks = 0;
-        int trailingSilenceChunks = 0;
-        int speechStartOffset = 0;
-
-        try {
-            rec.startRecording();
-            short[] chunk = new short[CustomWakeWordEngine.VAD_CHUNK_SAMPLES];
-            for (int c = 0; c < maxChunks && !cancelled.get(); c++) {
-                int filled = 0;
-                while (filled < chunk.length && !cancelled.get()) {
-                    int n = rec.read(chunk, filled, chunk.length - filled);
-                    if (n <= 0) break;
-                    filled += n;
-                }
-                if (cancelled.get() || filled < chunk.length) break;
-
-                System.arraycopy(chunk, 0, all, totalSamples, chunk.length);
-                float prob = engine.runVadChunk(chunk);
-                boolean speaking = prob >= 0.35f;
-                if (cb != null) cb.onLevel(prob, speaking);
-
-                if (speaking) {
-                    if (!speechStarted) {
-                        speechStarted = true;
-                        speechStartOffset = Math.max(0, totalSamples - 2560);
-                    }
-                    speechChunks++;
-                    trailingSilenceChunks = 0;
-                } else if (speechStarted) {
-                    trailingSilenceChunks++;
-                    if (trailingSilenceChunks >= 12 && speechChunks >= 7) {
-                        totalSamples += chunk.length;
-                        break;
-                    }
-                }
-                totalSamples += chunk.length;
-                if (speechStarted && (totalSamples - speechStartOffset) >= 40000) {
-                    break;
-                }
-            }
-        } finally {
+    private void closeEnrollmentAudioRecord(AudioRecord rec) {
+        if (activeEnrollRecord == rec) {
+            activeEnrollRecord = null;
+        }
+        WakeWordService.setEnrollmentAudioSessionId(-1);
+        if (rec != null) {
             try { rec.stop(); } catch (Throwable ignored) {}
             try { rec.release(); } catch (Throwable ignored) {}
         }
+    }
 
-        if (cancelled.get() || !speechStarted || speechChunks < 7) {
-            return null;
+    /**
+     * Records a single utterance up to 3.5s, auto-stopping ~380ms after speech ends.
+     * Includes automatic VOICE_RECOGNITION -> MIC fallback on init failure, read error,
+     * or silenced 100%-zero PCM stream so enrollment never stalls on OEM audio HAL quirks.
+     */
+    private short[] recordSingleUtterance(CustomWakeWordEngine engine, AtomicBoolean cancelled, LevelCallback cb) {
+        int minBuf = AudioRecord.getMinBufferSize(
+                CustomWakeWordEngine.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+        int bufSize = Math.max(minBuf * 2, CustomWakeWordEngine.VAD_CHUNK_SAMPLES * 8 * 2);
+
+        int[] sources = new int[]{
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                MediaRecorder.AudioSource.MIC
+        };
+
+        for (int sIdx = 0; sIdx < sources.length && !cancelled.get(); sIdx++) {
+            engine.resetStream();
+            AudioRecord rec = openEnrollmentAudioRecord(sources[sIdx], bufSize);
+            if (rec == null) {
+                SystemClock.sleep(100L);
+                continue;
+            }
+
+            int maxChunks = 140;
+            short[] all = new short[maxChunks * CustomWakeWordEngine.VAD_CHUNK_SAMPLES];
+            int totalSamples = 0;
+            boolean speechStarted = false;
+            int speechChunks = 0;
+            int trailingSilenceChunks = 0;
+            int speechStartOffset = 0;
+            int consecutiveDigitalZeros = 0;
+            boolean needSourceFallback = false;
+
+            try {
+                short[] chunk = new short[CustomWakeWordEngine.VAD_CHUNK_SAMPLES];
+                for (int c = 0; c < maxChunks && !cancelled.get(); c++) {
+                    int filled = 0;
+                    boolean readFailed = false;
+                    while (filled < chunk.length && !cancelled.get()) {
+                        int n = rec.read(chunk, filled, chunk.length - filled);
+                        if (n <= 0) {
+                            readFailed = true;
+                            break;
+                        }
+                        filled += n;
+                    }
+                    if (cancelled.get()) break;
+                    if (readFailed || filled < chunk.length) {
+                        if (!speechStarted && sIdx + 1 < sources.length) {
+                            needSourceFallback = true;
+                        }
+                        break;
+                    }
+
+                    if (!speechStarted && WakeWordService.isDigitalSilence(chunk, chunk.length)) {
+                        consecutiveDigitalZeros++;
+                        if (consecutiveDigitalZeros >= 16 && sIdx + 1 < sources.length) {
+                            Log.w(TAG, "Enrollment AudioRecord src=" + sources[sIdx]
+                                    + " delivered 512ms digital silence -> switching to MIC fallback");
+                            needSourceFallback = true;
+                            break;
+                        }
+                    } else {
+                        consecutiveDigitalZeros = 0;
+                    }
+
+                    System.arraycopy(chunk, 0, all, totalSamples, chunk.length);
+                    float prob = engine.runVadChunk(chunk);
+                    boolean speaking = prob >= 0.35f;
+                    if (cb != null) cb.onLevel(prob, speaking);
+
+                    if (speaking) {
+                        if (!speechStarted) {
+                            speechStarted = true;
+                            speechStartOffset = Math.max(0, totalSamples - 2560);
+                        }
+                        speechChunks++;
+                        trailingSilenceChunks = 0;
+                    } else if (speechStarted) {
+                        trailingSilenceChunks++;
+                        if (trailingSilenceChunks >= 12 && speechChunks >= 7) {
+                            totalSamples += chunk.length;
+                            break;
+                        }
+                    }
+                    totalSamples += chunk.length;
+                    if (speechStarted && (totalSamples - speechStartOffset) >= 40000) {
+                        break;
+                    }
+                }
+            } finally {
+                closeEnrollmentAudioRecord(rec);
+            }
+
+            if (needSourceFallback) {
+                SystemClock.sleep(120L);
+                continue;
+            }
+            if (cancelled.get() || !speechStarted || speechChunks < 7) {
+                return null;
+            }
+            int len = totalSamples - speechStartOffset;
+            if (len < 4096) return null;
+            short[] out = new short[len];
+            System.arraycopy(all, speechStartOffset, out, 0, len);
+            return out;
         }
-        int len = totalSamples - speechStartOffset;
-        if (len < 4096) return null;
-        short[] out = new short[len];
-        System.arraycopy(all, speechStartOffset, out, 0, len);
-        return out;
+        return null;
     }
 
     private void openVivoVoiceWakeupSafe(String action, String fallbackClass) {

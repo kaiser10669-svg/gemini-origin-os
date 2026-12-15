@@ -440,6 +440,54 @@ public final class WakeWordTest {
         check(hissStats.bandRms < hissStats.rawRms * 0.25f,
                 "8 kHz decimated bandpass attenuates 3800 Hz hiss (" + hissStats.bandRms + " vs " + hissStats.rawRms + ")");
 
+        // 21) Microphone self-heal, OEM non-mic source filter, enrollment session grace & digital-silence detection
+        check(com.kaiserdev.geminitrigger.WakeWordService.isIgnoredExternalAudioSource(1999),
+                "DSP HOTWORD (1999) ignored as external mic");
+        check(com.kaiserdev.geminitrigger.WakeWordService.isIgnoredExternalAudioSource(2000),
+                "Ultrasonic virtual proximity sensor (2000) ignored as external mic");
+        check(com.kaiserdev.geminitrigger.WakeWordService.isIgnoredExternalAudioSource(1997),
+                "ECHO_REFERENCE (1997) ignored as external mic");
+        check(com.kaiserdev.geminitrigger.WakeWordService.isIgnoredExternalAudioSource(1998),
+                "RADIO_TUNER (1998) ignored as external mic");
+        check(com.kaiserdev.geminitrigger.WakeWordService.isIgnoredExternalAudioSource(8),
+                "REMOTE_SUBMIX (8) ignored as external mic");
+        check(!com.kaiserdev.geminitrigger.WakeWordService.isIgnoredExternalAudioSource(1),
+                "Real MIC (1) pauses WakeWordService cleanly");
+        check(!com.kaiserdev.geminitrigger.WakeWordService.isIgnoredExternalAudioSource(6),
+                "Real VOICE_RECOGNITION (6) pauses WakeWordService cleanly");
+        check(!com.kaiserdev.geminitrigger.WakeWordService.isIgnoredExternalAudioSource(7),
+                "Real VOICE_COMMUNICATION (7, calls/WhatsApp) pauses WakeWordService cleanly");
+
+        check(com.kaiserdev.geminitrigger.WakeWordService.isOwnOrRecentSession(
+                101, 101, -1, 0L, -1, -1, 0L, 5000L),
+                "Active own AudioRecord session recognized");
+        check(com.kaiserdev.geminitrigger.WakeWordService.isOwnOrRecentSession(
+                202, -1, -1, 0L, 202, -1, 0L, 5000L),
+                "Active WakeWordActivity enrollment session recognized");
+        check(com.kaiserdev.geminitrigger.WakeWordService.isOwnOrRecentSession(
+                101, -1, 101, 4500L, -1, -1, 0L, 5000L),
+                "Recently closed own session within 1200ms grace ignored");
+        check(com.kaiserdev.geminitrigger.WakeWordService.isOwnOrRecentSession(
+                202, -1, -1, 0L, -1, 202, 4200L, 5000L),
+                "Recently closed enrollment session within 1200ms grace ignored");
+        check(!com.kaiserdev.geminitrigger.WakeWordService.isOwnOrRecentSession(
+                101, -1, 101, 3000L, -1, -1, 0L, 5000L),
+                "Stale own session beyond 1200ms grace NOT ignored");
+        check(!com.kaiserdev.geminitrigger.WakeWordService.isOwnOrRecentSession(
+                999, 101, 102, 4800L, 202, 203, 4800L, 5000L),
+                "Foreign app session ID detected as external mic");
+
+        check(com.kaiserdev.geminitrigger.WakeWordService.isDigitalSilence(new short[512], 512),
+                "All-zero PCM detected as digital silence (AudioPolicy silenced)");
+        short[] liveFloor = new short[512];
+        liveFloor[317] = -2;
+        check(!com.kaiserdev.geminitrigger.WakeWordService.isDigitalSilence(liveFloor, 512),
+                "Live hardware ADC noise floor (-2 LSB) NOT misclassified as digital silence");
+        check(com.kaiserdev.geminitrigger.WakeWordService.selectFallbackAudioSource(6) == 1,
+                "VOICE_RECOGNITION (6) falls back to MIC (1)");
+        check(com.kaiserdev.geminitrigger.WakeWordService.selectFallbackAudioSource(1) == 6,
+                "MIC (1) toggles back to VOICE_RECOGNITION (6) if needed");
+
         System.out.println("WakeWordTest: " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
     }

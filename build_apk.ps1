@@ -209,8 +209,15 @@ public class WakeWordService {
     public static final int MODE_CHARGING_BT = 1;
     public interface LiveListener { void onTelemetry(CustomWakeWordEngine.StreamTelemetry t, String s); }
     public static void setLiveListener(LiveListener l) {}
+    public static void setStatusListener(Runnable r) {}
+    public static void setEnrollmentAudioSessionId(int sid) {}
     public static void setEnrollmentPaused(android.content.Context c, boolean p) {}
+    public static void onEnrollmentFinished(android.content.Context c, boolean ok) {}
+    public static void waitForCaptureStopped(long ms) {}
     public static boolean isRunning() { return false; }
+    public static boolean isActivelyListening() { return false; }
+    public static boolean shouldServiceRun(android.content.Context c) { return false; }
+    public static boolean isDigitalSilence(short[] pcm, int count) { return true; }
     public static String getLastStatusText() { return "\u041d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u043d\u043e \u0432 Lite"; }
     public static int getTriggerCount() { return 0; }
     public static boolean hasPendingFalsePositiveSample() { return false; }

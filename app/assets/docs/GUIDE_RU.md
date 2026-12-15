@@ -1,7 +1,7 @@
-# KaiAssist v6.8.5 — Полное руководство: установка с нуля и все функции от А до Я
+# KaiAssist v6.8.6 — Полное руководство: установка с нуля и все функции от А до Я
 
-**Актуальная версия:** `6.8.5-by-kaiser` (`versionCode 93`)  
-**Прямая загрузка:** [Full APK v6.8.5 (kaistudio.ru)](https://kaistudio.ru/dl/Gemini_by_kaiser_v6.8.5.apk) · [Lite APK v6.8.5 (kaistudio.ru)](https://kaistudio.ru/dl/KaiAssist_Lite_v6.8.5.apk) · [Мастер ПК Setup_Gemini_OriginOS.bat](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) · [Скрипт Пушей Fix_Push_Notifications.bat](https://kaistudio.ru/dl/Fix_Push_Notifications.bat)  
+**Актуальная версия:** `6.8.6-by-kaiser` (`versionCode 94`)  
+**Прямая загрузка:** [Full APK v6.8.6 (kaistudio.ru)](https://kaistudio.ru/dl/Gemini_by_kaiser_v6.8.6.apk) · [Lite APK v6.8.6 (kaistudio.ru)](https://kaistudio.ru/dl/KaiAssist_Lite_v6.8.6.apk) · [Мастер ПК Setup_Gemini_OriginOS.bat](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) · [Скрипт Пушей Fix_Push_Notifications.bat](https://kaistudio.ru/dl/Fix_Push_Notifications.bat)  
 **Редакции:** **Full** (весь функционал, AI-Студия Pro и офлайн «Привет Кай» с «Умным окном») и **Lite** (~1,1 МБ — голос, Gemini, «Обвести и найти», Пуши 2.0, **Счётчики на иконках**, перехват `Hi Jovi`, 3G/4G, секунды, фикс кнопки питания X300 Pro / X500 Pro Max и разбан ИИ-ластика Vivo в PRO).  
 **Поддерживаемые ОС:** Android 11 – 17 · **Vivo / iQOO** (`OriginOS 4 / 5 / 6 / 7`) · **OPPO / OnePlus / Realme** (`ColorOS China`)  
 **Права Root и разблокировка загрузчика:** **НЕ требуются** (гарантия, банковские приложения Сбер / Т-Банк / Mir Pay, Widevine L1 и системные OTA-обновления прошивки сохраняются полностью).  

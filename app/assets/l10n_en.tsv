@@ -2558,3 +2558,12 @@ OriginOS CN: для обхода заморозки нужны Автозапу�
 Если в Vivo было «Высокое энергопотребление», переключите его Выкл→Вкл.	If High background power was on in Vivo, toggle it Off→On.
 Для обхода заморозки Vivo проверьте «Питание в фоне ↗» (Высокое)	To bypass Vivo freezing, check "Background power ↗" (High)
 ⚠ Включите службу жестов KaiAssist (Автозапуск и Связанный запуск не проверены)	⚠ Enable KaiAssist gesture service (Autostart & Associated startup not checked)
+Включите главный переключатель KaiAssist	Enable the main KaiAssist switch
+Запускаю микрофон · 	Starting microphone · 
+Проверьте, что микрофон не закрыт, и скажите чуть громче.	Make sure the microphone isn't blocked and speak a bit louder.
+Обрабатываю запись голоса…	Processing voice sample…
+Произнесите фразу целиком обычным голосом.	Say the full phrase in your normal voice.
+Постарайтесь сохранить тот же темп и интонацию.	Try to keep the same pace and intonation.
+Отлично! Готовлю следующий повтор…	Great! Preparing the next repeat…
+Сохраняю голосовой профиль…	Saving your voice profile…
+Ожидание	Standby
