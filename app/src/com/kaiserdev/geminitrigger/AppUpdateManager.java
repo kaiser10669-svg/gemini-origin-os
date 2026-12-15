@@ -52,7 +52,7 @@ public final class AppUpdateManager {
     private static final String KEY_CACHED_NOTES = "cached_changelog";
     private static final String KEY_SKIPPED_POPUP_CODE = "skipped_popup_ver_code";
 
-    private static final long AUTO_CHECK_INTERVAL_MS = 25L * 60L * 1000L; // 25 minutes for background checks
+    private static final long AUTO_CHECK_INTERVAL_MS = 3L * 60L * 60L * 1000L; // 3 hours for background checks (zero radio churn)
     private static final long UI_CHECK_INTERVAL_MS = 90L * 1000L;         // 90 seconds for interactive UI open/resume
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());

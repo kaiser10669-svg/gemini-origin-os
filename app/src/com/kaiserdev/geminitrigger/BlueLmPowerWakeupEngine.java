@@ -114,6 +114,7 @@ public final class BlueLmPowerWakeupEngine {
             clickedTargetToggle = false;
             stepStage = 0;
             active = true;
+            GeminiPowerService.refreshAccessibilityProfileNow();
 
             L10n.makeToast(ctx, "Открываем BlueAI → BlueLM Copilot (перехват на паузе)...", Toast.LENGTH_SHORT).show();
             openBlueAiEntryScreen(ctx);
@@ -371,6 +372,7 @@ public final class BlueLmPowerWakeupEngine {
     private static void finish(final boolean ok, final String msg) {
         if (!active) return;
         active = false;
+        GeminiPowerService.refreshAccessibilityProfileNow();
         MAIN.removeCallbacks(POLL);
         final Context ctx = appCtx;
         final Callback cb = callback;

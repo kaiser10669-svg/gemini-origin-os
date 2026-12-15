@@ -62,9 +62,10 @@ public class WakeWordService extends Service {
     public static final int MODE_SCREEN_ON = MODE_HYBRID_SMART;
     public static final int MODE_CHARGING_BT = MODE_SCREEN_ON_ONLY;
 
-    private static final long STATIONARY_SLEEP_TIMEOUT_MS = 120_000L; // 2 min untouched screen-off -> Deep Sleep
-    private static final long FULL_ONNX_UNLOAD_DELAY_MS = 45_000L;    // Release all ONNX sessions after 45s sleep
-    private static final long SPEAKER_MEDIA_SUSPEND_MS = 5_000L;      // Suspend AudioRecord after 5s loud speaker video/music
+    private static final long STATIONARY_SLEEP_TIMEOUT_MS = 90_000L;  // 90s untouched screen-off -> Deep Sleep (0 mA)
+    private static final long FULL_ONNX_UNLOAD_DELAY_MS = 20_000L;    // Release all ONNX sessions after 20s sleep
+    private static final long SPEAKER_MEDIA_SUSPEND_MS = 1_500L;      // Suspend AudioRecord after 1.5s speaker video/music
+    private static final long WAKELOCK_MAX_TIMEOUT_MS = 10L * 60L * 1000L; // Hard 10-min safety cap (never leaks!)
     private static final int LOW_BATTERY_CUTOFF_PCT = 15;
 
     private static final String ACTION_REFRESH = "com.kaiserdev.geminitrigger.WAKEWORD_REFRESH";
@@ -88,6 +89,7 @@ public class WakeWordService extends Service {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicBoolean workerActive = new AtomicBoolean(false);
+    private final Object idleSleepLock = new Object();
 
     private String lastNotifiedStatus = "";
     private boolean lastNotifiedFalseBtn = false;
@@ -281,6 +283,19 @@ public class WakeWordService extends Service {
         }
     }
 
+    /** Called by GeminiPowerService when foreground game/blacklist context changes (0 mA mic pause during games). */
+    public static void onForegroundContextChanged() {
+        final WakeWordService svc = instance;
+        if (svc != null && svc.running.get()) {
+            svc.mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    svc.reconcileCaptureState();
+                }
+            });
+        }
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -455,15 +470,14 @@ public class WakeWordService extends Service {
     }
 
     /**
-     * Pure-JVM power policy for Smart Hybrid mode:
+     * Pure-JVM power policy for Smart Hybrid mode (Zero-WakeLock on battery!):
      *  - Screen ON & unlocked -> listen (no WakeLock)
-     *  - Screen OFF on charger -> listen (zero battery drain)
-     *  - Screen OFF on dedicated BT media (A2DP / car / headphones — NOT smartwatch SCO!) -> listen with 2-min stationary Deep Sleep
-     *  - Screen OFF unplugged without A2DP -> 0% Deep Sleep (Hi Jovi DSP takes over)
+     *  - On charger -> listen (0% battery drain)
+     *  - Screen OFF unplugged (even with smartwatches / paired BT!) -> STRICT 0.0 mA Deep Sleep (Hi Jovi DSP!)
      */
     public static boolean shouldListenInHybridSmart(
             boolean screenOn, boolean unlocked, boolean charging, boolean btMediaConnected) {
-        return (screenOn && unlocked) || charging || btMediaConnected;
+        return (screenOn && unlocked) || charging;
     }
 
     private boolean isBluetoothAudioConnected() {
@@ -615,10 +629,10 @@ public class WakeWordService extends Service {
             baseShouldListen = screenOn && unlocked;
             needWakeLock = false;
         } else {
-            // MODE_HYBRID_SMART (default): Screen ON or Charging/A2DP-BT -> "Привет Кай";
-            // Screen OFF unplugged (including smartwatch SCO) -> 0% standby drain (Hi Jovi DSP!)
+            // MODE_HYBRID_SMART (default): Screen ON or Charging -> "Привет Кай";
+            // Screen OFF unplugged (even with BT/smartwatches!) -> STRICT 0% standby drain (Hi Jovi DSP!)
             baseShouldListen = shouldListenInHybridSmart(screenOn, unlocked, charging, bt);
-            needWakeLock = !screenOn && (charging || bt);
+            needWakeLock = !screenOn && charging;
         }
 
         if (!baseShouldListen) {
@@ -634,6 +648,19 @@ public class WakeWordService extends Service {
             updateStatus(joviOn
                     ? "⚡ Гибрид · сон (0% · ждёт Hi Jovi DSP)"
                     : "Сон (экран выключен · 0% расхода)");
+            return;
+        }
+
+        // Eco Guard #1a: Pause AudioRecord completely (0 mA) while playing games or in blacklisted apps
+        if (eco && !charging && GeminiPowerService.isForegroundGameOrBlacklistActive()) {
+            pausedBySpeakerMedia = false;
+            speakerMediaActiveSinceMs = 0L;
+            stopCaptureLoop();
+            unregisterProximitySensor();
+            cancelSignificantMotion();
+            releaseWakeLock();
+            scheduleFullOnnxUnload();
+            updateStatus("🌿 Эко-пауза (игра / исключение · 0%)");
             return;
         }
 
@@ -670,9 +697,9 @@ public class WakeWordService extends Service {
             unregisterProximitySensor();
         }
 
-        // Eco Guard #3: Stationary Deep-Sleep whenever screen is OFF & unplugged (even with BT paired, so forgotten BT never drains overnight!)
+        // Eco Guard #3: Stationary Deep-Sleep in 24/7 mode (tracks ONLY physical movement / real trigger — NOT TV noise!)
         if (eco && !screenOn && !charging && significantMotionSensor != null) {
-            long lastActivity = Math.max(lastMotionWakeMs, engine != null ? engine.getLastSpeechActivityMs() : 0L);
+            long lastActivity = Math.max(lastMotionWakeMs, lastTriggerElapsedMs);
             if (stationaryDeepSleep || (lastActivity > 0L && (now - lastActivity) >= STATIONARY_SLEEP_TIMEOUT_MS)) {
                 stationaryDeepSleep = true;
                 stopCaptureLoop();
@@ -754,6 +781,9 @@ public class WakeWordService extends Service {
 
     private synchronized void stopCaptureLoop() {
         workerActive.set(false);
+        synchronized (idleSleepLock) {
+            idleSleepLock.notifyAll();
+        }
         AudioRecord rec = activeRecord;
         activeRecord = null;
         ownAudioSessionId = -1;
@@ -765,6 +795,17 @@ public class WakeWordService extends Service {
         audioThread = null;
         if (t != null && t != Thread.currentThread()) {
             try { t.join(400L); } catch (InterruptedException ignored) {}
+        }
+    }
+
+    private void sleepWorkerInterruptible(long ms) {
+        if (ms <= 0L || !workerActive.get()) return;
+        synchronized (idleSleepLock) {
+            if (!workerActive.get()) return;
+            try {
+                idleSleepLock.wait(ms);
+            } catch (InterruptedException ignored) {
+            }
         }
     }
 
@@ -785,8 +826,8 @@ public class WakeWordService extends Service {
                 CustomWakeWordEngine.SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT);
-        // Large enough buffer for 512 ms ultra-idle batching with zero underruns
-        int bufSize = Math.max(minBuf * 2, CustomWakeWordEngine.ULTRA_IDLE_BATCH_SAMPLES * 3 * 2);
+        // Generous 2-second shared-memory ring buffer so true kernel sleep (up to 488 ms) never overruns!
+        int bufSize = Math.max(minBuf * 2, CustomWakeWordEngine.SAMPLE_RATE * 2 * 2);
 
         AudioRecord rec = null;
         try {
@@ -817,8 +858,10 @@ public class WakeWordService extends Service {
             rec.startRecording();
 
             short[] batchBuf = new short[CustomWakeWordEngine.ULTRA_IDLE_BATCH_SAMPLES];
+            int carryLen = 0; // preserves <512 tail samples across non-blocking idle reads (zero dropped PCM!)
             long lastMediaCheckMs = 0L;
             long lastIdleHousekeepMs = 0L;
+            long lastWakeLockRefreshMs = SystemClock.elapsedRealtime();
             boolean inLowestNice = false;
             while (workerActive.get() && running.get()) {
                 long loopNow = SystemClock.elapsedRealtime();
@@ -843,6 +886,12 @@ public class WakeWordService extends Service {
                     lastIdleHousekeepMs = loopNow;
                     engine.releaseStage2IfIdle(loopNow);
                 }
+                if (loopNow - lastWakeLockRefreshMs >= 5L * 60L * 1000L) {
+                    lastWakeLockRefreshMs = loopNow;
+                    if (partialWakeLock != null && partialWakeLock.isHeld()) {
+                        try { partialWakeLock.acquire(WAKELOCK_MAX_TIMEOUT_MS); } catch (Throwable ignored) {}
+                    }
+                }
 
                 // 4-tier eco idle batching: 32 ms speech -> 128 ms -> 256 ms (4s) -> 512 ms (15s = 1.95 wakeups/s!)
                 int wantSamples = engine.getRecommendedBatchSamples(loopNow);
@@ -859,21 +908,48 @@ public class WakeWordService extends Service {
                     }
                 }
 
-                int filled = 0;
-                while (filled < wantSamples && workerActive.get()) {
-                    int n = rec.read(batchBuf, filled, wantSamples - filled);
-                    if (n <= 0) {
+                int filled = carryLen;
+                if (wantSamples > CustomWakeWordEngine.VAD_CHUNK_SAMPLES) {
+                    // TRUE kernel sleep + READ_NON_BLOCKING: eliminates AOSP AudioRecord::read()'s
+                    // internal 20 ms futex loop (cuts real CPU wakeups from 50/s -> ~2.0/s!)
+                    int toRead = Math.max(CustomWakeWordEngine.VAD_CHUNK_SAMPLES, wantSamples - carryLen);
+                    long targetSleepMs = Math.max(40L, ((toRead * 1000L) / CustomWakeWordEngine.SAMPLE_RATE) - 24L);
+                    sleepWorkerInterruptible(targetSleepMs);
+                    if (!workerActive.get()) break;
+                    int n = rec.read(batchBuf, carryLen, batchBuf.length - carryLen, AudioRecord.READ_NON_BLOCKING);
+                    if (n > 0) {
+                        filled = carryLen + n;
+                    } else if (n == 0) {
+                        sleepWorkerInterruptible(32L);
                         if (!workerActive.get()) break;
-                        SystemClock.sleep(25L);
-                        break;
+                        int n2 = rec.read(batchBuf, carryLen, batchBuf.length - carryLen, AudioRecord.READ_NON_BLOCKING);
+                        if (n2 > 0) filled = carryLen + n2;
+                    } else {
+                        sleepWorkerInterruptible(25L);
                     }
-                    filled += n;
+                } else {
+                    while (filled < wantSamples && workerActive.get()) {
+                        int n = rec.read(batchBuf, filled, wantSamples - filled);
+                        if (n <= 0) {
+                            if (!workerActive.get()) break;
+                            sleepWorkerInterruptible(25L);
+                            break;
+                        }
+                        filled += n;
+                    }
                 }
                 if (!workerActive.get() || filled < CustomWakeWordEngine.VAD_CHUNK_SAMPLES) {
+                    carryLen = Math.min(filled, CustomWakeWordEngine.VAD_CHUNK_SAMPLES - 1);
                     continue;
                 }
+                int whole = (filled / CustomWakeWordEngine.VAD_CHUNK_SAMPLES) * CustomWakeWordEngine.VAD_CHUNK_SAMPLES;
+                int rem = filled - whole;
 
-                CustomWakeWordEngine.StreamTelemetry t = engine.processStreamBatch(batchBuf, filled);
+                CustomWakeWordEngine.StreamTelemetry t = engine.processStreamBatch(batchBuf, whole);
+                if (rem > 0) {
+                    System.arraycopy(batchBuf, whole, batchBuf, 0, rem);
+                }
+                carryLen = rem;
                 LiveListener ll = liveListener;
                 if (ll != null) {
                     ll.onTelemetry(t, lastStatusText);
@@ -1003,8 +1079,9 @@ public class WakeWordService extends Service {
                     partialWakeLock.setReferenceCounted(false);
                 }
             }
-            if (partialWakeLock != null && !partialWakeLock.isHeld()) {
-                partialWakeLock.acquire();
+            if (partialWakeLock != null) {
+                // Bounded 10-min timeout prevents any eternal WakeLock leak on OEM crash/freeze
+                partialWakeLock.acquire(WAKELOCK_MAX_TIMEOUT_MS);
             }
         } catch (Throwable ignored) {
         }

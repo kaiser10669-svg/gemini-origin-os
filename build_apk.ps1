@@ -212,6 +212,7 @@ public class WakeWordService {
     public static void syncState(android.content.Context c) {}
     public static void stopServiceSafe(android.content.Context c) {}
     public static void onScreenStateChanged(boolean on) {}
+    public static void onForegroundContextChanged() {}
 }
 '@ | Set-Content -Path "$liteSrc\WakeWordService.java" -Encoding ASCII
     @'

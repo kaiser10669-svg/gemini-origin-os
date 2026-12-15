@@ -318,8 +318,11 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
 
     // Shared service caches & universal trigger modules
     private boolean foregroundAppBlacklisted = false;
+    private volatile boolean foregroundGameActive = false;
+    private boolean screenInteractiveCache = true;
+    private long a11yBoostUntilMs = 0L;
     private boolean voiceContentEventsEnabled = false;
-    private int appliedA11yProfileMode = -1; // 0=paused, 1=blacklisted, 2=active
+    private int appliedA11yProfileMode = -1; // 0=paused, 1=blacklisted, 2=screen_off_sleep, 3=eco_idle, 4=boost_active
     private boolean bottomPillEnabledCache = false;
     private boolean bottomPillImeHideCache = true;
     private boolean bottomPillLandscapeHideCache = true;
@@ -615,6 +618,36 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
             return;
         }
         svc.voiceSession.startSession();
+        svc.boostAccessibilityProfileTemporarily(20_000L);
+    }
+
+    /** Public static hook for automation wizards & voice sessions to enter/exit A11y Boost mode cleanly. */
+    public static void refreshAccessibilityProfileNow() {
+        final GeminiPowerService svc = instance;
+        if (svc == null) return;
+        svc.handler.post(new Runnable() {
+            @Override
+            public void run() {
+                svc.refreshAccessibilityProfileInternal();
+            }
+        });
+    }
+
+    /** Lightweight game/blacklist foreground hint so WakeWordService can suspend AudioRecord (0 mA) during games. */
+    public static boolean isForegroundGameOrBlacklistActive() {
+        GeminiPowerService svc = instance;
+        return svc != null && (svc.foregroundAppBlacklisted || svc.foregroundGameActive);
+    }
+
+    /** Called by OEM execution engines when the foreground non-system app changes. */
+    public static void notifyForegroundAppChanged(String pkg) {
+        GeminiPowerService svc = instance;
+        if (svc == null || pkg == null || pkg.isEmpty()) return;
+        boolean game = svc.isGamePackageCached(pkg);
+        if (game != svc.foregroundGameActive) {
+            svc.foregroundGameActive = game;
+            WakeWordService.onForegroundContextChanged();
+        }
     }
 
     // ---- Shared system actions & status helpers ----
@@ -800,6 +833,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         lastCtsSource = source != null ? source : "unknown";
         if (svc != null) {
             svc.engine().onCtsSessionLaunched(now, lastCtsSource);
+            svc.boostAccessibilityProfileTemporarily(6_000L);
         }
 
         performHaptic(context);
@@ -1295,12 +1329,33 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
     private final Runnable imeDismissWatchdogRunnable = new Runnable() {
         @Override
         public void run() {
-            if (bottomPillEnabledCache && bottomPillImeHideCache && masterEnabledCache
-                    && bottomPillController != null && bottomPillController.isImeVisible()) {
+            if (!bottomPillEnabledCache || !bottomPillImeHideCache || !masterEnabledCache
+                    || bottomPillController == null || !bottomPillController.isImeVisible()) {
+                return;
+            }
+            // Ultra-lightweight check: only inspect window types (ZERO w.getRoot() Binder IPC!)
+            if (isAnyImeWindowPresentFast()) {
+                handler.postDelayed(this, 2000L);
+            } else {
                 syncBottomPillImeState();
             }
         }
     };
+
+    private boolean isAnyImeWindowPresentFast() {
+        try {
+            List<AccessibilityWindowInfo> windows = getWindows();
+            if (windows != null) {
+                for (AccessibilityWindowInfo w : windows) {
+                    if (w != null && w.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+                        return true;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
 
     private boolean isGamePackageCached(String pkg) {
         if (pkg == null || pkg.isEmpty()) return false;
@@ -1400,7 +1455,8 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                                 r.left, r.top, r.width(), r.height(), displayW)) {
                             statusBarVisible = true;
                         }
-                    } else if (type == AccessibilityWindowInfo.TYPE_APPLICATION) {
+                    } else if (type == AccessibilityWindowInfo.TYPE_APPLICATION
+                            && (hasExcl || bottomPillLandscapeHideCache)) {
                         Rect appRect = new Rect();
                         w.getBoundsInScreen(appRect);
                         AccessibilityNodeInfo root = w.getRoot();
@@ -1450,7 +1506,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         lastImeShownState = imeShown;
         if (imeShown && bottomPillImeHideCache) {
             handler.removeCallbacks(imeDismissWatchdogRunnable);
-            handler.postDelayed(imeDismissWatchdogRunnable, 650L);
+            handler.postDelayed(imeDismissWatchdogRunnable, 2000L);
         } else {
             handler.removeCallbacks(imeDismissWatchdogRunnable);
             if (wasImeShown) {
@@ -1507,10 +1563,66 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         }
     }
 
-    // ---- Dynamic AccessibilityService profile, Master Switch & Unlock self-healing ----
+    // ---- Dynamic 5-Mode Eco AccessibilityService profile, Master Switch & Unlock self-healing ----
+
+    public static final int A11Y_MODE_OFF = 0;
+    public static final int A11Y_MODE_BLACKLISTED = 1;
+    public static final int A11Y_MODE_SCREEN_OFF_SLEEP = 2;
+    public static final int A11Y_MODE_ECO_IDLE = 3;
+    public static final int A11Y_MODE_BOOST_ACTIVE = 4;
+
+    /**
+     * Pure-JVM 5-mode Accessibility profile selector:
+     *  - OFF / Blacklisted -> minimal/zero events
+     *  - Screen OFF -> STATE_CHANGED only (no AOD clock/notification wakeups; catches Hi Jovi & Power wakes)
+     *  - Eco Idle (99.5% of daytime) -> STATE_CHANGED + WINDOWS_CHANGED @ 100ms, NO CONTENT_CHANGED,
+     *    NO FLAG_INCLUDE_NOT_IMPORTANT_VIEWS, NO FLAG_REPORT_VIEW_IDS (restores ViewRootImpl pruning!)
+     *  - Boost Active (only ~15s during voice session / CTS / ChatGPT / setup wizards) -> full inspection
+     */
+    public static int resolveAccessibilityProfileMode(
+            boolean masterOn, boolean blacklisted, boolean screenOn, boolean boostActive) {
+        if (!masterOn) return A11Y_MODE_OFF;
+        if (blacklisted) return A11Y_MODE_BLACKLISTED;
+        if (boostActive) return A11Y_MODE_BOOST_ACTIVE;
+        if (!screenOn) return A11Y_MODE_SCREEN_OFF_SLEEP;
+        return A11Y_MODE_ECO_IDLE;
+    }
+
+    private final Runnable a11yBoostExpireRunnable = new Runnable() {
+        @Override
+        public void run() {
+            refreshAccessibilityProfileInternal();
+        }
+    };
+
+    private void boostAccessibilityProfileTemporarily(long durationMs) {
+        long targetUntil = SystemClock.elapsedRealtime() + Math.max(2000L, durationMs);
+        if (targetUntil > a11yBoostUntilMs) {
+            a11yBoostUntilMs = targetUntil;
+        }
+        handler.removeCallbacks(a11yBoostExpireRunnable);
+        handler.postDelayed(a11yBoostExpireRunnable, Math.max(2000L, a11yBoostUntilMs - SystemClock.elapsedRealtime()) + 120L);
+        refreshAccessibilityProfileInternal();
+    }
+
+    private boolean isAccessibilityBoostActiveNow() {
+        long now = SystemClock.elapsedRealtime();
+        if (a11yBoostUntilMs > 0L && now < a11yBoostUntilMs) {
+            return true;
+        }
+        return voiceSession.isSessionActive()
+                || chatGpt.isActive()
+                || AutoStartAutomationEngine.isActive()
+                || BlueLmPowerWakeupEngine.isActive();
+    }
+
+    private void refreshAccessibilityProfileInternal() {
+        applyDynamicAccessibilityProfile(masterEnabledCache, foregroundAppBlacklisted);
+    }
 
     private void applyDynamicAccessibilityProfile(boolean masterOn, boolean blacklisted) {
-        int targetMode = !masterOn ? 0 : (blacklisted ? 1 : 2);
+        boolean boost = masterOn && !blacklisted && isAccessibilityBoostActiveNow();
+        int targetMode = resolveAccessibilityProfileMode(masterOn, blacklisted, screenInteractiveCache, boost);
         if (targetMode == appliedA11yProfileMode) {
             return;
         }
@@ -1519,15 +1631,27 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
             if (info == null) {
                 return;
             }
-            if (targetMode == 0) {
+            if (targetMode == A11Y_MODE_OFF) {
                 info.eventTypes = 0;
                 info.flags = 0;
                 info.notificationTimeout = 1000L;
                 voiceContentEventsEnabled = false;
-            } else if (targetMode == 1) {
+            } else if (targetMode == A11Y_MODE_BLACKLISTED) {
                 info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
                 info.flags = AccessibilityServiceInfo.DEFAULT;
                 info.notificationTimeout = 250L;
+                voiceContentEventsEnabled = false;
+            } else if (targetMode == A11Y_MODE_SCREEN_OFF_SLEEP) {
+                info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+                info.flags = AccessibilityServiceInfo.DEFAULT;
+                info.notificationTimeout = 120L;
+                voiceContentEventsEnabled = false;
+            } else if (targetMode == A11Y_MODE_ECO_IDLE) {
+                info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                        | AccessibilityEvent.TYPE_WINDOWS_CHANGED;
+                info.flags = AccessibilityServiceInfo.DEFAULT
+                        | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+                info.notificationTimeout = 100L;
                 voiceContentEventsEnabled = false;
             } else {
                 info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
@@ -1537,7 +1661,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                         | AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
                         | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
                         | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
-                info.notificationTimeout = 20L;
+                info.notificationTimeout = 30L;
                 voiceContentEventsEnabled = true;
             }
             setServiceInfo(info);
@@ -1599,6 +1723,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
             } catch (Throwable ignored) {
             }
         } else {
+            screenInteractiveCache = isScreenInteractiveNow();
             applyDynamicAccessibilityProfile(true, foregroundAppBlacklisted);
             setupAudioRecordingMonitor();
             initCtsTriggerModules();
@@ -1670,6 +1795,9 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                     return;
                 }
                 if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                    screenInteractiveCache = false;
+                    a11yBoostUntilMs = 0L;
+                    handler.removeCallbacks(a11yBoostExpireRunnable);
                     chatGpt.finish();
                     handler.removeCallbacks(unlockReconcileRunnable);
                     if (backTapDetector != null) {
@@ -1681,10 +1809,13 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                     if (activeEngine != null) {
                         activeEngine.onScreenOff();
                     }
+                    applyDynamicAccessibilityProfile(masterEnabledCache, foregroundAppBlacklisted);
                     WakeWordService.onScreenStateChanged(false);
                 } else if (Intent.ACTION_SCREEN_ON.equals(action)
                         || Intent.ACTION_USER_PRESENT.equals(action)
                         || Intent.ACTION_USER_UNLOCKED.equals(action)) {
+                    screenInteractiveCache = true;
+                    applyDynamicAccessibilityProfile(masterEnabledCache, foregroundAppBlacklisted);
                     boolean fromUserPresent = Intent.ACTION_USER_PRESENT.equals(action)
                             || Intent.ACTION_USER_UNLOCKED.equals(action);
                     reconcileInteractiveTriggers(fromUserPresent);
@@ -1874,15 +2005,24 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
     @Override public EffectiveDriverConfig getActiveProfile() { return profile(); }
     @Override public AudioManager getAudioManager() { return audioManager; }
     @Override public BottomPillOverlayController getBottomPillController() { return bottomPillController; }
-    @Override public void launchGeminiVoice() { TriggerActivity.launchGeminiOverlay(this); }
+    @Override public void launchGeminiVoice() {
+        boostAccessibilityProfileTemporarily(20_000L);
+        TriggerActivity.launchGeminiOverlay(this);
+    }
     @Override public boolean launchCircleToSearch(String source) { return triggerCircleToSearchUnified(this, source); }
-    @Override public void executeConfiguredTriggerAction(int action, String source) { executeConfiguredTriggerAction(this, action, source); }
+    @Override public void executeConfiguredTriggerAction(int action, String source) {
+        boostAccessibilityProfileTemporarily(18_000L);
+        executeConfiguredTriggerAction(this, action, source);
+    }
     @Override public void thawGoogleAssistant() { VoiceAssistInvoker.thawGoogleAssistant(this); }
     @Override public void performHapticClick() { performHaptic(this); }
     @Override public boolean isGoogleFloatyVisible() { return voiceSession.isGoogleFloatyVisible(); }
     @Override public boolean isVoiceSessionActive() { return voiceSession.isSessionActive(); }
     @Override public void onGoogleVoiceEvent(long nowMs) { voiceSession.onGoogleVoiceEvent(nowMs); }
-    @Override public void cancelActiveVoiceSessionTimers() { voiceSession.cancelSession(); }
+    @Override public void cancelActiveVoiceSessionTimers() {
+        voiceSession.cancelSession();
+        refreshAccessibilityProfileInternal();
+    }
     @Override public void cancelCtsVerifyRetry() { handler.removeCallbacks(ctsVerifyRetryRunnable); }
     @Override public boolean isMasterEnabled() { return masterEnabledCache; }
     @Override public boolean isForegroundAppBlacklisted() { return foregroundAppBlacklisted; }
@@ -1940,6 +2080,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
             foregroundAppBlacklisted = blacklisted;
             applyDynamicAccessibilityProfile(masterEnabledCache, foregroundAppBlacklisted);
             applyTriggerConfigsInternal();
+            WakeWordService.onForegroundContextChanged();
         }
     }
 

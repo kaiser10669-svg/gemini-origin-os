@@ -23,11 +23,18 @@ public class UpdateAlarmReceiver extends BroadcastReceiver {
         if (!GeminiPowerService.isMasterEnabled(appCtx)) {
             return;
         }
-        // Always self-heal zombie/killed AccessibilityService & KeepAliveShield on ColorOS/OriginOS wakeup
+        // Always self-heal zombie/killed AccessibilityService & KeepAliveShield when screen is awake
+        android.os.PowerManager pm = (android.os.PowerManager) appCtx.getSystemService(Context.POWER_SERVICE);
+        boolean screenOn = pm == null || pm.isInteractive();
+        // Re-arm next Doze-friendly non-wakeup alarm (4h)
+        UpdateNotificationHelper.scheduleNextAlarm(appCtx, 4L * 60L * 60L * 1000L);
+
+        if (!screenOn) {
+            // Never wake modem / Binder / Shizuku while screen is off (unlock check handles updates immediately)
+            return;
+        }
         TriggerActivity.healAccessibilityIfDeadAsync(appCtx, false);
         KeepAliveShieldService.syncState(appCtx);
-        // Re-arm next Doze-resilient alarm immediately so the cycle stays alive
-        UpdateNotificationHelper.scheduleNextAlarm(appCtx, 35L * 60L * 1000L);
 
         if (!AppUpdateManager.isAutoCheckEnabled(appCtx)
                 || !TelemetryHelper.isLegalAccepted(appCtx)) {

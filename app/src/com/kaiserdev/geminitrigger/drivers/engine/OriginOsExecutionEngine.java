@@ -767,6 +767,7 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
             }
             if (!drv.isSystemOrOverlayPackage(pkg, cfg)) {
                 lastForegroundAppPkg = pkg;
+                GeminiPowerService.notifyForegroundAppChanged(pkg);
                 if (!isVivoSettingsOrAiHubPackage(pkg) && !isVivoSettingsOrOfflineModelsClass(pkg, cls)
                         && (copilotSettingsActive || copilotSettingsIgnoreUntilMs != 0L)) {
                     copilotSettingsActive = false;
@@ -826,13 +827,16 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
         // Empty-package fallback (TYPE_WINDOWS_CHANGED / anonymous window state)
         if (pkg.isEmpty() && (evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                 || evType == AccessibilityEvent.TYPE_WINDOWS_CHANGED)) {
+            if (!h.isScreenInteractiveNow() && pendingCtsMatcher == null) {
+                return;
+            }
             long nowScan = SystemClock.elapsedRealtime();
             if (evType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
                     && pendingCtsMatcher == null
-                    && (nowScan - lastEmptyWindowScanMs) < 25L) {
+                    && (nowScan - lastEmptyWindowScanMs) < 180L) {
                 if (!deferredEmptyWindowScanScheduled) {
                     deferredEmptyWindowScanScheduled = true;
-                    handler().postDelayed(deferredEmptyWindowScanRunnable, 30L);
+                    handler().postDelayed(deferredEmptyWindowScanRunnable, 180L);
                 }
                 return;
             }

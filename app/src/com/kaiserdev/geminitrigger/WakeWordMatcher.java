@@ -625,6 +625,20 @@ public final class WakeWordMatcher {
         return Math.max(45f, Math.min(1600f, next));
     }
 
+    /**
+     * Faster upward adaptation called ONLY after Silero VAD explicitly confirmed a loud chunk is
+     * non-speech (e.g. steady car cabin roar, AC/fan, street noise), returning ONNX to 0 calls/s in ~3s.
+     */
+    public static float adaptNoiseFloorOnNonSpeech(float currentFloor, float bandRms) {
+        float clamped = Math.max(45f, Math.min(1600f, currentFloor <= 0f ? 110f : currentFloor));
+        if (bandRms <= clamped) {
+            return updateNoiseFloor(clamped, bandRms);
+        }
+        float capped = Math.min(bandRms, 1400f);
+        float next = 0.94f * clamped + 0.06f * capped;
+        return Math.max(45f, Math.min(1600f, next));
+    }
+
     public static boolean shouldWakeOnnxVad(float chunkRms, float noiseFloorRms, int sensitivity) {
         float mult = sensitivity == SENSITIVITY_SENSITIVE ? 1.38f
                 : (sensitivity == SENSITIVITY_STRICT ? 1.72f : 1.52f);

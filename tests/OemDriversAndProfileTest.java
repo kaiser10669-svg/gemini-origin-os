@@ -1010,6 +1010,26 @@ public final class OemDriversAndProfileTest {
                         && !OriginOsExecutionEngine.isGenericOrEmptyClassName("com.vivo.ai.copilot.floating.dialog.AbstractDialog"),
                 "Race guard defers only generic/empty classes, never real AbstractDialog");
 
+        // 10k. v6.5.2 5-Mode Eco AccessibilityService Profile
+        checkEq(com.kaiserdev.geminitrigger.GeminiPowerService.A11Y_MODE_OFF,
+                com.kaiserdev.geminitrigger.GeminiPowerService.resolveAccessibilityProfileMode(false, false, true, true),
+                "Master OFF always selects A11Y_MODE_OFF");
+        checkEq(com.kaiserdev.geminitrigger.GeminiPowerService.A11Y_MODE_BLACKLISTED,
+                com.kaiserdev.geminitrigger.GeminiPowerService.resolveAccessibilityProfileMode(true, true, true, true),
+                "Blacklisted app always selects A11Y_MODE_BLACKLISTED");
+        checkEq(com.kaiserdev.geminitrigger.GeminiPowerService.A11Y_MODE_SCREEN_OFF_SLEEP,
+                com.kaiserdev.geminitrigger.GeminiPowerService.resolveAccessibilityProfileMode(true, false, false, false),
+                "Screen OFF idle selects A11Y_MODE_SCREEN_OFF_SLEEP (0 AOD/clock wakeups)");
+        checkEq(com.kaiserdev.geminitrigger.GeminiPowerService.A11Y_MODE_ECO_IDLE,
+                com.kaiserdev.geminitrigger.GeminiPowerService.resolveAccessibilityProfileMode(true, false, true, false),
+                "Screen ON idle selects A11Y_MODE_ECO_IDLE (no global CONTENT_CHANGED storm)");
+        checkEq(com.kaiserdev.geminitrigger.GeminiPowerService.A11Y_MODE_BOOST_ACTIVE,
+                com.kaiserdev.geminitrigger.GeminiPowerService.resolveAccessibilityProfileMode(true, false, true, true),
+                "Active voice/CTS/automation selects A11Y_MODE_BOOST_ACTIVE");
+        checkEq(com.kaiserdev.geminitrigger.GeminiPowerService.A11Y_MODE_BOOST_ACTIVE,
+                com.kaiserdev.geminitrigger.GeminiPowerService.resolveAccessibilityProfileMode(true, false, false, true),
+                "Active lockscreen voice boost works even when screen was off");
+
         System.out.println("ALL " + passed + " ASSERTIONS PASSED!");
     }
 }

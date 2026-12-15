@@ -137,6 +137,7 @@ final class AutoStartAutomationEngine {
             String drvId = OemDriverRegistry.getActiveDriver(appCtx).getDriverId();
             isColorOs = OemInterceptionDriver.DRIVER_COLOROS_OPLUS.equals(drvId);
             active = true;
+            GeminiPowerService.refreshAccessibilityProfileNow();
             launchCurrentTarget();
         });
     }
@@ -408,6 +409,7 @@ final class AutoStartAutomationEngine {
     private static void finishBatch(boolean cancelled) {
         if (!active) return;
         active = false;
+        GeminiPowerService.refreshAccessibilityProfileNow();
         MAIN.removeCallbacks(POLL_RUNNABLE);
         final int t = toggledCount;
         final int a = alreadyOnCount;

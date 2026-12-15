@@ -41,8 +41,8 @@ public final class UpdateNotificationHelper {
     private static final String KEY_LAST_POPUP_CODE = "last_popup_code";
 
     private static final long RENOTIFY_INTERVAL_MS = 2L * 60L * 60L * 1000L; // Re-alert every 2 hours until updated
-    private static final long ALARM_INTERVAL_MS = 45L * 60L * 1000L;         // Backup wakeup alarm every 45 min
-    private static final long JOB_INTERVAL_MS = 30L * 60L * 1000L;           // JobScheduler every 30 min
+    private static final long ALARM_INTERVAL_MS = 4L * 60L * 60L * 1000L;    // Doze-friendly non-wakeup backup every 4 hours
+    private static final long JOB_INTERVAL_MS = 4L * 60L * 60L * 1000L;      // Doze-friendly JobScheduler every 4 hours
 
     private UpdateNotificationHelper() {
     }
@@ -399,18 +399,19 @@ public final class UpdateNotificationHelper {
         }
         Context appCtx = context.getApplicationContext();
 
-        // 1. Primary: Persistent JobScheduler (survives Doze, swiped app, and reboots)
+        // 1. Primary: Battery-friendly persistent JobScheduler (4h cadence, never breaks Doze, skips low battery)
         try {
             JobScheduler js = (JobScheduler) appCtx.getSystemService(Context.JOB_SCHEDULER_SERVICE);
             if (js != null) {
                 JobInfo existing = js.getPendingJob(UpdateCheckJobService.JOB_ID);
-                if (existing == null) {
+                if (existing == null || existing.getIntervalMillis() < JOB_INTERVAL_MS) {
                     JobInfo job = new JobInfo.Builder(
                             UpdateCheckJobService.JOB_ID,
                             new ComponentName(appCtx, UpdateCheckJobService.class)
                     )
                             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                            .setPeriodic(JOB_INTERVAL_MS, 10L * 60L * 1000L)
+                            .setRequiresBatteryNotLow(true)
+                            .setPeriodic(JOB_INTERVAL_MS, 60L * 60L * 1000L)
                             .setPersisted(true)
                             .build();
                     js.schedule(job);
@@ -419,8 +420,7 @@ public final class UpdateNotificationHelper {
         } catch (Throwable ignored) {
         }
 
-        // 2. Secondary backup: Doze-resilient setAndAllowWhileIdle alarm.
-        // Only arm if not already pending so opening InfoActivity never pushes the trigger forward!
+        // 2. Secondary backup: Doze-respecting non-wakeup alarm (ELAPSED_REALTIME — NEVER breaks overnight Deep Doze!)
         try {
             Intent intent = new Intent(appCtx, UpdateAlarmReceiver.class);
             int checkFlags = PendingIntent.FLAG_NO_CREATE;
@@ -428,13 +428,13 @@ public final class UpdateNotificationHelper {
                 checkFlags |= PendingIntent.FLAG_IMMUTABLE;
             }
             if (PendingIntent.getBroadcast(appCtx, 38109, intent, checkFlags) == null) {
-                scheduleNextAlarm(appCtx, 25L * 60L * 1000L);
+                scheduleNextAlarm(appCtx, ALARM_INTERVAL_MS);
             }
         } catch (Throwable ignored) {
         }
     }
 
-    /** Arms the next Doze-resilient wakeup alarm (called after each alarm fires). */
+    /** Arms the next Doze-friendly non-wakeup alarm (never wakes CPU/modem from overnight Deep Doze). */
     public static void scheduleNextAlarm(Context context, long delayMs) {
         if (context == null) {
             return;
@@ -451,12 +451,9 @@ public final class UpdateNotificationHelper {
                 flags |= PendingIntent.FLAG_IMMUTABLE;
             }
             PendingIntent pi = PendingIntent.getBroadcast(appCtx, 38109, intent, flags);
-            long triggerAt = SystemClock.elapsedRealtime() + Math.max(15L * 60L * 1000L, delayMs);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi);
-            } else {
-                am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi);
-            }
+            long triggerAt = SystemClock.elapsedRealtime() + Math.max(60L * 60L * 1000L, delayMs);
+            // Non-wakeup ELAPSED_REALTIME respects Android Doze: zero overnight CPU/modem wakeups!
+            am.set(AlarmManager.ELAPSED_REALTIME, triggerAt, pi);
         } catch (Throwable ignored) {
         }
     }

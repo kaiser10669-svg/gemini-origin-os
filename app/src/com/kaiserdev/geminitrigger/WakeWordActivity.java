@@ -372,7 +372,7 @@ public final class WakeWordActivity extends Activity {
             ecoT.setTypeface(Typeface.DEFAULT_BOLD);
             ecoTexts.addView(ecoT);
             TextView ecoS = new TextView(this);
-            ecoS.setText("8 кГц голосовой фильтр · 0 ONNX в тишине · батч 512 мс · 0% пауза на видео с динамика · автовыгрузка ONNX");
+            ecoS.setText("Настоящий сон CPU 2 Гц (READ_NON_BLOCKING) · 0% в играх, на видео (1,5 с) и в сне · −90% ONNX на ТВ/шуме");
             ecoS.setTextColor(COL_MUTED);
             ecoS.setTextSize(11.5f);
             ecoTexts.addView(ecoS);

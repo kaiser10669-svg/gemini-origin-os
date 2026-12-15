@@ -320,7 +320,7 @@ public final class WakeWordTest {
         check(com.kaiserdev.geminitrigger.CustomWakeWordEngine.resolveRecommendedBatchSamples(true, false, 20000L) == 8192,
                 "Ultra silence (>=15s) uses 512 ms (8192 samples = 1.95 wakeups/s)");
 
-        // 16) Smart Hybrid power policy (screen-off smartwatch SCO never keeps WakeLock!)
+        // 16) Smart Hybrid power policy (ZERO WakeLock on battery — even with A2DP watch/BT!)
         check(com.kaiserdev.geminitrigger.WakeWordService.shouldListenInHybridSmart(true, true, false, false),
                 "Hybrid listens when screen ON & unlocked");
         check(!com.kaiserdev.geminitrigger.WakeWordService.shouldListenInHybridSmart(true, false, false, false),
@@ -329,8 +329,18 @@ public final class WakeWordTest {
                 "Hybrid sleeps at 0% when screen OFF unplugged (Hi Jovi DSP takes over)");
         check(com.kaiserdev.geminitrigger.WakeWordService.shouldListenInHybridSmart(false, false, true, false),
                 "Hybrid listens when screen OFF on charger");
-        check(com.kaiserdev.geminitrigger.WakeWordService.shouldListenInHybridSmart(false, false, false, true),
-                "Hybrid listens with dedicated A2DP BT headset/car (backed by 2-min stationary sleep)");
+        check(!com.kaiserdev.geminitrigger.WakeWordService.shouldListenInHybridSmart(false, false, false, true),
+                "Hybrid sleeps at 0% when screen OFF unplugged even with BT/smartwatch (zero WakeLock!)");
+
+        // 17) Stage-0 non-speech noise floor adaptation (car/fan/AC returns to 0 ONNX/s within ~3s)
+        float carFloor = 65f;
+        for (int i = 0; i < 90; i++) {
+            carFloor = WakeWordMatcher.adaptNoiseFloorOnNonSpeech(carFloor, 260f);
+        }
+        check(carFloor > 240f, "Non-speech steady car/fan noise adapts floor smoothly (" + carFloor + ")");
+        WakeWordMatcher.AcousticStats steadyCar = new WakeWordMatcher.AcousticStats(300f, 260f, 0.14f, 2.2f);
+        check(!WakeWordMatcher.shouldWakeOnnxVadVoiceBand(steadyCar, carFloor, WakeWordMatcher.SENSITIVITY_BALANCED),
+                "Adapted noise floor returns steady car/fan noise back to 0 ONNX/s");
 
         // High-frequency 3800 Hz hiss attenuation in 2x-decimated 8 kHz Stage-0 bandpass
         bp.reset();

@@ -39,7 +39,7 @@ public final class CustomWakeWordEngine {
     public static final int ULTRA_IDLE_BATCH_SAMPLES = VAD_CHUNK_SAMPLES * 16; // 512 ms (1.95 wakeups/s!)
     public static final long DEEP_IDLE_QUIET_MS = 4_000L;
     public static final long ULTRA_IDLE_QUIET_MS = 15_000L;
-    public static final long STAGE2_IDLE_UNLOAD_MS = 120_000L; // Unload Mel+Emb after 2 min of silence
+    public static final long STAGE2_IDLE_UNLOAD_MS = 45_000L; // Unload Mel+Emb after 45s of silence
 
     public static final int VAD_CONTEXT_SAMPLES = 64;        // 4 ms required by Silero VAD v5
     public static final int STEP_SAMPLES = 1280;             // 80 ms openWakeWord stride
@@ -55,7 +55,8 @@ public final class CustomWakeWordEngine {
     private static final float VAD_SPEECH_STAY = 0.25f;
     private static final int VAD_HANGOVER_CHUNKS = 14;       // ~448 ms trailing speech window
     private static final int STAGE0_WARMUP_CHUNKS = 6;       // ~192 ms VAD keep-warm after voice burst
-    private static final long CONTINUOUS_TALK_BACKOFF_MS = 3200L;
+    private static final long CONTINUOUS_TALK_BACKOFF_MS = 2800L;
+    private static final long MONOLOGUE_SUSPEND_STAGE2_MS = 7000L; // Pause Mel+Emb during endless TV/chatter!
     private static final int MIN_SPEAKER_MEAN_SAMPLES = 25;
     private static final long TRIGGER_COOLDOWN_MS = 2600L;
 
@@ -160,6 +161,8 @@ public final class CustomWakeWordEngine {
 
     private boolean speechActive = false;
     private int hangoverLeft = 0;
+    private int activeVadDecimCounter = 0;
+    private float lastVadProbCached = 0f;
     private long continuousSpeechStartMs = 0L;
     private float segmentPeakScore = 0f;
 
@@ -417,6 +420,8 @@ public final class CustomWakeWordEngine {
         bandpassFilter.reset();
         speechActive = false;
         hangoverLeft = 0;
+        activeVadDecimCounter = 0;
+        lastVadProbCached = 0f;
         continuousSpeechStartMs = 0L;
         segmentPeakScore = 0f;
         stage0WarmupLeft = 0;
@@ -799,9 +804,11 @@ public final class CustomWakeWordEngine {
                     lastBatchMs, speakerMediaActive);
         }
 
-        // ---- STAGE 0: Pure-Java 280-3400 Hz Voice Bandpass + ZCR + Crest Gate (~10 us, 0 ONNX!) ----
+        // ---- STAGE 0: Pure-Java 8 kHz Decimated 280-3200 Hz Voice Bandpass + ZCR + Crest Gate (~5 us, 0 ONNX!) ----
+        float chunkBandRms = 0f;
         if (ecoGateEnabled && !speechActive) {
             WakeWordMatcher.AcousticStats stats = bandpassFilter.analyzeChunk(pcm, offset, VAD_CHUNK_SAMPLES);
+            chunkBandRms = stats.bandRms;
             boolean voiceEnergyHit = WakeWordMatcher.shouldWakeOnnxVadVoiceBand(stats, noiseFloorRms, sensitivity);
             noiseFloorRms = WakeWordMatcher.updateNoiseFloor(noiseFloorRms, stats.bandRms);
 
@@ -833,12 +840,27 @@ public final class CustomWakeWordEngine {
             }
         }
 
-        // ---- STAGE 1: Silero VAD v5 (persistent DirectBuffer tensor) ----
-        float vadProb = runVadChunkLocked(pcm, offset);
+        // ---- STAGE 1: Silero VAD v5 (50% decimated during sustained speech to halve active ONNX CPU!) ----
+        float vadProb;
+        boolean skipVadDecim = ecoGateEnabled && speechActive && hangoverLeft > 2
+                && ((activeVadDecimCounter++ & 1) == 1);
+        if (skipVadDecim) {
+            vadProb = lastVadProbCached;
+        } else {
+            vadProb = runVadChunkLocked(pcm, offset);
+            lastVadProbCached = vadProb;
+        }
+
+        // Fast non-speech floor learning: steady car/AC/fan roar adapts in ~3s back to 0 ONNX/s!
+        if (!speechActive && ecoGateEnabled && vadProb < 0.18f && chunkBandRms > 0f) {
+            noiseFloorRms = WakeWordMatcher.adaptNoiseFloorOnNonSpeech(noiseFloorRms, chunkBandRms);
+        }
+
         if (vadProb >= VAD_SPEECH_ONSET || (speechActive && vadProb >= VAD_SPEECH_STAY)) {
             lastSpeechActivityMs = t0;
             if (!speechActive) {
                 speechActive = true;
+                activeVadDecimCounter = 0;
                 continuousSpeechStartMs = t0;
                 segmentPeakScore = 0f;
                 pendingConfirmFrames = 0;
@@ -856,8 +878,14 @@ public final class CustomWakeWordEngine {
             stage0WarmupLeft = STAGE0_WARMUP_CHUNKS;
         } else if (speechActive) {
             hangoverLeft--;
+            // Brief natural speech pause while in long monologue resets Stage-2 suspend cleanly
+            if (vadProb < 0.22f && continuousSpeechStartMs > 0L
+                    && (t0 - continuousSpeechStartMs) >= MONOLOGUE_SUSPEND_STAGE2_MS) {
+                continuousSpeechStartMs = t0;
+            }
             if (hangoverLeft <= 0) {
                 speechActive = false;
+                activeVadDecimCounter = 0;
                 continuousSpeechStartMs = 0L;
                 segmentPeakScore = 0f;
                 pendingConfirmFrames = 0;
@@ -880,6 +908,29 @@ public final class CustomWakeWordEngine {
                     lastBatchMs, speakerMediaActive);
         }
 
+        // ---- STAGE 2: Monologue/TV Deep Suspend (-90% ONNX during endless non-matching chatter!) ----
+        long continuousMs = continuousSpeechStartMs > 0L ? (t0 - continuousSpeechStartMs) : 0L;
+        boolean monologueSuspended = ecoGateEnabled
+                && continuousMs >= MONOLOGUE_SUSPEND_STAGE2_MS
+                && segmentPeakScore < (threshold - 0.14f)
+                && pendingConfirmFrames == 0;
+        if (monologueSuspended) {
+            // Keep pre-roll fresh, wake Stage-2 instantly if close-mic loudness jumps sharply
+            WakeWordMatcher.AcousticStats st = bandpassFilter.analyzeChunk(pcm, offset, VAD_CHUNK_SAMPLES);
+            if (st.bandRms >= Math.max(420f, noiseFloorRms * 3.6f) && st.crestFactor < 7.0f) {
+                continuousSpeechStartMs = t0;
+                pcmQueueLen = 0;
+                if (preRollCount > 0) {
+                    System.arraycopy(preRoll, 0, pcmQueue, 0, preRollCount);
+                    pcmQueueLen = preRollCount;
+                }
+            } else {
+                return new StreamTelemetry(vadProb, true, 0f, 0f, 0f, threshold, bgBaseline, false,
+                        SystemClock.elapsedRealtime() - t0, true, currentOnnxRateLocked(t0),
+                        lastBatchMs, speakerMediaActive);
+            }
+        }
+
         // ---- STAGE 2: Mel + Google 96d + Continuous Talk Backoff + Stage 3 DTW 2.0 ----
         if (pcmQueueLen + VAD_CHUNK_SAMPLES > pcmQueue.length) {
             int drop = (pcmQueueLen + VAD_CHUNK_SAMPLES) - pcmQueue.length;
@@ -894,14 +945,14 @@ public final class CustomWakeWordEngine {
         float bestFirst = lastFirstHalf;
         float bestSecond = lastSecondHalf;
 
-        // Continuous Talk Backoff: during long uninterrupted conversations/videos (>3.2 s)
-        // with low match scores, halve Stage-2 embedding rate to save ~50% active CPU!
+        // Continuous Talk Backoff: during long uninterrupted speech (>2.8 s) with low match scores,
+        // drop Stage-2 embedding stride to 3x (240 ms) to save ~67% active ONNX CPU!
         boolean talkBackoff = ecoGateEnabled
                 && continuousSpeechStartMs > 0L
                 && (t0 - continuousSpeechStartMs) >= CONTINUOUS_TALK_BACKOFF_MS
                 && segmentPeakScore < (threshold - 0.12f)
                 && pendingConfirmFrames == 0;
-        int effEmbStride = talkBackoff ? (EMB_STRIDE_FRAMES * 2) : EMB_STRIDE_FRAMES;
+        int effEmbStride = talkBackoff ? (EMB_STRIDE_FRAMES * 3) : EMB_STRIDE_FRAMES;
 
         while (pcmQueueLen >= STEP_SAMPLES) {
             if (hasMelTailOverlap) {

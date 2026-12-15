@@ -17,6 +17,11 @@ public class UpdateCheckJobService extends JobService {
         if (!GeminiPowerService.isMasterEnabled(this)) {
             return false;
         }
+        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(android.content.Context.POWER_SERVICE);
+        if (pm != null && !pm.isInteractive()) {
+            // Zero overnight modem/radio wakeups; next unlock or daytime job checks immediately
+            return false;
+        }
         // Always self-heal zombie AccessibilityService & KeepAliveShield in background
         TriggerActivity.healAccessibilityIfDeadAsync(getApplicationContext(), false);
         KeepAliveShieldService.syncState(getApplicationContext());
@@ -37,7 +42,8 @@ public class UpdateCheckJobService extends JobService {
                         }
                     }
                 } finally {
-                    jobFinished(params, !ok);
+                    // Never trigger backoff retry storms when offline
+                    jobFinished(params, false);
                 }
             }
         });
@@ -46,6 +52,6 @@ public class UpdateCheckJobService extends JobService {
 
     @Override
     public boolean onStopJob(JobParameters params) {
-        return true;
+        return false;
     }
 }
