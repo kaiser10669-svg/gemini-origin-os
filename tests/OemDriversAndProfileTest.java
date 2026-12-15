@@ -1030,6 +1030,66 @@ public final class OemDriversAndProfileTest {
                 com.kaiserdev.geminitrigger.GeminiPowerService.resolveAccessibilityProfileMode(true, false, false, true),
                 "Active lockscreen voice boost works even when screen was off");
 
+        // 10l. v6.8.0 IconBadgeEngine (Telegram/Messenger unread counters, group dedup, SMS mute & label matching)
+        java.util.List<com.kaiserdev.geminitrigger.IconBadgeEngine.NotifRecord> badgeRecs =
+                new java.util.ArrayList<com.kaiserdev.geminitrigger.IconBadgeEngine.NotifRecord>();
+        // Telegram: 2 child chats (MessagingStyle 2 + 3 msgs) + 1 group summary claiming 5 -> must dedup summary = 5
+        badgeRecs.add(new com.kaiserdev.geminitrigger.IconBadgeEngine.NotifRecord(
+                "org.telegram.messenger", "tg_grp", false, false, 0, 2, 0));
+        badgeRecs.add(new com.kaiserdev.geminitrigger.IconBadgeEngine.NotifRecord(
+                "org.telegram.messenger", "tg_grp", false, false, 0, 3, 0));
+        badgeRecs.add(new com.kaiserdev.geminitrigger.IconBadgeEngine.NotifRecord(
+                "org.telegram.messenger", "tg_grp", true, false, 5, 0, 0));
+        // Telegram ongoing VoIP/media notification must be ignored
+        badgeRecs.add(new com.kaiserdev.geminitrigger.IconBadgeEngine.NotifRecord(
+                "org.telegram.messenger", "tg_call", false, true, 1, 0, 0));
+        // WhatsApp: standalone group summary without child rows -> keeps summary count (4)
+        badgeRecs.add(new com.kaiserdev.geminitrigger.IconBadgeEngine.NotifRecord(
+                "com.whatsapp", "wa_grp", true, false, 4, 0, 0));
+        // Gmail: InboxStyle with 6 lines
+        badgeRecs.add(new com.kaiserdev.geminitrigger.IconBadgeEngine.NotifRecord(
+                "com.google.android.gm", "", false, false, 0, 0, 6));
+        // SMS: 1 regular unread notification
+        badgeRecs.add(new com.kaiserdev.geminitrigger.IconBadgeEngine.NotifRecord(
+                "com.android.mms", "", false, false, 0, 0, 0));
+        // Ongoing foreground service (e.g. VPN) must produce zero entry
+        badgeRecs.add(new com.kaiserdev.geminitrigger.IconBadgeEngine.NotifRecord(
+                "com.example.vpn", "", false, true, 1, 0, 0));
+
+        java.util.Map<String, Integer> counts =
+                com.kaiserdev.geminitrigger.IconBadgeEngine.computeUnreadCounts(badgeRecs);
+        checkEq(Integer.valueOf(5), counts.get("org.telegram.messenger"),
+                "Telegram MessagingStyle children (2+3) dedup group summary & skip ongoing call = 5");
+        checkEq(Integer.valueOf(4), counts.get("com.whatsapp"),
+                "Standalone group summary without children keeps explicit count = 4");
+        checkEq(Integer.valueOf(6), counts.get("com.google.android.gm"),
+                "Gmail InboxStyle 6 lines = 6");
+        checkEq(Integer.valueOf(1), counts.get("com.android.mms"),
+                "Single regular SMS notification = 1");
+        check(!counts.containsKey("com.example.vpn"),
+                "Ongoing foreground service notification is excluded");
+
+        checkEq("", com.kaiserdev.geminitrigger.IconBadgeEngine.formatBadgeText(0,
+                com.kaiserdev.geminitrigger.IconBadgeEngine.STYLE_NUMBER), "formatBadgeText(0) is empty");
+        checkEq("7", com.kaiserdev.geminitrigger.IconBadgeEngine.formatBadgeText(7,
+                com.kaiserdev.geminitrigger.IconBadgeEngine.STYLE_NUMBER), "formatBadgeText(7) is 7");
+        checkEq("99", com.kaiserdev.geminitrigger.IconBadgeEngine.formatBadgeText(99,
+                com.kaiserdev.geminitrigger.IconBadgeEngine.STYLE_NUMBER), "formatBadgeText(99) is 99");
+        checkEq("99+", com.kaiserdev.geminitrigger.IconBadgeEngine.formatBadgeText(120,
+                com.kaiserdev.geminitrigger.IconBadgeEngine.STYLE_NUMBER), "formatBadgeText(120) caps at 99+");
+        checkEq("", com.kaiserdev.geminitrigger.IconBadgeEngine.formatBadgeText(5,
+                com.kaiserdev.geminitrigger.IconBadgeEngine.STYLE_DOT), "STYLE_DOT returns empty label");
+        checkEq("telegram", com.kaiserdev.geminitrigger.IconBadgeEngine.normalizeIconLabel(" \u00A0Telegram\u200B "),
+                "normalizeIconLabel strips NBSP, ZWSP and lowercases");
+        checkEq("вконтакте", com.kaiserdev.geminitrigger.IconBadgeEngine.normalizeIconLabel("ВКонтакте"),
+                "normalizeIconLabel lowercases Cyrillic");
+        check(com.kaiserdev.geminitrigger.GeminiPowerService.isRecentsOrOverviewClass("com.bbk.launcher2.RecentsActivity"),
+                "RecentsActivity hides Home badge overlay");
+        check(com.kaiserdev.geminitrigger.GeminiPowerService.isRecentsOrOverviewClass("com.android.quickstep.OverviewActivity"),
+                "OverviewActivity hides Home badge overlay");
+        check(!com.kaiserdev.geminitrigger.GeminiPowerService.isRecentsOrOverviewClass("com.bbk.launcher2.Launcher"),
+                "Real Home Launcher allows badge overlay");
+
         System.out.println("ALL " + passed + " ASSERTIONS PASSED!");
     }
 }

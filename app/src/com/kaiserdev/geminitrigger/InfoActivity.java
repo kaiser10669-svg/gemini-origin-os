@@ -1553,6 +1553,12 @@ public class InfoActivity extends Activity {
                     startActivity(new Intent(this, PushPermissionsActivity.class));
                 }));
         actions.addView(ModernShellRenderer.createChromaticSheetNavRow(this, dp,
+                EliteUiComponents.ICON_BELL_BOOST, EliteUiComponents.PAL_AMETHYST,
+                "Счётчики на иконках", "Цифры на Telegram · отключение на СМС", true, v -> {
+                    HapticEngine.playClick(this, v);
+                    startActivity(new Intent(this, IconBadgesActivity.class));
+                }));
+        actions.addView(ModernShellRenderer.createChromaticSheetNavRow(this, dp,
                 EliteUiComponents.ICON_VOICE_WAVE, EliteUiComponents.PAL_EMERALD,
                 "Голосовой запуск", BuildFlavor.IS_LITE
                         ? "Запуск голосом через Hi Jovi"

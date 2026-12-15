@@ -517,6 +517,8 @@ public final class ColorOsExecutionEngine implements OemExecutionEngine {
                 }
             } else if (isLauncherOrRecentsPackage(pkg)) {
                 com.kaiserdev.geminitrigger.WakeWordService.onLauncherEntered();
+                GeminiPowerService.notifyLauncherStateChanged(!drv.isRecentsPackage(pkg)
+                        && !GeminiPowerService.isRecentsOrOverviewClass(cls));
                 if (pill != null) {
                     pill.setAppExcluded(false);
                     boolean waitForOverlay = pillAwaitingOverlayAppearance
@@ -529,6 +531,7 @@ public final class ColorOsExecutionEngine implements OemExecutionEngine {
                 }
             } else if (!isNonReturnableSystemPackage(pkg) && !isOwnNonActivityEvent(pkg, cls)) {
                 lastNonLauncherAppPkg = pkg;
+                GeminiPowerService.notifyLauncherStateChanged(false);
                 if (pill != null) {
                     pill.setAppExcluded(h.isBottomPillPackageExcluded(pkg));
                     boolean waitForOverlay = pillAwaitingOverlayAppearance

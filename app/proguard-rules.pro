@@ -18,6 +18,13 @@
 -keep public class * extends android.service.quicksettings.TileService {
     public *;
 }
+-keep public class * extends android.service.notification.NotificationListenerService {
+    public *;
+}
+-keep class com.kaiserdev.geminitrigger.IconBadgeEngine { *; }
+-keep class com.kaiserdev.geminitrigger.IconBadgeEngine$* { *; }
+-keep class com.kaiserdev.geminitrigger.HomeBadgeOverlayController { *; }
+-keep class com.kaiserdev.geminitrigger.HomeBadgeOverlayController$* { *; }
 -keep public class * extends android.service.voice.VoiceInteractionService {
     public *;
 }

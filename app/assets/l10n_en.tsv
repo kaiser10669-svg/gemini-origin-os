@@ -2500,3 +2500,43 @@ BlueLM · Кнопка питания (X300 Pro / X500 Pro Max)	BlueLM · Power 
 Ложное срабатывание	False trigger
 Запомнил ложное срабатывание — больше на это не отреагирует	Saved false trigger — it will be ignored from now on
 Нет недавнего срабатывания для блокировки	No recent trigger to block
+Счётчики на иконках	Icon Notification Badges
+Цифры на Telegram · отключение на СМС	Numbers on Telegram · hide SMS badges
+Цифры на Telegram и отключение на СМС	Numbers on Telegram and hide SMS badges
+Показывать счётчики	Show icon badges
+Показывает цифры на иконках рабочего стола (0% в простое)	Shows live numbers on home screen icons (0% idle drain)
+Активно · цифры обновляются мгновенно (0% в простое)	Active · counters update instantly (0% idle drain)
+Выдайте доступ к уведомлениям, чтобы считать сообщения	Grant notification access to count unread messages
+Включите службу жестов KaiAssist для отображения на рабочем столе	Enable KaiAssist accessibility service to draw on home screen
+Разрешить доступ к уведомлениям	Grant notification access
+Проверить на рабочем столе	Preview on Home Screen
+Счётчик «3» появится на выбранных иконках на 12 сек	Badge "3" will appear on selected icons for 12s
+Отключение лишних счётчиков	Disable unwanted badges
+Убрать счётчик на СМС	Hide SMS badge
+Обнуляет и скрывает надоедливый бейдж на «Сообщениях»	Clears and hides the annoying Messages badge
+Счётчик СМС сброшен · можно также отключить бейдж в настройках СМС ниже	SMS badge cleared · you can also disable it in SMS settings below
+Системные счётчики Android	Android system badges
+Выключите, чтобы убрать все стандартные бейджи (СМС, Телефон, система) и оставить только выбранные ниже	Turn off to hide all stock badges (SMS, Phone, system) and keep only your chosen apps below
+Нужны системные права (Shizuku / ПК-скрипт) — открываю настройки	System permission needed (Shizuku / PC script) — opening settings
+Системные счётчики включены	System badges enabled
+Системные счётчики отключены (СМС и система чистые!)	System badges disabled (SMS & system icons clean!)
+Отключить метку СМС в системе ↗	Disable SMS badge in system ↗
+Отключите «Значок приложения / Метка на иконке» для СМС	Disable "App icon badge" for Messages
+Вид счётчиков  ▾	Badge style  ▾
+Вид счётчиков  ▴	Badge style  ▴
+Цифры (1, 5, 99+)	Numbers (1, 5, 99+)
+Красная точка	Red dot
+Приложения со счётчиками	Apps with badges
+Тумблер включает цифру на иконке · тап по названию открывает системные настройки бейджа	Toggle enables counter on icon · tap app name to open system badge settings
+Поиск приложения (Telegram, СМС…)	Search app (Telegram, Messages…)
+Включены	Enabled
+Все приложения	All apps
+Счётчик скрыт	Badge muted
+Непрочитанных сейчас:	Unread now:
+Тапните для системных настроек бейджа	Tap for system badge settings
+Приложения не найдены	No apps found
+Пока нет выбранных приложений — откройте «Все приложения»	No apps selected yet — open "All apps"
+Доступ к уведомлениям выдан через Shizuku!	Notification access granted via Shizuku!
+Включите «Счётчики на иконках (KaiAssist)»	Enable "Icon Notification Badges (KaiAssist)"
+Нужен доступ	Access needed
+● Вкл	● On

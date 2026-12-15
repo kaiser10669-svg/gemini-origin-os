@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.kaiserdev.geminitrigger"
-    android:versionCode="87"
-    android:versionName="6.7.0-by-kaiser">
+    android:versionCode="88"
+    android:versionName="6.8.0-by-kaiser">
 
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="34" />
 
@@ -27,6 +27,7 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+    <uses-permission android:name="com.vivo.notification.permission.BADGE_ICON" />
 
     <queries>
         <package android:name="ru.kaistudio.aurora" />
@@ -149,6 +150,13 @@
         <package android:name="org.telegram.messenger.web" />
         <package android:name="org.thunderdog.challegram" />
         <package android:name="tw.nekomimi.nekogram" />
+        <package android:name="uz.unnarsx.cherrygram" />
+        <package android:name="com.radolyn.ayugram" />
+        <package android:name="com.exteragram.messenger" />
+        <package android:name="ru.oneme.app" />
+        <package android:name="com.android.mms" />
+        <package android:name="com.google.android.apps.messaging" />
+        <package android:name="com.vivo.message" />
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
         <package android:name="com.viber.voip" />
@@ -471,6 +479,13 @@
             android:screenOrientation="portrait"
             android:exported="false" />
 
+        <activity
+            android:name=".IconBadgesActivity"
+            android:label="Счётчики на иконках"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+            android:windowSoftInputMode="adjustResize|stateHidden"
+            android:exported="false" />
+
         <provider
             android:name=".ScreenshotProvider"
             android:authorities="com.kaiserdev.geminitrigger.provider"
@@ -654,6 +669,16 @@
             android:exported="false"
             android:stopWithTask="false"
             android:foregroundServiceType="microphone" />
+
+        <service
+            android:name=".KaiNotificationListenerService"
+            android:label="Счётчики на иконках (KaiAssist)"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
 
         <service
             android:name=".KaiserAssistInteractionService"

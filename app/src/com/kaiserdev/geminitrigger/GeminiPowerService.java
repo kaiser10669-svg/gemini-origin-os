@@ -323,6 +323,9 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
     private long a11yBoostUntilMs = 0L;
     private boolean voiceContentEventsEnabled = false;
     private int appliedA11yProfileMode = -1; // 0=paused, 1=blacklisted, 2=screen_off_sleep, 3=eco_idle, 4=boost_active
+    private boolean onLauncherForBadges = false;
+    private boolean appliedLauncherScrollFlag = false;
+    private boolean lastNonHomeWindowWasShadeOrRecents = false;
     private boolean bottomPillEnabledCache = false;
     private boolean bottomPillImeHideCache = true;
     private boolean bottomPillLandscapeHideCache = true;
@@ -338,6 +341,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
 
     private BackTapDetector backTapDetector;
     private BottomPillOverlayController bottomPillController;
+    private HomeBadgeOverlayController homeBadgeOverlay;
     private BroadcastReceiver screenStateReceiver;
     private boolean screenReceiverRegistered = false;
     private boolean waitingForFirstUnlock;
@@ -647,6 +651,125 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         if (game != svc.foregroundGameActive) {
             svc.foregroundGameActive = game;
             WakeWordService.onForegroundContextChanged();
+        }
+    }
+
+    /** Called by OEM execution engines when Home Launcher enters/exits foreground. */
+    public static void notifyLauncherStateChanged(final boolean onLauncher) {
+        final GeminiPowerService svc = instance;
+        if (svc == null) return;
+        svc.handler.post(new Runnable() {
+            @Override
+            public void run() {
+                svc.setOnLauncherForBadgesInternal(onLauncher);
+            }
+        });
+    }
+
+    /** Event-driven badge refresh triggered by KaiNotificationListenerService or IconBadgesActivity. */
+    public static void refreshHomeBadgesNow() {
+        final GeminiPowerService svc = instance;
+        if (svc == null) return;
+        svc.handler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (!svc.masterEnabledCache || !svc.screenInteractiveCache || !IconBadgeEngine.isEnabled(svc)) {
+                    svc.handler.removeCallbacks(svc.homeBadgeSyncRunnable);
+                    if (svc.homeBadgeOverlay != null) {
+                        svc.homeBadgeOverlay.hideAndDetach();
+                    }
+                    svc.refreshAccessibilityProfileInternal();
+                    return;
+                }
+                svc.refreshAccessibilityProfileInternal();
+                if (svc.onLauncherForBadges) {
+                    svc.scheduleHomeBadgeSync(120L);
+                }
+            }
+        });
+    }
+
+    private final Runnable homeBadgeSyncRunnable = new Runnable() {
+        @Override
+        public void run() {
+            syncHomeBadgesInternal();
+        }
+    };
+
+    public static boolean isRecentsOrOverviewClass(String cls) {
+        if (cls == null || cls.isEmpty()) return false;
+        String low = cls.toLowerCase(java.util.Locale.ROOT);
+        return low.contains("recents") || low.contains("overview") || low.contains("quicksearch");
+    }
+
+    private void setOnLauncherForBadgesInternal(boolean onLauncher) {
+        boolean changed = (onLauncher != onLauncherForBadges);
+        onLauncherForBadges = onLauncher;
+        if (!onLauncher) {
+            handler.removeCallbacks(homeBadgeSyncRunnable);
+            if (homeBadgeOverlay != null) {
+                homeBadgeOverlay.hideAndDetach();
+            }
+            if (changed) {
+                refreshAccessibilityProfileInternal();
+            }
+            return;
+        }
+        lastNonHomeWindowWasShadeOrRecents = false;
+        if (changed) {
+            refreshAccessibilityProfileInternal();
+        }
+        if (masterEnabledCache && screenInteractiveCache && IconBadgeEngine.isEnabled(this)) {
+            scheduleHomeBadgeSync(140L);
+        }
+    }
+
+    private void scheduleHomeBadgeSync(long delayMs) {
+        handler.removeCallbacks(homeBadgeSyncRunnable);
+        handler.postDelayed(homeBadgeSyncRunnable, Math.max(40L, delayMs));
+    }
+
+    private void syncHomeBadgesInternal() {
+        if (!masterEnabledCache || !screenInteractiveCache || isKeyguardLockedNow() || !IconBadgeEngine.isEnabled(this)) {
+            if (homeBadgeOverlay != null) {
+                homeBadgeOverlay.hideAndDetach();
+            }
+            return;
+        }
+        if (!IconBadgeEngine.hasAnyActiveDisplayBadges(this)) {
+            if (homeBadgeOverlay != null) {
+                homeBadgeOverlay.hideAndDetach();
+            }
+            refreshAccessibilityProfileInternal();
+            return;
+        }
+        AccessibilityNodeInfo root = getRootInActiveWindowSafe();
+        if (root == null) {
+            if (homeBadgeOverlay != null) {
+                homeBadgeOverlay.hideAndDetach();
+            }
+            return;
+        }
+        try {
+            CharSequence rootPkgCs = root.getPackageName();
+            String rootPkg = rootPkgCs != null ? rootPkgCs.toString() : "";
+            if (!driver().isLauncherPackage(rootPkg)) {
+                onLauncherForBadges = false;
+                if (homeBadgeOverlay != null) {
+                    homeBadgeOverlay.hideAndDetach();
+                }
+                refreshAccessibilityProfileInternal();
+                return;
+            }
+            onLauncherForBadges = true;
+            lastNonHomeWindowWasShadeOrRecents = false;
+            if (homeBadgeOverlay == null) {
+                homeBadgeOverlay = new HomeBadgeOverlayController(this);
+            }
+            homeBadgeOverlay.updateFromLauncherRoot(root);
+            refreshAccessibilityProfileInternal();
+        } finally {
+            root.recycle();
         }
     }
 
@@ -1623,7 +1746,11 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
     private void applyDynamicAccessibilityProfile(boolean masterOn, boolean blacklisted) {
         boolean boost = masterOn && !blacklisted && isAccessibilityBoostActiveNow();
         int targetMode = resolveAccessibilityProfileMode(masterOn, blacklisted, screenInteractiveCache, boost);
-        if (targetMode == appliedA11yProfileMode) {
+        boolean wantScroll = (targetMode == A11Y_MODE_ECO_IDLE
+                && onLauncherForBadges
+                && IconBadgeEngine.isEnabled(this)
+                && IconBadgeEngine.hasAnyActiveDisplayBadges(this));
+        if (targetMode == appliedA11yProfileMode && wantScroll == appliedLauncherScrollFlag) {
             return;
         }
         try {
@@ -1648,7 +1775,8 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                 voiceContentEventsEnabled = false;
             } else if (targetMode == A11Y_MODE_ECO_IDLE) {
                 info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                        | AccessibilityEvent.TYPE_WINDOWS_CHANGED;
+                        | AccessibilityEvent.TYPE_WINDOWS_CHANGED
+                        | (wantScroll ? AccessibilityEvent.TYPE_VIEW_SCROLLED : 0);
                 info.flags = AccessibilityServiceInfo.DEFAULT
                         | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
                 info.notificationTimeout = 100L;
@@ -1666,6 +1794,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
             }
             setServiceInfo(info);
             appliedA11yProfileMode = targetMode;
+            appliedLauncherScrollFlag = wantScroll;
         } catch (Throwable ignored) {
         }
     }
@@ -1709,6 +1838,11 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                         BottomPillOverlayController.DEFAULT_WIDTH_DP,
                         BottomPillOverlayController.DEFAULT_HEIGHT_DP,
                         false, false);
+            }
+            onLauncherForBadges = false;
+            lastNonHomeWindowWasShadeOrRecents = false;
+            if (homeBadgeOverlay != null) {
+                homeBadgeOverlay.hideAndDetach();
             }
             applyDynamicAccessibilityProfile(false, false);
             syncDoublePowerBridgeComponent(this, false);
@@ -1806,6 +1940,12 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                     if (bottomPillController != null) {
                         bottomPillController.setScreenInteractive(false);
                     }
+                    onLauncherForBadges = false;
+                    lastNonHomeWindowWasShadeOrRecents = false;
+                    handler.removeCallbacks(homeBadgeSyncRunnable);
+                    if (homeBadgeOverlay != null) {
+                        homeBadgeOverlay.hideAndDetach();
+                    }
                     if (activeEngine != null) {
                         activeEngine.onScreenOff();
                     }
@@ -1826,6 +1966,10 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                     WakeWordService.onScreenStateChanged(true);
                     if (fromUserPresent) {
                         WakeWordService.onUserUnlocked();
+                        if (masterEnabledCache && IconBadgeEngine.isEnabled(GeminiPowerService.this)
+                                && IconBadgeEngine.hasAnyActiveDisplayBadges(GeminiPowerService.this)) {
+                            scheduleHomeBadgeSync(220L);
+                        }
                     }
                     if ((fromUserPresent || !isKeyguardLockedNow()) && masterEnabledCache) {
                         if (AppUpdateManager.isBackgroundCheckDue(GeminiPowerService.this)) {
@@ -1945,6 +2089,9 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         handler.removeCallbacksAndMessages(null);
         pillContextSyncScheduled = false;
         appliedA11yProfileMode = -1;
+        onLauncherForBadges = false;
+        appliedLauncherScrollFlag = false;
+        lastNonHomeWindowWasShadeOrRecents = false;
         voiceSession.cancelSession();
         unregisterScreenStateReceiver();
         if (backTapDetector != null) {
@@ -1954,6 +2101,10 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         if (bottomPillController != null) {
             bottomPillController.destroy();
             bottomPillController = null;
+        }
+        if (homeBadgeOverlay != null) {
+            homeBadgeOverlay.destroy();
+            homeBadgeOverlay = null;
         }
         unregisterAudioRecordingMonitor();
         if (instance == this) {
@@ -1991,8 +2142,42 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         if (!masterEnabledCache) {
             return;
         }
+        int evType = event.getEventType();
+        if (evType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+            if (onLauncherForBadges && screenInteractiveCache && IconBadgeEngine.isEnabled(this)
+                    && driver().isLauncherPackage(pkg)) {
+                if (homeBadgeOverlay != null) {
+                    homeBadgeOverlay.hideAndDetach();
+                }
+                scheduleHomeBadgeSync(220L);
+            }
+            return;
+        }
+        if (evType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !pkg.isEmpty()
+                && (IconBadgeEngine.isEnabled(this) || (homeBadgeOverlay != null && homeBadgeOverlay.isAttached()))) {
+            CharSequence clsCs = event.getClassName();
+            String cls = clsCs != null ? clsCs.toString() : "";
+            if (!"android.widget.Toast".equals(cls)) {
+                if (driver().isLauncherPackage(pkg) && !isRecentsOrOverviewClass(cls)) {
+                    setOnLauncherForBadgesInternal(true);
+                } else {
+                    lastNonHomeWindowWasShadeOrRecents = "com.android.systemui".equals(pkg)
+                            || "com.vivo.upslide".equals(pkg)
+                            || driver().isLauncherPackage(pkg)
+                            || driver().isRecentsPackage(pkg);
+                    setOnLauncherForBadgesInternal(false);
+                }
+            }
+        } else if (evType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
+                && lastNonHomeWindowWasShadeOrRecents
+                && !onLauncherForBadges
+                && screenInteractiveCache
+                && IconBadgeEngine.isEnabled(this)
+                && IconBadgeEngine.hasAnyActiveDisplayBadges(this)) {
+            scheduleHomeBadgeSync(170L);
+        }
         if (chatGpt.isActive()) chatGpt.onWindowEvent(event, pkg);
-        engine().onAccessibilityEvent(event, pkg, event.getEventType());
+        engine().onAccessibilityEvent(event, pkg, evType);
     }
 
     @Override
@@ -2264,6 +2449,10 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         eng.appendDumpDiagnostics(writer, dumpNow);
         writer.println("lastFloatyAppearMs=" + voiceSession.getLastFloatyAppearMs());
         writer.println("appliedA11yProfileMode=" + appliedA11yProfileMode);
+        writer.println("iconBadgesEnabled=" + IconBadgeEngine.isEnabled(this)
+                + " (onLauncher=" + onLauncherForBadges
+                + ",attached=" + (homeBadgeOverlay != null && homeBadgeOverlay.isAttached())
+                + ",scrollListen=" + appliedLauncherScrollFlag + ")");
         writer.println("lastCtsSource=" + lastCtsSource);
         writer.println("backTapEnabled=" + isPrefEnabled(this, PREF_BACK_TAP_CTS, false));
         writer.println("backTapListening=" + (backTapDetector != null && backTapDetector.isActiveListening()));
