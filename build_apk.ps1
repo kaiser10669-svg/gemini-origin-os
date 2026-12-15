@@ -211,7 +211,7 @@ public class WakeWordService {
     public static void setLiveListener(LiveListener l) {}
     public static void setEnrollmentPaused(android.content.Context c, boolean p) {}
     public static boolean isRunning() { return false; }
-    public static String getLastStatusText() { return "Недоступно в Lite"; }
+    public static String getLastStatusText() { return "\u041d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u043d\u043e \u0432 Lite"; }
     public static int getTriggerCount() { return 0; }
     public static boolean hasPendingFalsePositiveSample() { return false; }
     public static boolean markLastTriggerAsFalsePositive(android.content.Context c) { return false; }

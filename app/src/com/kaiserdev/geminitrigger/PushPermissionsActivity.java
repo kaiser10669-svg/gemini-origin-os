@@ -162,6 +162,7 @@ public final class PushPermissionsActivity extends Activity {
     protected void onResume() {
         super.onResume();
         updateShizukuPill();
+        refreshModulesUi();
     }
 
     @Override
@@ -1006,9 +1007,13 @@ public final class PushPermissionsActivity extends Activity {
         }
 
         final Dialog d = createModalDialog();
+        String chinaHint = PushPermissionsEngine.isChinaOriginOs(this)
+                ? " (если в Vivo было «Высокое энергопотребление», переключите его Выкл→Вкл)"
+                : "";
         String msg = shizukuOk
                 ? ("Выберите режим сброса для выбранных приложений (" + targets.size() + "):\n\n"
-                        + "• «Вернуть стандарт» — безопасно снимает исключения Doze и Сети 24/7, СОХРАНЯЯ ваши уведомления и Автозапуск.\n"
+                        + "• «Вернуть стандарт» — безопасно снимает исключения Doze и Сети 24/7, СОХРАНЯЯ ваши уведомления и Автозапуск"
+                        + chinaHint + ".\n"
                         + "• «Отключить увед. и автозапуск» — полностью глушит уведомления"
                         + (a11yOk ? " и выключает флажок Автозапуска." : "."))
                 : ("Shizuku не запущен — доступно только снятие флажка Автозапуска прошивки для выбранных приложений (" + targets.size() + "). Для возврата Doze/Сети запустите Shizuku.");
@@ -1075,17 +1080,15 @@ public final class PushPermissionsActivity extends Activity {
             @Override
             public void onComplete(boolean ok, int processedCount, String summary) {
                 if (isFinishing() || isDestroyed()) return;
-                boolean wantAutoStartEnable = !revert
+                boolean isOriginOs = RomProfile.isOriginOs(PushPermissionsActivity.this);
+                boolean isChinaOrigin = PushPermissionsEngine.isChinaOriginOs(PushPermissionsActivity.this);
+                boolean autoStartSelected = !revert
                         && ok
-                        && (activeFlags & PushPermissionsEngine.FLAG_AUTOSTART) != 0
-                        && AutoStartAutomationEngine.canRun(PushPermissionsActivity.this);
-                if (wantAutoStartEnable) {
-                    List<PushPermissionsEngine.AppEntry> needAs = new ArrayList<>();
-                    for (PushPermissionsEngine.AppEntry t : targets) {
-                        if (!t.autostartAudited || !t.autostartAllowed) {
-                            needAs.add(t);
-                        }
-                    }
+                        && (activeFlags & PushPermissionsEngine.FLAG_AUTOSTART) != 0;
+                boolean a11yReady = AutoStartAutomationEngine.canRun(PushPermissionsActivity.this);
+                if (autoStartSelected && a11yReady) {
+                    List<PushPermissionsEngine.AppEntry> needAs =
+                            PushPermissionsEngine.resolveAutostartTargets(targets, isOriginOs, true);
                     if (!needAs.isEmpty()) {
                         runAutostartOnlyBatch(needAs, summary, true);
                         return;
@@ -1094,23 +1097,27 @@ public final class PushPermissionsActivity extends Activity {
                 // Safe rollback (REVERT_SAFE_ONLY) preserves Autostart; ONLY explicit REVERT_FULL_MUTE turns it OFF!
                 boolean wantAutoStartDisable = (revertMode == PushPermissionsEngine.REVERT_FULL_MUTE)
                         && ok
-                        && AutoStartAutomationEngine.canRun(PushPermissionsActivity.this);
+                        && a11yReady;
                 if (wantAutoStartDisable) {
-                    List<PushPermissionsEngine.AppEntry> needOff = new ArrayList<>();
-                    for (PushPermissionsEngine.AppEntry t : targets) {
-                        if (!t.autostartAudited || t.autostartAllowed) {
-                            needOff.add(t);
-                        }
-                    }
+                    List<PushPermissionsEngine.AppEntry> needOff =
+                            PushPermissionsEngine.resolveAutostartTargets(targets, isOriginOs, false);
                     if (!needOff.isEmpty()) {
                         runAutostartOnlyBatch(needOff, summary, false);
                         return;
                     }
                 }
                 busy = false;
+                String finalSummary = summary;
+                int bannerColor = ok ? COL_GREEN : COL_CORAL;
+                if (autoStartSelected && !a11yReady) {
+                    finalSummary += " · ⚠ Включите службу жестов KaiAssist (Автозапуск и Связанный запуск не проверены)";
+                    bannerColor = COL_AMBER;
+                } else if (!revert && ok && isChinaOrigin) {
+                    finalSummary += " · Для обхода заморозки Vivo проверьте «Питание в фоне ↗» (Высокое)";
+                }
                 tvStatusBanner.setVisibility(View.VISIBLE);
-                tvStatusBanner.setTextColor(ok ? COL_GREEN : COL_CORAL);
-                tvStatusBanner.setText(summary);
+                tvStatusBanner.setTextColor(bannerColor);
+                tvStatusBanner.setText(finalSummary);
                 L10n.translateTree(tvStatusBanner);
                 updateBottomButtons();
                 if (ok) {
@@ -1157,6 +1164,9 @@ public final class PushPermissionsActivity extends Activity {
                 String full = (shizukuSummary != null && !shizukuSummary.isEmpty())
                         ? (shizukuSummary + " · " + asPart)
                         : asPart;
+                if (enableAutostart && !cancelled && PushPermissionsEngine.isChinaOriginOs(PushPermissionsActivity.this)) {
+                    full += " · Для обхода заморозки Vivo проверьте «Питание в фоне ↗» (Высокое)";
+                }
                 tvStatusBanner.setVisibility(View.VISIBLE);
                 tvStatusBanner.setTextColor(cancelled ? COL_AMBER : COL_GREEN);
                 tvStatusBanner.setText(full);
@@ -1295,6 +1305,9 @@ public final class PushPermissionsActivity extends Activity {
         if (entry.autostartAudited) {
             info.append("\nАвтозапуск прошивки: ").append(entry.autostartAllowed ? "✓ Включён" : "✗ Выключен");
         }
+        if (PushPermissionsEngine.isChinaOriginOs(this)) {
+            info.append("\nOriginOS CN: для обхода заморозки нужны Автозапуск + Связанный запуск + Высокое энергопотребление.");
+        }
 
         LinearLayout card = createModalCard(entry.label, info.toString());
 
@@ -1323,6 +1336,25 @@ public final class PushPermissionsActivity extends Activity {
         });
         col.addView(bUnlockOne, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         col.addView(new View(this), new LinearLayout.LayoutParams(1, dp(8)));
+
+        if (entry.isFullyUnlocked()) {
+            TextView bRepairOne = createModalBtn("Починить пуши (Автозапуск + Связанный)", false);
+            bRepairOne.setTextColor(COL_GREEN);
+            bRepairOne.setOnClickListener(v -> {
+                d.dismiss();
+                List<PushPermissionsEngine.AppEntry> single = new ArrayList<>();
+                single.add(entry);
+                if (ShizukuHelper.getState(this) == ShizukuHelper.State.READY) {
+                    runUnlockJob(single, PushPermissionsEngine.REVERT_NONE);
+                } else if (AutoStartAutomationEngine.canRun(this)) {
+                    runAutostartOnlyBatch(single, "", true);
+                } else {
+                    showNoShizukuModal(false);
+                }
+            });
+            col.addView(bRepairOne, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            col.addView(new View(this), new LinearLayout.LayoutParams(1, dp(8)));
+        }
 
         TextView bBgPow = createModalBtn("Питание в фоне (Высокое) ↗", false);
         bBgPow.setOnClickListener(v -> {
@@ -1370,6 +1402,13 @@ public final class PushPermissionsActivity extends Activity {
         try {
             Intent i = new Intent();
             i.setClassName("com.iqoo.powersaving", "com.iqoo.powersaving.BackgroundHighUsageActivity");
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            return;
+        } catch (Throwable ignored) {}
+        try {
+            Intent i = new Intent("com.vivo.abe.highpower.search.powermanageractivity");
+            i.setClassName("com.iqoo.powersaving", "com.iqoo.powersaving.activity.ExcessivePowerManagerActivity");
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(i);
             return;

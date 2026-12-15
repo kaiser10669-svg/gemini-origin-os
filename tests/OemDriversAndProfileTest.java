@@ -1152,7 +1152,7 @@ public final class OemDriversAndProfileTest {
                 "org.telegram.messenger", 10476,
                 com.kaiserdev.geminitrigger.PushPermissionsEngine.DEFAULT_FLAGS,
                 com.kaiserdev.geminitrigger.PushPermissionsEngine.REVERT_NONE);
-        check(unlockCmd.contains("cmd appops set --uid org.telegram.messenger POST_NOTIFICATION default"),
+        check(unlockCmd.contains("cmd appops set --uid 10476 POST_NOTIFICATION default"),
                 "Unlock clears prior UID-mode POST_NOTIFICATION ignore before granting");
         check(unlockCmd.indexOf("am set-standby-bucket org.telegram.messenger active")
                         < unlockCmd.indexOf("cmd deviceidle whitelist +org.telegram.messenger"),
@@ -1164,6 +1164,9 @@ public final class OemDriversAndProfileTest {
                 com.kaiserdev.geminitrigger.PushPermissionsEngine.REVERT_SAFE_ONLY);
         check(safeRevertCmd.contains("cmd deviceidle whitelist -org.telegram.messenger"),
                 "Safe rollback removes Doze whitelist");
+        check(!safeRevertCmd.contains("working_set")
+                        && safeRevertCmd.contains("am set-standby-bucket org.telegram.messenger active"),
+                "Safe rollback NEVER locks forced working_set (20) and heals bucket back to active (10)");
         check(!safeRevertCmd.contains("pm revoke") && !safeRevertCmd.contains("POST_NOTIFICATION ignore"),
                 "Safe rollback NEVER revokes POST_NOTIFICATIONS or mutes notifications");
 
@@ -1171,9 +1174,10 @@ public final class OemDriversAndProfileTest {
                 "org.telegram.messenger", 10476,
                 com.kaiserdev.geminitrigger.PushPermissionsEngine.DEFAULT_FLAGS,
                 com.kaiserdev.geminitrigger.PushPermissionsEngine.REVERT_FULL_MUTE);
-        check(muteRevertCmd.contains("pm revoke org.telegram.messenger android.permission.POST_NOTIFICATIONS")
+        check(muteRevertCmd.contains("am set-standby-bucket org.telegram.messenger working_set")
+                        && muteRevertCmd.contains("pm revoke org.telegram.messenger android.permission.POST_NOTIFICATIONS")
                         && muteRevertCmd.contains("cmd appops set org.telegram.messenger POST_NOTIFICATION ignore"),
-                "Explicit full-mute rollback disables notifications when user chooses it");
+                "Explicit full-mute rollback restricts bucket and disables notifications when user chooses it");
 
         String gmsCmd = com.kaiserdev.geminitrigger.PushPermissionsEngine.buildFcmFixCommandsForPackage(
                 "com.google.android.gms", 10259);
@@ -1181,6 +1185,43 @@ public final class OemDriversAndProfileTest {
                         && gmsCmd.contains("cmd app_hibernation set-state com.google.android.gms false")
                         && !gmsCmd.contains("am set-standby-bucket"),
                 "FCM fix keeps GMS in EXEMPTED (5) and never calls am set-standby-bucket active on GMS");
+
+        // 6) OriginOS CN 5-min push cutoff fixes: China ROM detector, Associated Startup never skipped, slide-in settle guard
+        check(com.kaiserdev.geminitrigger.PushPermissionsEngine.isChinaOriginOs(true, "no"),
+                "OriginOS with ro.vivo.product.overseas=no detected as China OriginOS");
+        check(!com.kaiserdev.geminitrigger.PushPermissionsEngine.isChinaOriginOs(true, "yes"),
+                "Global OriginOS (overseas=yes) is NOT China OriginOS");
+        check(!com.kaiserdev.geminitrigger.PushPermissionsEngine.isChinaOriginOs(false, "no"),
+                "Non-OriginOS is NOT China OriginOS");
+
+        com.kaiserdev.geminitrigger.PushPermissionsEngine.AppEntry alreadyAsAllowed =
+                new com.kaiserdev.geminitrigger.PushPermissionsEngine.AppEntry(
+                        "com.whatsapp", "WhatsApp", 10493, true, false,
+                        true, true, true, true, true, true);
+        java.util.List<com.kaiserdev.geminitrigger.PushPermissionsEngine.AppEntry> twoTargets =
+                Arrays.asList(testEntry, alreadyAsAllowed);
+        checkEq(2, com.kaiserdev.geminitrigger.PushPermissionsEngine.resolveAutostartTargets(twoTargets, true, true).size(),
+                "OriginOS Autostart enable ALWAYS visits all selected targets so Associated Startup is verified even when Autostart=ON");
+        checkEq(1, com.kaiserdev.geminitrigger.PushPermissionsEngine.resolveAutostartTargets(twoTargets, false, true).size(),
+                "ColorOS Autostart enable skips targets where Autostart is already ON");
+        checkEq(1, com.kaiserdev.geminitrigger.PushPermissionsEngine.resolveAutostartTargets(twoTargets, true, false).size(),
+                "Autostart disable only visits targets where Autostart is ON or unaudited");
+
+        checkEq(com.kaiserdev.geminitrigger.AutoStartAutomationEngine.ASSOC_ACTION_WAIT,
+                com.kaiserdev.geminitrigger.AutoStartAutomationEngine.decideAssociatedStartupAction(200L, true, true, false, 0),
+                "Associated Startup waits instead of aborting while SoftPermissionDetailActivity slides in");
+        checkEq(com.kaiserdev.geminitrigger.AutoStartAutomationEngine.ASSOC_ACTION_WAIT,
+                com.kaiserdev.geminitrigger.AutoStartAutomationEngine.decideAssociatedStartupAction(300L, false, false, false, 0),
+                "Associated Startup waits for RecyclerView layout before assuming row is absent");
+        checkEq(com.kaiserdev.geminitrigger.AutoStartAutomationEngine.ASSOC_ACTION_SCROLL,
+                com.kaiserdev.geminitrigger.AutoStartAutomationEngine.decideAssociatedStartupAction(1000L, false, false, false, 0),
+                "Associated Startup scrolls once if row is not visible after 950ms");
+        checkEq(com.kaiserdev.geminitrigger.AutoStartAutomationEngine.ASSOC_ACTION_FINISH,
+                com.kaiserdev.geminitrigger.AutoStartAutomationEngine.decideAssociatedStartupAction(1600L, false, false, false, 1),
+                "Associated Startup finishes cleanly after scroll + settle when app has no row");
+        checkEq(com.kaiserdev.geminitrigger.AutoStartAutomationEngine.ASSOC_ACTION_PROCEED,
+                com.kaiserdev.geminitrigger.AutoStartAutomationEngine.decideAssociatedStartupAction(600L, true, true, true, 0),
+                "Associated Startup proceeds once settled and inside display bounds");
 
         // --- 10n. Icon Badges v6.8.4 regressions ---
         check(com.kaiserdev.geminitrigger.GeminiPowerService.isToastWindowClass("android.widget.Toast")

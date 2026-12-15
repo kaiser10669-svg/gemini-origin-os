@@ -588,6 +588,10 @@ function Invoke-RestoreFlow {
         $manualPkg = Read-Host "Введите имя пакета для восстановления (или Enter для выхода)"
         if ($manualPkg.Trim()) {
             $p = $manualPkg.Trim()
+            if ($p -notmatch '^[A-Za-z0-9_.]+$') {
+                Write-Host "Некорректное имя пакета: $p" -ForegroundColor Red
+                return
+            }
             $r = Invoke-Adb @('shell', "cmd package install-existing $p")
             [void](Invoke-Adb @('shell', "pm enable $p"))
             [void](Invoke-Adb @('shell', "cmd appops set $p RUN_ANY_IN_BACKGROUND allow"))
@@ -617,6 +621,7 @@ function Invoke-RestoreFlow {
             $pkgs = @(Get-Content $targetLog | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
             Write-Host ("`nВосстанавливаю {0} пакетов из {1}..." -f $pkgs.Count, $logs[$idx - 1].Name) -ForegroundColor Cyan
             foreach ($p in $pkgs) {
+                if ($p -notmatch '^[A-Za-z0-9_.]+$') { continue }
                 $r1 = Invoke-Adb @('shell', "cmd package install-existing $p")
                 $r2 = Invoke-Adb @('shell', "pm enable $p")
                 if ($r1.Text -match 'installed for user' -or $r2.Text -match 'new state: enabled') {
@@ -634,6 +639,7 @@ function Invoke-RestoreFlow {
         if ($mPkgs.Count -gt 0) {
             Write-Host ("`nВозвращаю фоновую активность из {0}..." -f $muteLogs[0].Name) -ForegroundColor Cyan
             foreach ($p in $mPkgs) {
+                if ($p -notmatch '^[A-Za-z0-9_.]+$') { continue }
                 [void](Invoke-Adb @('shell', "cmd appops set $p RUN_ANY_IN_BACKGROUND allow"))
                 [void](Invoke-Adb @('shell', "cmd appops set $p RUN_IN_BACKGROUND allow"))
                 [void](Invoke-Adb @('shell', "cmd appops set $p POST_NOTIFICATION allow"))

@@ -283,6 +283,45 @@ public final class PushPermissionsEngine {
         } catch (Throwable ignored) {}
     }
 
+    /** Pure-JVM detector for China-ROM OriginOS where PEM ignores AOSP deviceidle whitelist for QuickFreezer. */
+    public static boolean isChinaOriginOs(boolean isOriginOs, String overseasProp) {
+        if (!isOriginOs || overseasProp == null) return false;
+        String v = overseasProp.trim();
+        return "no".equalsIgnoreCase(v) || "false".equalsIgnoreCase(v) || "0".equals(v);
+    }
+
+    static boolean isChinaOriginOs(Context context) {
+        if (context == null || !RomProfile.isOriginOs(context)) return false;
+        return isChinaOriginOs(true, RomProfile.getSystemProperty("ro.vivo.product.overseas"));
+    }
+
+    /**
+     * Resolves which selected apps must pass through AutoStartAutomationEngine.
+     * On OriginOS, Associated Startup ("Связанный запуск", bring_up_other_apps) is stored in a
+     * signature-protected provider unreadable from shell/Shizuku, so enabling must ALWAYS visit
+     * every selected target even when bg_start_up_apps (Autostart) is already allowed — ensuring
+     * both Autostart AND Associated Startup are verified/enabled for Google FCM wakeups.
+     */
+    public static List<AppEntry> resolveAutostartTargets(List<AppEntry> targets,
+                                                         boolean isOriginOs,
+                                                         boolean enableAutostart) {
+        List<AppEntry> out = new ArrayList<>();
+        if (targets == null || targets.isEmpty()) return out;
+        for (AppEntry t : targets) {
+            if (t == null) continue;
+            if (enableAutostart) {
+                if (isOriginOs || !t.autostartAudited || !t.autostartAllowed) {
+                    out.add(t);
+                }
+            } else {
+                if (!t.autostartAudited || t.autostartAllowed) {
+                    out.add(t);
+                }
+            }
+        }
+        return out;
+    }
+
     static String buildShellCommandsForApp(AppEntry app, int flags, boolean revert) {
         return buildShellCommandsForApp(app, flags, revert ? REVERT_SAFE_ONLY : REVERT_NONE);
     }
@@ -299,10 +338,14 @@ public final class PushPermissionsEngine {
         StringBuilder sb = new StringBuilder();
         if (revertMode != REVERT_NONE) {
             sb.append("cmd deviceidle whitelist -").append(p).append(" >/dev/null 2>&1; ");
-            sb.append("am set-standby-bucket ").append(p).append(" working_set >/dev/null 2>&1; ");
             if (revertMode == REVERT_FULL_MUTE) {
+                sb.append("am set-standby-bucket ").append(p).append(" working_set >/dev/null 2>&1; ");
                 sb.append("pm revoke ").append(p).append(" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1; ");
                 sb.append("cmd appops set ").append(p).append(" POST_NOTIFICATION ignore >/dev/null 2>&1; ");
+            } else {
+                // Safe rollback must NEVER lock REASON_MAIN_FORCED_BY_USER working_set (20);
+                // setting active (10) also heals any app previously stuck in working_set by older rollbacks.
+                sb.append("am set-standby-bucket ").append(p).append(" active >/dev/null 2>&1; ");
             }
             sb.append("cmd appops set ").append(p).append(" USE_FULL_SCREEN_INTENT default >/dev/null 2>&1; ");
             sb.append("cmd appops set ").append(p).append(" TURN_SCREEN_ON default >/dev/null 2>&1; ");
@@ -318,7 +361,11 @@ public final class PushPermissionsEngine {
         }
         if ((flags & FLAG_NOTIFS) != 0) {
             // Clear any prior UID-mode POST_NOTIFICATION ignore (e.g. from earlier destructive revert) BEFORE granting!
-            sb.append("cmd appops set --uid ").append(p).append(" POST_NOTIFICATION default >/dev/null 2>&1; ");
+            if (uid >= 0) {
+                sb.append("cmd appops set --uid ").append(uid).append(" POST_NOTIFICATION default >/dev/null 2>&1; ");
+            } else {
+                sb.append("cmd appops set ").append(p).append(" POST_NOTIFICATION default >/dev/null 2>&1; ");
+            }
             sb.append("pm grant ").append(p).append(" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1; ");
             sb.append("cmd appops set ").append(p).append(" POST_NOTIFICATION allow >/dev/null 2>&1; ");
             sb.append("cmd appops set ").append(p).append(" USE_FULL_SCREEN_INTENT allow >/dev/null 2>&1; ");
@@ -453,11 +500,16 @@ public final class PushPermissionsEngine {
             String summary;
             if (revert) {
                 int removedDoze = targets.size() - verifiedDoze;
-                summary = (revertMode == REVERT_FULL_MUTE)
-                        ? ("Сброс выполнен (" + done + "/" + targets.size()
-                                + "). Снято с Doze: " + removedDoze + "/" + targets.size() + " · Уведомления отключены.")
-                        : ("Стандарт восстановлен (" + done + "/" + targets.size()
-                                + "). Снято с Doze: " + removedDoze + "/" + targets.size() + " · Уведомления сохранены.");
+                if (revertMode == REVERT_FULL_MUTE) {
+                    summary = "Сброс выполнен (" + done + "/" + targets.size()
+                            + "). Снято с Doze: " + removedDoze + "/" + targets.size() + " · Уведомления отключены.";
+                } else {
+                    summary = "Стандарт восстановлен (" + done + "/" + targets.size()
+                            + "). Снято с Doze: " + removedDoze + "/" + targets.size() + " · Уведомления сохранены.";
+                    if (isChinaOriginOs(appCtx)) {
+                        summary += " · Если в Vivo было «Высокое энергопотребление», переключите его Выкл→Вкл.";
+                    }
+                }
             } else {
                 StringBuilder s = new StringBuilder();
                 s.append("Подтверждено системой: ");

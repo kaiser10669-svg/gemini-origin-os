@@ -82,6 +82,7 @@ public final class AutoStartAutomationEngine {
     private static long clickedAssociatedAtElapsedMs = 0L;
     private static boolean transitionPending = false;
     private static int scrollCount = 0;
+    private static int assocScrollCount = 0;
     private static boolean isColorOs = false;
     private static boolean targetEnabledState = true;
     private static String lastProcessedLabel = null;
@@ -160,6 +161,7 @@ public final class AutoStartAutomationEngine {
             autostartVerifiedForCurrent = false;
             clickedAssociatedCurrent = false;
             clickedAssociatedAtElapsedMs = 0L;
+            assocScrollCount = 0;
             String drvId = OemDriverRegistry.getActiveDriver(appCtx).getDriverId();
             isColorOs = OemInterceptionDriver.DRIVER_COLOROS_OPLUS.equals(drvId);
             active = true;
@@ -217,6 +219,7 @@ public final class AutoStartAutomationEngine {
         clickedAssociatedCurrent = false;
         clickedAssociatedAtElapsedMs = 0L;
         scrollCount = 0;
+        assocScrollCount = 0;
         lastSeenToggleBounds = null;
         lastSeenToggleTimeMs = 0L;
         currentStartElapsedMs = SystemClock.elapsedRealtime();
@@ -423,6 +426,40 @@ public final class AutoStartAutomationEngine {
         }
     }
 
+    public static final int ASSOC_ACTION_WAIT = 0;
+    public static final int ASSOC_ACTION_SCROLL = 1;
+    public static final int ASSOC_ACTION_PROCEED = 2;
+    public static final int ASSOC_ACTION_FINISH = 3;
+
+    /**
+     * Pure-JVM guard for OriginOS Associated Startup ("Связанный запуск") inspection:
+     * - Never aborts prematurely while SoftPermissionDetailActivity is still sliding in
+     *   (sinceLaunchMs < MIN_WINDOW_SETTLE_MS or toggle outside display bounds).
+     * - Waits for RecyclerView layout before assuming the app has no Associated Startup row,
+     *   and triggers one gentle scroll if the row is below the fold.
+     */
+    public static int decideAssociatedStartupAction(long sinceLaunchMs, boolean labelFound,
+                                                    boolean toggleFound, boolean insideBounds,
+                                                    int assocScrolls) {
+        if (!labelFound) {
+            if (sinceLaunchMs < 950L) return ASSOC_ACTION_WAIT;
+            if (assocScrolls < 1) return ASSOC_ACTION_SCROLL;
+            if (sinceLaunchMs < 1550L) return ASSOC_ACTION_WAIT;
+            return ASSOC_ACTION_FINISH;
+        }
+        if (!toggleFound) {
+            return sinceLaunchMs < 1500L ? ASSOC_ACTION_WAIT : ASSOC_ACTION_FINISH;
+        }
+        if (sinceLaunchMs < MIN_WINDOW_SETTLE_MS || !insideBounds) {
+            if (!insideBounds && sinceLaunchMs >= 1500L) {
+                if (assocScrolls < MAX_SCROLLS) return ASSOC_ACTION_SCROLL;
+                if (sinceLaunchMs >= 2200L) return ASSOC_ACTION_FINISH;
+            }
+            return ASSOC_ACTION_WAIT;
+        }
+        return ASSOC_ACTION_PROCEED;
+    }
+
     /**
      * Safely enables OriginOS "Связанный запуск" / "Associated startup" on the same
      * SoftPermissionDetailActivity screen (required for Google FCM to wake sleeping apps).
@@ -430,33 +467,56 @@ public final class AutoStartAutomationEngine {
      */
     private static void inspectAssociatedStartup(AccessibilityService service,
                                                  AccessibilityNodeInfo root, int screenW) {
+        long now = SystemClock.elapsedRealtime();
+        long sinceLaunch = now - currentStartElapsedMs;
+
         AccessibilityNodeInfo assocLabel = findAssociatedStartupLabelNode(root);
-        if (assocLabel == null) {
-            finishCurrentTargetSuccess();
-            return;
-        }
-        AccessibilityNodeInfo assocToggle = findVerifiedToggleForRow(assocLabel, screenW);
-        if (assocToggle == null) {
-            recycleSafe(assocLabel);
-            finishCurrentTargetSuccess();
-            return;
-        }
-        if (assocToggle.isChecked()) {
+        AccessibilityNodeInfo assocToggle = (assocLabel != null)
+                ? findVerifiedToggleForRow(assocLabel, screenW)
+                : null;
+
+        if (assocToggle != null && assocToggle.isChecked()) {
             recycleSafe(assocToggle);
             recycleSafe(assocLabel);
             finishCurrentTargetSuccess();
             return;
         }
-        long now = SystemClock.elapsedRealtime();
-        if (!clickedAssociatedCurrent) {
-            Rect tb = new Rect();
+
+        Rect tb = new Rect();
+        boolean insideBounds = false;
+        if (assocToggle != null) {
             assocToggle.getBoundsInScreen(tb);
-            if (!isInsideDisplayBounds(service, tb)) {
-                recycleSafe(assocToggle);
-                recycleSafe(assocLabel);
-                finishCurrentTargetSuccess();
-                return;
+            insideBounds = isInsideDisplayBounds(service, tb);
+        }
+
+        int action = decideAssociatedStartupAction(
+                sinceLaunch, assocLabel != null, assocToggle != null, insideBounds, assocScrollCount);
+        if (action == ASSOC_ACTION_WAIT) {
+            recycleSafe(assocToggle);
+            recycleSafe(assocLabel);
+            return;
+        }
+        if (action == ASSOC_ACTION_SCROLL) {
+            recycleSafe(assocToggle);
+            recycleSafe(assocLabel);
+            AccessibilityNodeInfo scrollable = findScrollable(root);
+            if (scrollable != null) {
+                assocScrollCount++;
+                scrollable.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+                scrollable.recycle();
+            } else {
+                assocScrollCount = MAX_SCROLLS;
             }
+            return;
+        }
+        if (action == ASSOC_ACTION_FINISH) {
+            recycleSafe(assocToggle);
+            recycleSafe(assocLabel);
+            finishCurrentTargetSuccess();
+            return;
+        }
+
+        if (!clickedAssociatedCurrent) {
             if (lastSeenToggleBounds == null || !lastSeenToggleBounds.equals(tb)) {
                 lastSeenToggleBounds = new Rect(tb);
                 lastSeenToggleTimeMs = now;
@@ -506,6 +566,7 @@ public final class AutoStartAutomationEngine {
         clickedCurrent = false;
         autostartVerifiedForCurrent = false;
         clickedAssociatedCurrent = false;
+        assocScrollCount = 0;
         mainHandler().removeCallbacks(POLL_RUNNABLE);
         if (queue != null && currentIdx >= 0 && currentIdx < queue.size()) {
             lastProcessedLabel = queue.get(currentIdx).label;
@@ -609,7 +670,8 @@ public final class AutoStartAutomationEngine {
     private static AccessibilityNodeInfo findAssociatedStartupLabelNode(AccessibilityNodeInfo node) {
         if (node == null) return null;
         CharSequence txtCs = node.getText();
-        if (matchesAssociatedStartupLabel(txtCs)) {
+        CharSequence descCs = node.getContentDescription();
+        if (matchesAssociatedStartupLabel(txtCs) || matchesAssociatedStartupLabel(descCs)) {
             return AccessibilityNodeInfo.obtain(node);
         }
         int count = node.getChildCount();

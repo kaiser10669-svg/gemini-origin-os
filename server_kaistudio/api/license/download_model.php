@@ -35,10 +35,18 @@ header('Accept-Ranges: bytes');
 header('X-Model-SHA256: ' . $meta['sha256']);
 header('Cache-Control: public, max-age=86400');
 
-if (isset($_SERVER['HTTP_RANGE']) && preg_match('/bytes=(\d*)-(\d*)/', $_SERVER['HTTP_RANGE'], $m)) {
-    $rStart = $m[1] !== '' ? (int)$m[1] : 0;
-    $rEnd = $m[2] !== '' ? (int)$m[2] : $end;
-    if ($rStart > $rEnd || $rStart >= $size) {
+if (isset($_SERVER['HTTP_RANGE']) && preg_match('/^bytes=(\d*)-(\d*)$/', trim((string)$_SERVER['HTTP_RANGE']), $m)
+    && ($m[1] !== '' || $m[2] !== '')) {
+    if ($m[1] === '') {
+        // Suffix range: "bytes=-N" = last N bytes of the file
+        $suffixLen = (int)$m[2];
+        $rStart = $suffixLen > 0 ? max(0, $size - $suffixLen) : $size;
+        $rEnd = $end;
+    } else {
+        $rStart = (int)$m[1];
+        $rEnd = $m[2] !== '' ? (int)$m[2] : $end;
+    }
+    if ($rStart > $rEnd || $rStart >= $size || $rStart < 0) {
         http_response_code(416);
         header("Content-Range: bytes */$size");
         exit;

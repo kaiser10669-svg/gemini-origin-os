@@ -258,10 +258,14 @@ function Unlock-AppBatch {
             if ($p -notmatch '^[a-zA-Z0-9._]+$') { continue }
             if ($Revert) {
                 [void]$cmds.Append("cmd deviceidle whitelist -$p >/dev/null 2>&1; ")
-                [void]$cmds.Append("am set-standby-bucket $p working_set >/dev/null 2>&1; ")
                 if ($MuteNotifsOnRevert) {
+                    [void]$cmds.Append("am set-standby-bucket $p working_set >/dev/null 2>&1; ")
                     [void]$cmds.Append("pm revoke $p android.permission.POST_NOTIFICATIONS >/dev/null 2>&1; ")
                     [void]$cmds.Append("cmd appops set $p POST_NOTIFICATION ignore >/dev/null 2>&1; ")
+                } else {
+                    # Safe rollback must never lock REASON_MAIN_FORCED_BY_USER working_set (20);
+                    # setting active (10) also heals apps previously stuck in working_set.
+                    [void]$cmds.Append("am set-standby-bucket $p active >/dev/null 2>&1; ")
                 }
                 [void]$cmds.Append("cmd appops set $p USE_FULL_SCREEN_INTENT default >/dev/null 2>&1; ")
                 [void]$cmds.Append("cmd appops set $p TURN_SCREEN_ON default >/dev/null 2>&1; ")
@@ -275,7 +279,7 @@ function Unlock-AppBatch {
                 }
             } else {
                 if ($DoNotifs) {
-                    [void]$cmds.Append("cmd appops set --uid $p POST_NOTIFICATION default >/dev/null 2>&1; ")
+                    [void]$cmds.Append("cmd appops set --uid $u POST_NOTIFICATION default >/dev/null 2>&1; ")
                     [void]$cmds.Append("pm grant $p android.permission.POST_NOTIFICATIONS >/dev/null 2>&1; ")
                     [void]$cmds.Append("cmd appops set $p POST_NOTIFICATION allow >/dev/null 2>&1; ")
                     [void]$cmds.Append("cmd appops set $p USE_FULL_SCREEN_INTENT allow >/dev/null 2>&1; ")
@@ -356,8 +360,10 @@ function Unlock-AppBatch {
     $bucket = (Invoke-Adb @('shell', 'am', 'get-standby-bucket', $sample.Pkg) -IgnoreError).Output
     if ($Revert) {
         Write-Ok ("Сброс подтверждён: снято с Doze {0}/{1}, снято с Сеть 24/7 {2}/{3} ({4}: Bucket={5})." -f ($Targets.Count - $vDoze), $Targets.Count, ($netElig - $vNet), $netElig, $sample.Pkg, $bucket)
+        Write-Warn 'OriginOS CN: если ранее в настройках Vivo было включено «Высокое энергопотребление», переключите его Выкл -> Вкл, чтобы сбросить кэш PEM Doze.'
     } else {
-        Write-Ok ("Подтверждено системой: Doze {0}/{1} · Сеть 24/7 {2}/{3} · {4} Standby Bucket = {5} (5 = ACTIVE)." -f $vDoze, $Targets.Count, $vNet, $netElig, $sample.Pkg, $bucket)
+        Write-Ok ("Подтверждено системой: Doze {0}/{1} · Сеть 24/7 {2}/{3} · {4} Standby Bucket = {5} (5 = EXEMPTED)." -f $vDoze, $Targets.Count, $vNet, $netElig, $sample.Pkg, $bucket)
+        Write-Info 'OriginOS CN: для обхода заморозки Vivo QuickFreezer убедитесь, что у важных мессенджеров включены Автозапуск + Связанный запуск + Высокое энергопотребление.'
     }
     Write-Host ''
     Write-Host '  Совет для китайских ROM (OriginOS / ColorOS):' -ForegroundColor Yellow
