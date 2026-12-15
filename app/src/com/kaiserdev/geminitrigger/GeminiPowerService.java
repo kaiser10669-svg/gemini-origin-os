@@ -326,6 +326,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
     private boolean onLauncherForBadges = false;
     private boolean appliedLauncherScrollFlag = false;
     private boolean lastNonHomeWindowWasShadeOrRecents = false;
+    private String lastBadgeStateReason = "init";
     private boolean bottomPillEnabledCache = false;
     private boolean bottomPillImeHideCache = true;
     private boolean bottomPillLandscapeHideCache = true;
@@ -661,7 +662,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         svc.handler.post(new Runnable() {
             @Override
             public void run() {
-                svc.setOnLauncherForBadgesInternal(onLauncher);
+                svc.setOnLauncherForBadgesInternal(onLauncher, "static");
             }
         });
     }
@@ -702,7 +703,36 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         return low.contains("recents") || low.contains("overview") || low.contains("quicksearch");
     }
 
-    private void setOnLauncherForBadgesInternal(boolean onLauncher) {
+    private boolean isOwnNonActivityOverlayEvent(String pkg, String cls) {
+        if (!getPackageName().equals(pkg)) return false;
+        return cls == null || cls.isEmpty() || !cls.endsWith("Activity");
+    }
+
+    private boolean isTransientOrSystemBadgeWindow(String pkg, String cls) {
+        return "com.android.systemui".equals(pkg)
+                || "com.vivo.upslide".equals(pkg)
+                || "com.vivo.hiboard".equals(pkg)
+                || "com.vivo.globalsearch".equals(pkg)
+                || "com.vivo.nightpearl".equals(pkg)
+                || "com.vivo.fingerprintui".equals(pkg)
+                || "android".equals(pkg)
+                || driver().isSystemOrOverlayPackage(pkg, profile())
+                || (cls != null && cls.toLowerCase(java.util.Locale.ROOT).contains("toast"));
+    }
+
+    private boolean isActiveRootOnLauncherNow() {
+        AccessibilityNodeInfo root = getRootInActiveWindowSafe();
+        if (root == null) return false;
+        try {
+            CharSequence rp = root.getPackageName();
+            return rp != null && driver().isLauncherPackage(rp.toString());
+        } finally {
+            root.recycle();
+        }
+    }
+
+    private void setOnLauncherForBadgesInternal(boolean onLauncher, String reason) {
+        lastBadgeStateReason = (onLauncher ? "ON:" : "OFF:") + (reason != null ? reason : "");
         boolean changed = (onLauncher != onLauncherForBadges);
         onLauncherForBadges = onLauncher;
         if (!onLauncher) {
@@ -2158,15 +2188,18 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                 && (IconBadgeEngine.isEnabled(this) || (homeBadgeOverlay != null && homeBadgeOverlay.isAttached()))) {
             CharSequence clsCs = event.getClassName();
             String cls = clsCs != null ? clsCs.toString() : "";
-            if (!"android.widget.Toast".equals(cls)) {
+            if (!isOwnNonActivityOverlayEvent(pkg, cls) && !"android.widget.Toast".equals(cls)) {
                 if (driver().isLauncherPackage(pkg) && !isRecentsOrOverviewClass(cls)) {
-                    setOnLauncherForBadgesInternal(true);
+                    setOnLauncherForBadgesInternal(true, pkg);
+                } else if (isTransientOrSystemBadgeWindow(pkg, cls)) {
+                    if (!isActiveRootOnLauncherNow()) {
+                        lastNonHomeWindowWasShadeOrRecents = true;
+                        setOnLauncherForBadgesInternal(false, "sys:" + pkg);
+                    }
                 } else {
-                    lastNonHomeWindowWasShadeOrRecents = "com.android.systemui".equals(pkg)
-                            || "com.vivo.upslide".equals(pkg)
-                            || driver().isLauncherPackage(pkg)
+                    lastNonHomeWindowWasShadeOrRecents = driver().isLauncherPackage(pkg)
                             || driver().isRecentsPackage(pkg);
-                    setOnLauncherForBadgesInternal(false);
+                    setOnLauncherForBadgesInternal(false, "app:" + pkg + "/" + cls);
                 }
             }
         } else if (evType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
@@ -2453,6 +2486,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         writer.println("iconBadgesEnabled=" + IconBadgeEngine.isEnabled(this)
                 + " (onLauncher=" + onLauncherForBadges
                 + ",scrollListen=" + appliedLauncherScrollFlag
+                + ",reason=" + lastBadgeStateReason
                 + "," + (homeBadgeOverlay != null ? homeBadgeOverlay.getDiagnosticSummary() : "overlay=null") + ")");
         writer.println("lastCtsSource=" + lastCtsSource);
         writer.println("backTapEnabled=" + isPrefEnabled(this, PREF_BACK_TAP_CTS, false));

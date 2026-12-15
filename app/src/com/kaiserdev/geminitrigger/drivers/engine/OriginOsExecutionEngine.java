@@ -749,8 +749,6 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
                     launcherBecameVisibleMs = nowWin;
                     com.kaiserdev.geminitrigger.WakeWordService.onLauncherEntered();
                 }
-                GeminiPowerService.notifyLauncherStateChanged(!drv.isRecentsPackage(pkg)
-                        && !GeminiPowerService.isRecentsOrOverviewClass(cls));
                 if (pill != null) {
                     pill.setAppExcluded(false);
                 }
@@ -760,7 +758,6 @@ public final class OriginOsExecutionEngine implements OemExecutionEngine {
                 lastNonLauncherAppTimeMs = nowWin;
                 isCurrentlyOnLauncher = false;
                 launcherBecameVisibleMs = 0L;
-                GeminiPowerService.notifyLauncherStateChanged(false);
                 if (pill != null) {
                     pill.setAppExcluded(h.isBottomPillPackageExcluded(pkg));
                 }
