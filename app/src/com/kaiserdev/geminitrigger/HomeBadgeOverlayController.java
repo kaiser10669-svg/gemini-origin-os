@@ -12,12 +12,15 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.os.Build;
+import android.os.SystemClock;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -33,6 +36,10 @@ import java.util.Set;
  *  - ZERO idle power: completely detached whenever screen is OFF, any app is open, or unread count is 0!
  */
 public final class HomeBadgeOverlayController {
+
+    public interface TouchInteractionListener {
+        void onLauncherTouchDown();
+    }
 
     public static final class BadgeItem {
         public final float cx;
@@ -53,15 +60,33 @@ public final class HomeBadgeOverlayController {
     private final float density;
     private final Map<String, String> labelCache = new HashMap<String, String>();
 
+    private TouchInteractionListener touchInteractionListener;
     private BadgeCanvasView overlayView;
+    private TouchProbeView touchProbeView;
     private boolean attached = false;
+    private boolean probeAttached = false;
+    private boolean visuallySuppressed = false;
+    private List<BadgeItem> pendingCandidateItems = null;
+    private long pendingCandidateCaptureMs = 0L;
     private int lastScannedNodes = 0;
     private int lastMaxDepth = 0;
     private int lastMatchedBadges = 0;
 
+    public void setTouchInteractionListener(TouchInteractionListener listener) {
+        this.touchInteractionListener = listener;
+    }
+
+    public boolean isVisuallySuppressed() {
+        return visuallySuppressed;
+    }
+
+    public boolean hasPendingCandidate() {
+        return pendingCandidateItems != null && !pendingCandidateItems.isEmpty();
+    }
+
     public String getDiagnosticSummary() {
-        return "attached=" + attached + ",matched=" + lastMatchedBadges
-                + ",nodes=" + lastScannedNodes + ",maxD=" + lastMaxDepth;
+        return "attached=" + attached + ",probe=" + probeAttached + ",suppressed=" + visuallySuppressed
+                + ",matched=" + lastMatchedBadges + ",nodes=" + lastScannedNodes + ",maxD=" + lastMaxDepth;
     }
 
     public HomeBadgeOverlayController(AccessibilityService service) {
@@ -75,41 +100,98 @@ public final class HomeBadgeOverlayController {
         return attached;
     }
 
-    /** Hides & detaches the overlay completely (0% GPU/CPU when not on Home Screen or screen OFF). */
-    public void hideAndDetach() {
-        if (!attached || overlayView == null || windowManager == null) {
-            return;
+    /**
+     * Instantly hides badge artwork without tearing down the WindowManager Surface, keeping the
+     * 1x1 ACTION_OUTSIDE touch probe alive while the user remains on the home screen.
+     */
+    public void hideVisualTemporarily() {
+        visuallySuppressed = true;
+        pendingCandidateItems = null;
+        pendingCandidateCaptureMs = 0L;
+        if (overlayView != null) {
+            overlayView.setItems(Collections.<BadgeItem>emptyList());
+            if (overlayView.getVisibility() != View.INVISIBLE) {
+                overlayView.setVisibility(View.INVISIBLE);
+            }
         }
-        try {
-            windowManager.removeViewImmediate(overlayView);
-        } catch (Throwable ignored) {
-            try {
-                windowManager.removeView(overlayView);
-            } catch (Throwable ignored2) {
+    }
+
+    /** Hides & detaches both overlays completely (0% GPU/CPU when not on Home Screen or screen OFF). */
+    public void hideAndDetach() {
+        visuallySuppressed = false;
+        pendingCandidateItems = null;
+        pendingCandidateCaptureMs = 0L;
+        if (windowManager != null) {
+            if (attached && overlayView != null) {
+                detachViewSafe(overlayView);
+            }
+            if (probeAttached && touchProbeView != null) {
+                detachViewSafe(touchProbeView);
             }
         }
         attached = false;
+        probeAttached = false;
+    }
+
+    private void detachViewSafe(View v) {
+        try {
+            windowManager.removeViewImmediate(v);
+        } catch (Throwable ignored) {
+            try {
+                windowManager.removeView(v);
+            } catch (Throwable ignored2) {
+            }
+        }
     }
 
     public void destroy() {
         hideAndDetach();
         overlayView = null;
+        touchProbeView = null;
+        touchInteractionListener = null;
         labelCache.clear();
+    }
+
+    /** Pure-JVM stability guard: ensures desktop icons have stopped sliding before revealing badges. */
+    public static boolean areBadgePositionsStable(List<BadgeItem> prev, List<BadgeItem> cur, float tolerancePx) {
+        if (prev == null || cur == null || prev.isEmpty() || prev.size() != cur.size()) {
+            return false;
+        }
+        float tol = Math.max(1f, tolerancePx);
+        for (int i = 0; i < cur.size(); i++) {
+            BadgeItem a = prev.get(i);
+            BadgeItem b = cur.get(i);
+            if (a == null || b == null) return false;
+            if (a.dotOnly != b.dotOnly) return false;
+            if (!String.valueOf(a.text).equals(String.valueOf(b.text))) return false;
+            if (Math.abs(a.cx - b.cx) > tol || Math.abs(a.cy - b.cy) > tol) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public void updateFromLauncherRoot(AccessibilityNodeInfo root) {
+        updateFromLauncherRoot(root, false);
     }
 
     /**
      * Scans the active Launcher Accessibility tree (~25-45 icon nodes, < 2 ms) and positions
      * crisp red numeric badges on the top-right corner of every matching visible desktop icon.
+     * When requireStableLayout is true (after touch/scroll), waits for two consistent frames
+     * (>= 45 ms apart) before revealing so badges never freeze mid-animation.
+     *
+     * @return true if badges are now visible on screen, false if suppressed/pending/empty.
      */
-    public void updateFromLauncherRoot(AccessibilityNodeInfo root) {
+    public boolean updateFromLauncherRoot(AccessibilityNodeInfo root, boolean requireStableLayout) {
         if (root == null || !IconBadgeEngine.isEnabled(service)) {
             hideAndDetach();
-            return;
+            return false;
         }
         Map<String, Integer> activeCounts = IconBadgeEngine.getActiveDisplayCounts(service);
         if (activeCounts.isEmpty()) {
             hideAndDetach();
-            return;
+            return false;
         }
 
         // Build normalized label -> unread count lookup for all apps that currently have unread > 0
@@ -130,7 +212,7 @@ public final class HomeBadgeOverlayController {
         }
         if (labelToCount.isEmpty()) {
             hideAndDetach();
-            return;
+            return false;
         }
 
         int screenW = service.getResources().getDisplayMetrics().widthPixels;
@@ -157,13 +239,40 @@ public final class HomeBadgeOverlayController {
 
         if (items.isEmpty()) {
             hideAndDetach();
-            return;
+            return false;
         }
 
+        boolean gateByStability = requireStableLayout || visuallySuppressed;
+        if (gateByStability) {
+            long now = SystemClock.uptimeMillis();
+            long ageMs = pendingCandidateCaptureMs > 0L ? (now - pendingCandidateCaptureMs) : -1L;
+            boolean settled = ageMs >= 45L && ageMs <= 280L
+                    && areBadgePositionsStable(pendingCandidateItems, items, 3f * density);
+            if (!settled) {
+                pendingCandidateItems = items;
+                pendingCandidateCaptureMs = now;
+                if (overlayView != null) {
+                    overlayView.setItems(Collections.<BadgeItem>emptyList());
+                    if (overlayView.getVisibility() != View.INVISIBLE) {
+                        overlayView.setVisibility(View.INVISIBLE);
+                    }
+                }
+                return false;
+            }
+        }
+
+        pendingCandidateItems = null;
+        pendingCandidateCaptureMs = 0L;
+        visuallySuppressed = false;
         ensureAttached();
+        ensureTouchProbeAttached();
         if (overlayView != null) {
+            if (overlayView.getVisibility() != View.VISIBLE) {
+                overlayView.setVisibility(View.VISIBLE);
+            }
             overlayView.setItems(items);
         }
+        return true;
     }
 
     private void collectMatchingIcons(
@@ -370,6 +479,65 @@ public final class HomeBadgeOverlayController {
         }
     }
 
+    /**
+     * Attaches a 1x1 invisible touch probe in the (0,0) top-left screen bezel corner with
+     * FLAG_NOT_TOUCH_MODAL | FLAG_WATCH_OUTSIDE_TOUCH. Android InputDispatcher delivers
+     * MotionEvent.ACTION_OUTSIDE synchronously at 0 ms on ACTION_DOWN anywhere on screen without
+     * blocking or altering a single tap or swipe.
+     */
+    private void ensureTouchProbeAttached() {
+        if (probeAttached || windowManager == null) return;
+        if (touchProbeView == null) {
+            touchProbeView = new TouchProbeView(service);
+        }
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                1,
+                1,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT
+        );
+        lp.gravity = Gravity.TOP | Gravity.START;
+        lp.x = 0;
+        lp.y = 0;
+        lp.setTitle("KaiBadgeTouchProbe");
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        }
+        try {
+            windowManager.addView(touchProbeView, lp);
+            probeAttached = true;
+        } catch (Throwable ignored) {
+            probeAttached = false;
+        }
+    }
+
+    private final class TouchProbeView extends View {
+        TouchProbeView(Context context) {
+            super(context);
+            setWillNotDraw(true);
+            setAlpha(0f);
+            setClickable(false);
+            setFocusable(false);
+        }
+
+        @Override
+        public boolean dispatchTouchEvent(MotionEvent event) {
+            if (event != null && event.getActionMasked() == MotionEvent.ACTION_OUTSIDE) {
+                hideVisualTemporarily();
+                TouchInteractionListener l = touchInteractionListener;
+                if (l != null) {
+                    l.onLauncherTouchDown();
+                }
+            }
+            return false;
+        }
+    }
+
     private static final class BadgeCanvasView extends View {
         private final float dp;
         private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -396,7 +564,11 @@ public final class HomeBadgeOverlayController {
         }
 
         void setItems(List<BadgeItem> next) {
-            this.items = next != null ? next : new ArrayList<BadgeItem>();
+            List<BadgeItem> safeNext = next != null ? next : Collections.<BadgeItem>emptyList();
+            if (this.items.isEmpty() && safeNext.isEmpty()) {
+                return;
+            }
+            this.items = safeNext;
             invalidate();
         }
 
