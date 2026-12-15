@@ -278,6 +278,14 @@ public class ShizukuHelper {
         }
     }
 
+    static String installConfirmedApk(Context ctx, java.io.File file) throws Exception {
+        IShizukuShellBridge service = acquireUserServiceBridge(ctx);
+        if (service == null) return "Нет подключения к Shizuku";
+        try (ParcelFileDescriptor fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)) {
+            return service.installApk(fd);
+        }
+    }
+
     public static ExecResult exec(String command) {
         return exec(null, command);
     }

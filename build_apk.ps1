@@ -1,14 +1,44 @@
-﻿param([switch]$SkipInstall, [switch]$LocalOnly, [switch]$Lite)
+﻿param([switch]$SkipInstall, [switch]$LocalOnly, [switch]$Lite, [switch]$AllowDebugSign)
 $ErrorActionPreference = 'Stop'
 $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
 $buildTools = "C:\Users\kaiser\AppData\Local\Android\Sdk\build-tools\35.0.0"
 $androidJar = "C:\Users\kaiser\AppData\Local\Android\Sdk\platforms\android-34\android.jar"
-$keystore = "$env:USERPROFILE\.android\debug.keystore"
+$debugKeystore = "$env:USERPROFILE\.android\debug.keystore"
 $adbExe = "C:\Users\kaiser\AppData\Local\Android\Sdk\platform-tools\adb.exe"
 $adbCmd = "C:\vivo\adb_vivo.cmd"
 
 $repoRoot = "C:\vivo\gemini-origin-os"
+
+# Load permanent release signing config (never stored in git)
+$releasePropsCandidates = @(
+    "$env:USERPROFILE\.android\kaiassist_release.properties",
+    "$repoRoot\server_kaistudio\PRIVATE_KEEP_SECRET\kaiassist_release.properties"
+)
+$releaseKs = $null
+$releaseAlias = $null
+$releaseStorePass = $null
+$releaseKeyPass = $null
+foreach ($propFile in $releasePropsCandidates) {
+    if (Test-Path $propFile) {
+        $props = @{}
+        foreach ($line in (Get-Content -LiteralPath $propFile -Encoding UTF8)) {
+            if ($line -match '^\s*([^#=]+?)\s*=\s*(.+?)\s*$') {
+                $props[$matches[1]] = $matches[2]
+            }
+        }
+        if ($props['storeFile'] -and (Test-Path $props['storeFile']) -and $props['storePassword'] -and $props['keyPassword']) {
+            $releaseKs = $props['storeFile']
+            $releaseAlias = $props['keyAlias']
+            $releaseStorePass = $props['storePassword']
+            $releaseKeyPass = $props['keyPassword']
+            break
+        }
+    }
+}
+if (-not $releaseKs -and (-not $AllowDebugSign)) {
+    throw "Release keystore config not found ($($releasePropsCandidates -join ' or ')). Refusing to sign release APK with debug.keystore (pass -AllowDebugSign for local dev only)."
+}
 $manifestPath = "$repoRoot\app\AndroidManifest.xml"
 $manifestXml = Get-Content $manifestPath -Raw -Encoding UTF8
 $vCode = if ($manifestXml -match 'android:versionCode="(\d+)"') { [int]$matches[1] } else { 50 }
@@ -35,6 +65,11 @@ if ($Lite) {
     # Remove heavy non-Lite packs, videos, icon-pack PNGs/WebPs, widgets, keyboard XML
     if (Test-Path "$effectiveAssetsDir\packs") { Remove-Item -Recurse -Force "$effectiveAssetsDir\packs" }
     foreach ($rmGlob in @(
+        "$effectiveResDir\font\manrope_*.ttf",
+        "$effectiveResDir\font\jetbrains_mono_*.ttf",
+        "$effectiveAssetsDir\gigaam_tokens.txt",
+        "$effectiveAssetsDir\super-resolution-10.onnx",
+        "$effectiveAssetsDir\model-notices.txt",
         "$effectiveAssetsDir\appfilter.xml",
         "$effectiveAssetsDir\aurora_index.txt",
         "$effectiveResDir\raw\kai_astrolabe_bg.mp4",
@@ -74,6 +109,7 @@ if ($Lite) {
 
     # Build clean Lite manifest without heavy non-Lite components
     $liteMan = $manifestXml
+    $liteMan = [regex]::Replace($liteMan, '(?s)<activity\s+android:name="\.(AudioNotesActivity|PhotoDetailActivity)".*?</activity>', '')
     $liteMan = $liteMan -replace 'android:versionName="([^"]+)"', ('android:versionName="' + $shortVer + '-lite-by-kaiser"')
     $liteMan = [regex]::Replace($liteMan, '(?s)<activity\s+android:name="\.PersonalizationActivity".*?</activity>', '')
     $liteMan = [regex]::Replace($liteMan, '(?s)<activity\s+android:name="\.AiEraserActivity".*?</activity>', '')
@@ -268,7 +304,25 @@ final class AnimeChibiPack {
 }
 '@ | Set-Content -Path "$liteSrc\AnimeChibiPack.java" -Encoding ASCII
 
+    @'
+package com.kaiserdev.geminitrigger;
+import android.content.Context;
+public final class OnlineLogManager {
+    public static void installCrashHandler(Context c) {}
+    public static void recordInfo(Context c, String tag, String detail) {}
+    public static void recordWarn(Context c, String tag, String detail) {}
+    public static void recordError(Context c, String tag, String detail) {}
+    public static void recordPillStateIfChanged(Context c, String state) {}
+    public static void onConsentRevoked(Context c) {}
+    public static void flushIfDueAsync(Context c, boolean force) {}
+    public static void flushIfDueAsync(Context c, boolean force, boolean immediate) {}
+    public static void flushIfUnsentCrashAsync(Context c) {}
+    public static String getLastCrashSummaryForReport(Context c) { return ""; }
+}
+'@ | Set-Content -Path "$liteSrc\OnlineLogManager.java" -Encoding ASCII
+
     $liteExclude = @(
+        'OnlineLogManager.java', 'AudioNotesActivity.java', 'AudioDecoder.java', 'RussianSpeech.java', 'PhotoDetailActivity.java',
         'BuildFlavor.java',
         'AiDiffusionUltraEngine.java', 'AiEraserActivity.java', 'AiEraserCanvasView.java',
         'AiEraserEngine.java', 'AiModelManager.java', 'AiPromptPresets.java',
@@ -359,9 +413,30 @@ if ($Lite) {
     $apkLatest  = "$repoRoot\releases\Gemini_by_kaiser_latest.apk"
 }
 
-& "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkRelease "$outDir\aligned.apk"
-if ($LASTEXITCODE -ne 0) { throw "apksigner release failed" }
-& "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --ks $keystore --ks-pass pass:android --key-pass pass:android --out $apkDebug "$outDir\aligned_debug.apk"
+if ($releaseKs) {
+    $signArgs = @(
+        "sign",
+        "--v1-signing-enabled", "true",
+        "--v2-signing-enabled", "true",
+        "--v3-signing-enabled", "true",
+        "--v4-signing-enabled", "false",
+        "--ks", $releaseKs,
+        "--ks-pass", "pass:$releaseStorePass",
+        "--key-pass", "pass:$releaseKeyPass"
+    )
+    if ($releaseAlias) { $signArgs += @("--ks-key-alias", $releaseAlias) }
+    & "$buildTools\apksigner.bat" @signArgs --out $apkRelease "$outDir\aligned.apk"
+    if ($LASTEXITCODE -ne 0) { throw "apksigner release failed" }
+    $certInfo = & "$buildTools\apksigner.bat" verify --print-certs $apkRelease
+    if ($LASTEXITCODE -ne 0) { throw "apksigner verify release failed" }
+    if (($certInfo -join "`n") -match 'CN=Android Debug') { throw "Release APK unexpectedly signed with Android Debug key!" }
+    Write-Host "Signed release APK with permanent release keystore: $(($certInfo | Where-Object { $_ -like 'Signer #1 certificate DN:*' }) -join '; ')"
+} else {
+    Write-Warning "Signing release APK with debug.keystore (-AllowDebugSign was specified)!"
+    & "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false --ks $debugKeystore --ks-pass pass:android --key-pass pass:android --out $apkRelease "$outDir\aligned.apk"
+    if ($LASTEXITCODE -ne 0) { throw "apksigner release (debug key) failed" }
+}
+& "$buildTools\apksigner.bat" sign --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false --ks $debugKeystore --ks-pass pass:android --key-pass pass:android --out $apkDebug "$outDir\aligned_debug.apk"
 if ($LASTEXITCODE -ne 0) { throw "apksigner debug failed" }
 
 if ($LocalOnly) {

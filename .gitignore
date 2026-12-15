@@ -33,5 +33,9 @@ server_kaistudio/api/license/data/
 server_kaistudio/dl/*.onnx
 server_kaistudio/dl/kws/*.onnx
 *.pem
+*.jks
+*.keystore
+*.p12
+*release.properties
 *.sqlite
 *.sqlite3

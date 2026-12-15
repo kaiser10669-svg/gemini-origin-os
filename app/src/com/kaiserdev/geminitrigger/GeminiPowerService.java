@@ -1388,7 +1388,21 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         }
     }
 
+    private PocketShortcuts pocket;
+    private boolean pocketVisible, appliedPocketVisible;
+
+    boolean pocketAvailable() {
+        return masterEnabledCache && screenInteractiveCache && !foregroundAppBlacklisted && !isKeyguardLockedNow();
+    }
+
+    void setPocketVisible(boolean visible) {
+        if (pocketVisible == visible) return;
+        pocketVisible = visible;
+        refreshAccessibilityProfileInternal();
+    }
+
     private void applyTriggerConfigsInternal() {
+        if (pocket != null && !pocketAvailable()) pocket.hide();
         walletCtsEnabledCache = isPrefEnabled(this, PREF_WALLET_CTS, true);
         vtouchCtsEnabledCache = isPrefEnabled(this, PREF_VTOUCH_CTS, true);
         boolean activeAndAllowed = masterEnabledCache && !foregroundAppBlacklisted;
@@ -1834,7 +1848,9 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                 && onLauncherForBadges
                 && IconBadgeEngine.isEnabled(this)
                 && IconBadgeEngine.hasAnyActiveDisplayBadges(this));
-        if (targetMode == appliedA11yProfileMode && wantScroll == appliedLauncherScrollFlag) {
+        wantScroll |= pocketVisible;
+        if (targetMode == appliedA11yProfileMode && wantScroll == appliedLauncherScrollFlag
+                && appliedPocketVisible == pocketVisible) {
             return;
         }
         try {
@@ -1876,9 +1892,15 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                 info.notificationTimeout = 30L;
                 voiceContentEventsEnabled = true;
             }
+            if (pocketVisible && targetMode != A11Y_MODE_OFF) {
+                info.eventTypes |= AccessibilityEvent.TYPE_VIEW_SCROLLED;
+                info.flags |= AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
+                info.notificationTimeout = 35L;
+            }
             setServiceInfo(info);
             appliedA11yProfileMode = targetMode;
             appliedLauncherScrollFlag = wantScroll;
+            appliedPocketVisible = pocketVisible;
         } catch (Throwable ignored) {
         }
     }
@@ -2014,6 +2036,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                 }
                 if (Intent.ACTION_SCREEN_OFF.equals(action)) {
                     screenInteractiveCache = false;
+                    if (pocket != null) pocket.hide();
                     a11yBoostUntilMs = 0L;
                     handler.removeCallbacks(a11yBoostExpireRunnable);
                     chatGpt.finish();
@@ -2129,6 +2152,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
     private void initializeAfterUnlock() {
         waitingForFirstUnlock = false;
         instance = this;
+        if (pocket == null) pocket = new PocketShortcuts(this);
         OemDriverRegistry.ensureInitialized(this);
         driver();
         OemExecutionEngine eng = engine();
@@ -2167,6 +2191,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
 
     @Override
     public void onDestroy() {
+        if (pocket != null) pocket.close();
         chatGpt.finish();
         OnlineLogManager.recordInfo(this, "svc", "down");
         OemDriverRegistry.removeConfigUpdateListener(profileUpdateListener);
@@ -2233,6 +2258,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
             return;
         }
         int evType = event.getEventType();
+        if (pocket != null) pocket.event(pkg, evType);
         if (evType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
             if (onLauncherForBadges && screenInteractiveCache && IconBadgeEngine.isEnabled(this)
                     && driver().isLauncherPackage(pkg)) {
@@ -2552,6 +2578,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         eng.appendDumpDiagnostics(writer, dumpNow);
         writer.println("lastFloatyAppearMs=" + voiceSession.getLastFloatyAppearMs());
         writer.println("appliedA11yProfileMode=" + appliedA11yProfileMode);
+        if (pocket != null) writer.println("pocket=" + pocket.summary());
         writer.println("iconBadgesEnabled=" + IconBadgeEngine.isEnabled(this)
                 + " (onLauncher=" + onLauncherForBadges
                 + ",scrollListen=" + appliedLauncherScrollFlag

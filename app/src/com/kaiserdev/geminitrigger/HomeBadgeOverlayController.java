@@ -118,11 +118,15 @@ public final class HomeBadgeOverlayController {
             String pkg = e.getKey();
             int count = e.getValue();
             if (count <= 0) continue;
-            String lbl = getAppLabelNormalized(pkg);
-            if (!lbl.isEmpty()) {
-                putMax(labelToCount, lbl, count);
+            boolean clone = pkg.endsWith("@999");
+            if (clone) pkg = pkg.substring(0, pkg.length() - 4);
+            Map<String, Integer> aliases = new HashMap<>();
+            putMax(aliases, getAppLabelNormalized(pkg), count);
+            addCommonAliases(pkg, count, aliases);
+            if (clone) putMax(labelToCount, IconBadgeEngine.cloneLabel(service,pkg),count);
+            for (String name : aliases.keySet()) {
+                putMax(labelToCount, (clone ? "@999:" : "") + name, count);
             }
-            addCommonAliases(pkg, count, labelToCount);
         }
         if (labelToCount.isEmpty()) {
             hideAndDetach();
@@ -189,10 +193,9 @@ public final class HomeBadgeOverlayController {
 
         CharSequence txt = node.getText();
         CharSequence desc = node.getContentDescription();
-        Integer matchedCount = matchLabel(txt, labelToCount);
-        if (matchedCount == null) {
-            matchedCount = matchLabel(desc, labelToCount);
-        }
+        boolean isClone = isCloneLabel(txt) || isCloneLabel(desc);
+        Integer matchedCount = matchLabel(txt, labelToCount, isClone);
+        if (matchedCount == null) matchedCount = matchLabel(desc, labelToCount, isClone);
 
         if (matchedCount != null && matchedCount.intValue() > 0 && node.isVisibleToUser()) {
             node.getBoundsInScreen(tmpRect);
@@ -251,22 +254,28 @@ public final class HomeBadgeOverlayController {
         }
     }
 
-    private static Integer matchLabel(CharSequence raw, Map<String, Integer> map) {
-        if (raw == null) return null;
+    private static final java.util.regex.Pattern CLONE_MARK = java.util.regex.Pattern.compile(
+            "(?iu)(?:^|[\\s(,·\\[（])(?:клон(?: приложения)?|клонированное приложение|"
+            + "app clone|clone(?:d app)?|dual app|分身|应用分身|双开)(?=$|[\\s),·\\]）:])|"
+            + "^(?:\\|\\||Ⅱ|II)[.· ]+|[（(]分身[）)]");
+
+    static boolean isCloneLabel(CharSequence raw) {
+        return raw != null && CLONE_MARK.matcher(raw).find();
+    }
+
+    static Integer matchLabel(CharSequence raw, Map<String, Integer> map, boolean clone) {
         String norm = IconBadgeEngine.normalizeIconLabel(raw);
-        if (norm.isEmpty() || norm.length() > 40) return null;
-        Integer direct = map.get(norm);
+        if (norm.isEmpty() || norm.length() > 120) return null;
+        if (clone) {
+            norm = CLONE_MARK.matcher(norm).replaceAll("").replaceAll("^[,:·\\s]+|[)）\\]\\s]+$", "");
+        }
+        String prefix = clone ? "@999:" : "";
+        Integer direct = map.get(prefix + norm);
         if (direct != null) return direct;
-        // OriginOS accessibility description sometimes appends ", N unread", " · N", or " (N)"
         int sep = norm.indexOf(',');
         if (sep < 0) sep = norm.indexOf(" · ");
         if (sep < 0) sep = norm.indexOf(" (");
-        if (sep > 1) {
-            String head = norm.substring(0, sep).trim();
-            Integer c = map.get(head);
-            if (c != null) return c;
-        }
-        return null;
+        return sep > 1 ? map.get(prefix + norm.substring(0, sep).trim()) : null;
     }
 
     private String getAppLabelNormalized(String pkg) {

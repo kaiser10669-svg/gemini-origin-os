@@ -452,15 +452,16 @@ public final class ModernShellRenderer {
         LinearLayout titleCol = new LinearLayout(activity);
         titleCol.setOrientation(LinearLayout.VERTICAL);
         titleCol.setGravity(Gravity.CENTER_VERTICAL);
-        titleCol.setClickable(true);
-        titleCol.setOnClickListener(v -> {
-            CommunityPulseClient.Snapshot snap = CommunityPulseClient.getCached();
-            if (snap != null) {
-                HapticEngine.playClick(activity, v);
-                CommunityPulseClient.showModal(activity, snap);
-            }
-        });
-
+        if (!BuildFlavor.IS_LITE) {
+            titleCol.setClickable(true);
+            titleCol.setOnClickListener(v -> {
+                CommunityPulseClient.Snapshot snap = CommunityPulseClient.getCached();
+                if (snap != null) {
+                    HapticEngine.playClick(activity, v);
+                    CommunityPulseClient.showModal(activity, snap);
+                }
+            });
+        }
         TextView tvBrand = new TextView(activity);
         tvBrand.setText("KaiAssist");
         tvBrand.setTypeface(AppTypography.bold(activity));
@@ -471,30 +472,31 @@ public final class ModernShellRenderer {
         tvBrand.setEllipsize(TextUtils.TruncateAt.END);
         titleCol.addView(tvBrand);
 
-        LinearLayout onlineBadge = new LinearLayout(activity);
-        onlineBadge.setOrientation(LinearLayout.HORIZONTAL);
-        onlineBadge.setGravity(Gravity.CENTER_VERTICAL);
-        onlineBadge.setPadding(0, dpInt(dp, 1), 0, 0);
-        onlineBadge.setVisibility(View.GONE);
+        if (!BuildFlavor.IS_LITE) {
+            LinearLayout onlineBadge = new LinearLayout(activity);
+            onlineBadge.setOrientation(LinearLayout.HORIZONTAL);
+            onlineBadge.setGravity(Gravity.CENTER_VERTICAL);
+            onlineBadge.setPadding(0, dpInt(dp, 1), 0, 0);
+            onlineBadge.setVisibility(View.GONE);
 
-        View onlineDot = createLed(activity, dp, 0xFF34D399, 5);
-        LinearLayout.LayoutParams oDotLp = new LinearLayout.LayoutParams(dpInt(dp, 5), dpInt(dp, 5));
-        oDotLp.setMarginEnd(dpInt(dp, 5));
-        onlineBadge.addView(onlineDot, oDotLp);
+            View onlineDot = createLed(activity, dp, 0xFF34D399, 5);
+            LinearLayout.LayoutParams oDotLp = new LinearLayout.LayoutParams(dpInt(dp, 5), dpInt(dp, 5));
+            oDotLp.setMarginEnd(dpInt(dp, 5));
+            onlineBadge.addView(onlineDot, oDotLp);
 
-        TextView tvOnline = new TextView(activity);
-        tvOnline.setTextSize(10.8f);
-        tvOnline.setTypeface(AppTypography.medium(activity));
-        tvOnline.setTextColor(0xA6B8CAE4);
-        tvOnline.setSingleLine(true);
-        onlineBadge.addView(tvOnline);
-        titleCol.addView(onlineBadge);
-
+            TextView tvOnline = new TextView(activity);
+            tvOnline.setTextSize(10.8f);
+            tvOnline.setTypeface(AppTypography.medium(activity));
+            tvOnline.setTextColor(0xA6B8CAE4);
+            tvOnline.setSingleLine(true);
+            onlineBadge.addView(tvOnline);
+            titleCol.addView(onlineBadge);
+            refs.onlineBadge = onlineBadge;
+            refs.onlineDot = onlineDot;
+            refs.onlineText = tvOnline;
+        }
         bar.addView(titleCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         refs.title = tvBrand;
-        refs.onlineBadge = onlineBadge;
-        refs.onlineDot = onlineDot;
-        refs.onlineText = tvOnline;
         LinearLayout console = new LinearLayout(activity);
         console.setOrientation(LinearLayout.HORIZONTAL);
         console.setGravity(Gravity.CENTER_VERTICAL);

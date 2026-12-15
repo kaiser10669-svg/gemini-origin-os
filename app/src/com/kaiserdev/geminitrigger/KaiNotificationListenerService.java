@@ -51,6 +51,10 @@ public final class KaiNotificationListenerService extends NotificationListenerSe
 
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
+        // RuStore updates a single progress notification repeatedly during each
+        // download. A progress-only event cannot change a zero unread count.
+        if (sbn != null && IconBadgeEngine.isStoreDownload(sbn.getPackageName(),sbn.getNotification())
+                && IconBadgeEngine.getLiveCount("ru.vk.store") == 0) return;
         scheduleSync();
     }
 

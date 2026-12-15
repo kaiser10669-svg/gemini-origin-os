@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.kaiserdev.geminitrigger"
-    android:versionCode="95"
-    android:versionName="6.8.7-by-kaiser">
+    android:versionCode="96"
+    android:versionName="6.9.0-by-kaiser">
 
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="34" />
 
@@ -30,6 +30,8 @@
     <uses-permission android:name="com.vivo.notification.permission.BADGE_ICON" />
 
     <queries>
+        <package android:name="ru.nspk.mirpay" />
+        <package android:name="com.vivo.audiofx" />
         <package android:name="ru.kaistudio.aurora" />
         <package android:name="ru.kaistudio.lumi" />
         <package android:name="ru.kaistudio.anime" />
@@ -312,6 +314,49 @@
             android:enabled="true"
             android:exported="true"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
+        <activity android:name=".DeviceToolsActivity" android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+        <activity android:name=".ApkInstallActivity$Result" android:exported="false"
+            android:theme="@android:style/Theme.NoDisplay" />
+        <activity android:name=".ApkInstallActivity" android:exported="true"
+            android:label="KaiAssist · Установка APK" android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+            android:configChanges="orientation|screenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.INSTALL_PACKAGE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="application/vnd.android.package-archive" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/vnd.android.package-archive" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".AudioNotesActivity" android:exported="true"
+            android:label="KaiAssist · Расшифровать" android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+            android:configChanges="orientation|screenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="audio/*" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".PhotoDetailActivity" android:exported="true"
+            android:label="KaiAssist · Детализация ×3" android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+            android:configChanges="orientation|screenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity>
 
         <activity
             android:name=".GlobalReviewActivity"

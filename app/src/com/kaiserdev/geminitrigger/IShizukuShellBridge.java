@@ -4,6 +4,7 @@ import android.os.Binder;
 import android.os.IBinder;
 import android.os.IInterface;
 import android.os.Parcel;
+import android.os.ParcelFileDescriptor;
 import android.os.RemoteException;
 import rikka.shizuku.ShizukuApiConstants;
 
@@ -18,10 +19,13 @@ public interface IShizukuShellBridge extends IInterface {
 
     ShizukuHelper.ExecResult execShell(String command) throws RemoteException;
 
+    String installApk(ParcelFileDescriptor file) throws RemoteException;
+
     void destroy() throws RemoteException;
 
     abstract class Stub extends Binder implements IShizukuShellBridge {
         static final int TRANSACTION_execShell = FIRST_CALL_TRANSACTION;
+        static final int TRANSACTION_installApk = FIRST_CALL_TRANSACTION + 1;
         static final int TRANSACTION_destroy = ShizukuApiConstants.USER_SERVICE_TRANSACTION_destroy;
 
         public Stub() {
@@ -56,6 +60,13 @@ public interface IShizukuShellBridge extends IInterface {
                 if (reply != null) {
                     reply.writeNoException();
                 }
+                return true;
+            }
+            if (code == TRANSACTION_installApk) {
+                data.enforceInterface(DESCRIPTOR);
+                String result = installApk(ParcelFileDescriptor.CREATOR.createFromParcel(data));
+                reply.writeNoException();
+                reply.writeString(result);
                 return true;
             }
             if (code == TRANSACTION_execShell) {
@@ -114,6 +125,21 @@ public interface IShizukuShellBridge extends IInterface {
                 } finally {
                     reply.recycle();
                     data.recycle();
+                }
+            }
+
+            @Override public String installApk(ParcelFileDescriptor file) throws RemoteException {
+                Parcel request = Parcel.obtain(), reply = Parcel.obtain();
+                try {
+                    request.writeInterfaceToken(DESCRIPTOR);
+                    file.writeToParcel(request, 0);
+                    if (!remote.transact(TRANSACTION_installApk, request, reply, 0))
+                        throw new RemoteException("Требуется перезапуск службы Shizuku");
+                    reply.readException();
+                    return reply.readString();
+                } finally {
+                    request.recycle();
+                    reply.recycle();
                 }
             }
 

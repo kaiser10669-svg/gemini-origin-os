@@ -452,7 +452,7 @@ public final class IconBadgesActivity extends Activity {
         appsCard.addView(appsHead);
 
         TextView appsHint = new TextView(this);
-        appsHint.setText("Тумблер включает цифру на иконке · тап по названию открывает системные настройки бейджа");
+        appsHint.setText("Нажмите на название для настроек уведомлений. Удерживайте его, чтобы указать подпись клона Vivo.");
         appsHint.setTextColor(COL_MUTED);
         appsHint.setTextSize(11.5f);
         LinearLayout.LayoutParams ahLp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
@@ -839,6 +839,24 @@ public final class IconBadgesActivity extends Activity {
             });
 
             TextView tvName = new TextView(this);
+            texts.setOnLongClickListener(v -> {
+                EditText label = new EditText(this);
+                label.setSingleLine(true);
+                label.setText(IconBadgeEngine.cloneLabel(this,app.pkg));
+                label.setHint("Например, WhatsApp личный");
+                new android.app.AlertDialog.Builder(this).setTitle("Клон · " + app.label)
+                        .setMessage("Укажите отдельную подпись клона на рабочем столе. Пустое поле оставляет автоматическое распознавание. Нужен доступ к уведомлениям профиля 999.")
+                        .setView(label).setNegativeButton("Отмена",null)
+                        .setPositiveButton("Сохранить",(dialog,which) -> {
+                            String name = IconBadgeEngine.normalizeIconLabel(label.getText());
+                            if (name.equals(IconBadgeEngine.normalizeIconLabel(app.label))) {
+                                Toast.makeText(this,"Подписи оригинала и клона должны отличаться",Toast.LENGTH_LONG).show();
+                                return;
+                            }
+                            IconBadgeEngine.setCloneLabel(this,app.pkg,name);
+                        }).show();
+                return true;
+            });
             tvName.setText(app.label);
             tvName.setTextColor(COL_INK);
             tvName.setTextSize(14f);
@@ -846,10 +864,14 @@ public final class IconBadgesActivity extends Activity {
             texts.addView(tvName);
 
             int liveCnt = IconBadgeEngine.getLiveCount(app.pkg);
+            int cloneCnt = IconBadgeEngine.getLiveCount(app.pkg + "@999");
             TextView tvSub = new TextView(this);
             if (isMuted) {
                 tvSub.setText("Счётчик скрыт");
                 tvSub.setTextColor(COL_AMBER);
+            } else if (cloneCnt > 0) {
+                tvSub.setText("Основное · " + liveCnt + "     Клон · " + cloneCnt);
+                tvSub.setTextColor(COL_GREEN);
             } else if (liveCnt > 0) {
                 tvSub.setText("Непрочитанных сейчас: " + liveCnt);
                 tvSub.setTextColor(COL_GREEN);

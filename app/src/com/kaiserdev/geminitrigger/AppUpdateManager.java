@@ -30,7 +30,7 @@ import org.json.JSONObject;
  * Zero-dependency HTTPS Auto-Update Engine for Gemini by kaiser.
  * Checks static manifest at https://kaistudio.ru/dl/gemini-latest.json,
  * enforces strict domain pinning + SHA-256 digest verification, and hands off
- * the verified APK to Android's native PackageInstaller via UpdateFileProvider.
+ * the verified APK to KaiAssist's installer via UpdateFileProvider.
  */
 public final class AppUpdateManager {
 
@@ -496,24 +496,20 @@ public final class AppUpdateManager {
     }
 
     public static boolean canInstallPackages(Context context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            try {
-                return context.getPackageManager().canRequestPackageInstalls();
-            } catch (Throwable ignored) {
-                return true;
-            }
+        try {
+            return context.getPackageManager().canRequestPackageInstalls();
+        } catch (RuntimeException ignored) {
+            return false;
         }
-        return true;
     }
 
     public static void openUnknownSourcesSettings(Activity activity) {
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES);
-                i.setData(Uri.parse("package:" + activity.getPackageName()));
-                activity.startActivity(i);
-            }
-        } catch (Throwable ignored) {
+            activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + activity.getPackageName())));
+        } catch (RuntimeException ignored) {
+            try { activity.startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS)); }
+            catch (RuntimeException unavailable) { /* OEM does not expose a settings panel. */ }
         }
     }
 
@@ -524,8 +520,8 @@ public final class AppUpdateManager {
         }
         try {
             Uri uri = UpdateFileProvider.getUpdateUri();
-            Intent intent = new Intent(Intent.ACTION_VIEW);
-            intent.setDataAndType(uri, "application/vnd.android.package-archive");
+            Intent intent = new Intent(activity, ApkInstallActivity.class);
+            intent.setDataAndType(uri, ApkInstallActivity.APK);
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
             activity.startActivity(intent);
             return true;

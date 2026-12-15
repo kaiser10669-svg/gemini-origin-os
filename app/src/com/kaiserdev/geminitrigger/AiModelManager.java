@@ -55,6 +55,16 @@ public final class AiModelManager {
 
     // ==================== TIER 1: SMART PRO SUITE (110.1 MB, Apache 2.0) ====================
 
+    static final ModelSpec SPEECH_RU = new ModelSpec(
+            "speech_ru", "GigaAM v3 · русский", "gigaam-v3-int8.onnx", 224893668L,
+            "784d77aaa7a0899a247e72c71d667792087ee4dec985db1f57961767a5f6014f",
+            new String[]{"https://huggingface.co/nocmt/GigaAM-v3-E2E-CTC-int8-ONNX/resolve/main/model.int8.onnx"});
+
+    static void downloadSpeech(Context context, DownloadCallback cb) {
+        downloadGroupAsync(context, new ModelSpec[]{SPEECH_RU}, SPEECH_RU.expectedSizeBytes,
+                "Модель русского языка готова", false, false, cb);
+    }
+
     public static final ModelSpec MODEL_LAMA = new ModelSpec(
             "lama_pro",
             "LaMa FFC Pro",

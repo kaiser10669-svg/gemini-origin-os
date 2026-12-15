@@ -142,6 +142,7 @@ public final class TelemetryHelper {
      * Defaults to false; can be granted or revoked at any time without limiting core app features.
      */
     public static boolean isTelemetryConsentGranted(Context context) {
+        if (BuildFlavor.IS_LITE) return false;
         if (context == null || !isLegalAccepted(context)) {
             return false;
         }
@@ -156,6 +157,7 @@ public final class TelemetryHelper {
     }
 
     public static void setTelemetryConsentGranted(Context context, boolean granted) {
+        if (BuildFlavor.IS_LITE) return;
         if (context == null) return;
         try {
             context.getApplicationContext()
@@ -185,6 +187,7 @@ public final class TelemetryHelper {
      * Records a real user invocation asynchronously off the hot path with 900ms dedup.
      */
     public static void recordTriggerAsync(Context context) {
+        if (BuildFlavor.IS_LITE) return;
         if (context == null) {
             return;
         }
@@ -251,6 +254,7 @@ public final class TelemetryHelper {
      * telemetry consent (152-FZ / 156-FZ). Never throws.
      */
     public static void applyOtaHeaders(HttpURLConnection conn, Context context, String source) {
+        if (BuildFlavor.IS_LITE) return;
         if (conn == null || context == null) {
             return;
         }

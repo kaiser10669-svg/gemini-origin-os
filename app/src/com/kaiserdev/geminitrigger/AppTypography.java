@@ -28,7 +28,7 @@ public final class AppTypography {
 
     private static volatile boolean checkedFont;
     static final int FILE = 4, KAI = 5;
-    static final String[] STYLES = {"Manrope","Книжный","Узкий","Моно","Свой файл","Kai 01"};
+    static final String[] STYLES = {BuildFlavor.IS_LITE ? "Системный" : "Manrope","Книжный","Узкий","Моно","Свой файл","Kai 01"};
     private static volatile int family;
 
     private static android.content.SharedPreferences prefs(Context context) {
@@ -38,9 +38,16 @@ public final class AppTypography {
     static int activeFamily() { return family; }
     static boolean hasFile(Context context) { return activeFile(context).isFile(); }
 
+    // Lite omits both bundled families. Resolve them by name only on the first Full lookup.
+    private static Typeface bundled(Context context, String name, Typeface fallback) {
+        if (BuildFlavor.IS_LITE) return fallback;
+        int id = context.getResources().getIdentifier(name, "font", context.getPackageName());
+        return id != 0 ? context.getResources().getFont(id) : fallback;
+    }
+
     static Typeface preview(Context context,int id) {
         switch (id) {
-            case 0: return context.getResources().getFont(R.font.manrope_regular);
+            case 0: return bundled(context, "manrope_regular", Typeface.create(Typeface.SANS_SERIF, 400, false));
             case 1: return Typeface.SERIF;
             case 2: return Typeface.create("sans-serif-condensed",Typeface.NORMAL);
             case 3: return monoMedium(context);
@@ -116,7 +123,7 @@ public final class AppTypography {
         if (!checkedFont && context != null) loadFont(context);
         if (sRegular == null && context != null) {
             try {
-                sRegular = context.getResources().getFont(R.font.manrope_regular);
+                sRegular = bundled(context, "manrope_regular", Typeface.create(Typeface.SANS_SERIF, 400, false));
             } catch (Throwable ignored) {
                 sRegular = Typeface.create("sans-serif", Typeface.NORMAL);
             }
@@ -128,7 +135,7 @@ public final class AppTypography {
         if (!checkedFont && context != null) loadFont(context);
         if (sMedium == null && context != null) {
             try {
-                sMedium = context.getResources().getFont(R.font.manrope_medium);
+                sMedium = bundled(context, "manrope_medium", Typeface.create(Typeface.SANS_SERIF, 500, false));
             } catch (Throwable ignored) {
                 sMedium = Typeface.create("sans-serif-medium", Typeface.NORMAL);
             }
@@ -140,7 +147,7 @@ public final class AppTypography {
         if (!checkedFont && context != null) loadFont(context);
         if (sSemiBold == null && context != null) {
             try {
-                sSemiBold = context.getResources().getFont(R.font.manrope_semibold);
+                sSemiBold = bundled(context, "manrope_semibold", Typeface.create(Typeface.SANS_SERIF, 600, false));
             } catch (Throwable ignored) {
                 sSemiBold = Typeface.create("sans-serif-medium", Typeface.BOLD);
             }
@@ -152,7 +159,7 @@ public final class AppTypography {
         if (!checkedFont && context != null) loadFont(context);
         if (sBold == null && context != null) {
             try {
-                sBold = context.getResources().getFont(R.font.manrope_bold);
+                sBold = bundled(context, "manrope_bold", Typeface.create(Typeface.SANS_SERIF, 700, false));
             } catch (Throwable ignored) {
                 sBold = Typeface.create("sans-serif", Typeface.BOLD);
             }
@@ -163,7 +170,7 @@ public final class AppTypography {
     public static Typeface monoMedium(Context context) {
         if (sMonoMedium == null && context != null) {
             try {
-                sMonoMedium = context.getResources().getFont(R.font.jetbrains_mono_medium);
+                sMonoMedium = bundled(context, "jetbrains_mono_medium", Typeface.create(Typeface.MONOSPACE, 500, false));
             } catch (Throwable ignored) {
                 sMonoMedium = Typeface.MONOSPACE;
             }
@@ -174,7 +181,7 @@ public final class AppTypography {
     public static Typeface monoSemiBold(Context context) {
         if (sMonoSemiBold == null && context != null) {
             try {
-                sMonoSemiBold = context.getResources().getFont(R.font.jetbrains_mono_semibold);
+                sMonoSemiBold = bundled(context, "jetbrains_mono_semibold", Typeface.create(Typeface.MONOSPACE, 600, false));
             } catch (Throwable ignored) {
                 sMonoSemiBold = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD);
             }

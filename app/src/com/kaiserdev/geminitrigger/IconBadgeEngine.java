@@ -99,6 +99,7 @@ public final class IconBadgeEngine {
     /** Pure-JVM notification record for unit-testing exact unread counting & group deduplication. */
     public static final class NotifRecord {
         public final String pkg;
+        public final String key;
         public final String groupKey;
         public final boolean isGroupSummary;
         public final boolean isOngoingOrService;
@@ -109,7 +110,15 @@ public final class IconBadgeEngine {
         public NotifRecord(String pkg, String groupKey, boolean isGroupSummary,
                            boolean isOngoingOrService, int explicitNumber,
                            int messagingStyleCount, int inboxLinesCount) {
+            this(pkg, groupKey, isGroupSummary, isOngoingOrService, explicitNumber,
+                    messagingStyleCount, inboxLinesCount, 0);
+        }
+
+        public NotifRecord(String pkg, String groupKey, boolean isGroupSummary,
+                           boolean isOngoingOrService, int explicitNumber,
+                           int messagingStyleCount, int inboxLinesCount, int profile) {
             this.pkg = pkg != null ? pkg : "";
+            this.key = profile > 0 ? this.pkg + "@" + profile : this.pkg;
             this.groupKey = groupKey != null ? groupKey : "";
             this.isGroupSummary = isGroupSummary;
             this.isOngoingOrService = isOngoingOrService;
@@ -413,7 +422,7 @@ public final class IconBadgeEngine {
             NotifRecord r = records.get(i);
             if (r == null || r.pkg.isEmpty() || r.isOngoingOrService) continue;
             if (!r.isGroupSummary && !r.groupKey.isEmpty()) {
-                groupsWithChildren.add(r.pkg + "|" + r.groupKey);
+                groupsWithChildren.add(r.key + "|" + r.groupKey);
             }
         }
 
@@ -422,7 +431,7 @@ public final class IconBadgeEngine {
             NotifRecord r = records.get(i);
             if (r == null || r.pkg.isEmpty() || r.isOngoingOrService) continue;
             if (r.isGroupSummary && !r.groupKey.isEmpty()
-                    && groupsWithChildren.contains(r.pkg + "|" + r.groupKey)) {
+                    && groupsWithChildren.contains(r.key + "|" + r.groupKey)) {
                 continue;
             }
             int itemCount = 1;
@@ -430,9 +439,9 @@ public final class IconBadgeEngine {
             if (r.inboxLinesCount > itemCount) itemCount = r.inboxLinesCount;
             if (r.explicitNumber > itemCount && r.explicitNumber < 10000) itemCount = r.explicitNumber;
 
-            Integer prev = result.get(r.pkg);
+            Integer prev = result.get(r.key);
             int next = (prev != null ? prev.intValue() : 0) + itemCount;
-            result.put(r.pkg, Math.min(999, next));
+            result.put(r.key, Math.min(999, next));
         }
         return result;
     }
@@ -450,6 +459,13 @@ public final class IconBadgeEngine {
         String s = raw.toString().replace('\u00A0', ' ').replace("\u200B", "").trim();
         if (s.isEmpty()) return "";
         return s.toLowerCase(Locale.ROOT);
+    }
+
+    static boolean isStoreDownload(String pkg, Notification n) {
+        if (!"ru.vk.store".equals(pkg) || n == null) return false;
+        return Notification.CATEGORY_PROGRESS.equals(n.category)
+                || (n.extras != null && (n.extras.getInt(Notification.EXTRA_PROGRESS_MAX,0) > 0
+                || n.extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE,false)));
     }
 
     /** Recomputes live unread counts from Android's active StatusBarNotifications (event-driven, 0% idle). */
@@ -470,7 +486,8 @@ public final class IconBadgeEngine {
                         || (flags & Notification.FLAG_FOREGROUND_SERVICE) != 0
                         || Notification.CATEGORY_SERVICE.equals(n.category)
                         || Notification.CATEGORY_TRANSPORT.equals(n.category)
-                        || Notification.CATEGORY_PROGRESS.equals(n.category);
+                        || Notification.CATEGORY_PROGRESS.equals(n.category)
+                        || isStoreDownload(pkg,n);
                 boolean isSummary = (flags & Notification.FLAG_GROUP_SUMMARY) != 0;
                 String grp = sbn.getGroupKey() != null ? sbn.getGroupKey() : "";
 
@@ -489,7 +506,12 @@ public final class IconBadgeEngine {
                     } catch (Throwable ignored) {
                     }
                 }
-                recs.add(new NotifRecord(pkg, grp, isSummary, ongoing, n.number, msgCount, inboxCount));
+                // Keep the previous bare package key for our own user. Android groups
+                // clone notifications under the same package as the owner.
+                android.os.UserHandle user = sbn.getUser();
+                int profile = user == null || user.equals(android.os.Process.myUserHandle())
+                        ? 0 : user.hashCode(); // UserHandle.hashCode() is the Android user id.
+                recs.add(new NotifRecord(pkg, grp, isSummary, ongoing, n.number, msgCount, inboxCount, profile));
             }
         }
 
@@ -502,11 +524,16 @@ public final class IconBadgeEngine {
         Set<String> allTouched = new HashSet<String>(LIVE_COUNTS.keySet());
         allTouched.addAll(nextCounts.keySet());
 
+        Map<String, Integer> previous = new HashMap<>(LIVE_COUNTS);
         LIVE_COUNTS.clear();
         LIVE_COUNTS.putAll(nextCounts);
 
         if (masterOn) {
             for (String pkg : allTouched) {
+                // Vivo's legacy broadcast cannot address a second profile. Never
+                // write a clone count to the owner's native icon.
+                if (pkg.indexOf('@') >= 0) continue;
+                if (java.util.Objects.equals(previous.get(pkg), nextCounts.get(pkg)) && !mutedPkgs.contains(pkg)) continue;
                 if (mutedPkgs.contains(pkg)) {
                     pushNativeVivoBadge(ctx, pkg, 0);
                 } else if (enabledPkgs.contains(pkg)) {
@@ -574,6 +601,8 @@ public final class IconBadgeEngine {
 
         for (String pkg : enabled) {
             if (muted.contains(pkg)) continue;
+            int clone = getLiveCount(pkg + "@999");
+            if (clone > 0) out.put(pkg + "@999", clone);
             int cnt = getLiveCount(pkg);
             if (cnt <= 0 && previewActive) {
                 Integer pv = PREVIEW_COUNTS.get(pkg);
@@ -584,6 +613,15 @@ public final class IconBadgeEngine {
             }
         }
         return out;
+    }
+
+    static String cloneLabel(Context context, String pkg) {
+        return prefs(context).getString("clone_label_" + pkg, "");
+    }
+
+    static void setCloneLabel(Context context, String pkg, String label) {
+        prefs(context).edit().putString("clone_label_" + pkg, normalizeIconLabel(label)).apply();
+        notifyChanged(context);
     }
 
     public static boolean hasAnyActiveDisplayBadges(Context ctx) {

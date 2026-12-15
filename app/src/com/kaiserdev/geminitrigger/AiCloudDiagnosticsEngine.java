@@ -238,7 +238,9 @@ public final class AiCloudDiagnosticsEngine {
             EndpointProbe control, EndpointProbe vivoAi, EndpointProbe vivoAigc) {
         String vivoNote = "";
         if (vivoAi != null && vivoAigc != null && (!vivoAi.tlsOk || !vivoAigc.tlsOk) && control.tlsOk) {
-            vivoNote = "\n\nОблачный ИИ-ластик и улучшение фото Vivo (image-enhance.vivo.com.cn / imagic-unified-prd.vivo.com.cn): TCP 443 в Китай не отвечает с текущего маршрута, поэтому обработка доходит до 10% (инициализация на CloudFront) и сбрасывается. Для работы без VPN скачайте офлайн-модель «Удаление объектов с изображений» в Больших моделях ИИ либо используйте встроенную 100% офлайн Фотостудию KaiAssist.";
+            vivoNote = "\n\nНе удалось подключиться хотя бы к одному из сервисов обработки фото Vivo. Проверьте подключение или выберите «Инструменты» → «Фото без VPN»."
+                    + (BuildFlavor.IS_LITE ? " В Lite доступны настройки офлайн-моделей Vivo."
+                    : " В Full можно отправить фото в «KaiAssist · Детализация ×3» или в локальный ластик.");
         }
         if (!control.tlsOk && !gemini.tlsOk) {
             r.verdictTone = 2;

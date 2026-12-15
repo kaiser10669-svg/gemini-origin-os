@@ -198,7 +198,6 @@ public class InfoActivity extends Activity {
     private TextView tvNotifStateSub;
     private AppUpdateManager.UpdateInfo latestUpdateInfo;
     private Dialog activeUpdateDialog;
-    private boolean pendingInstallAfterPermission = false;
     private boolean awaitingShizukuReturn = false;
     private boolean pendingAutoConfigAfterGrant = false;
     private final Handler binderRetryHandler = new Handler(Looper.getMainLooper());
@@ -592,7 +591,7 @@ public class InfoActivity extends Activity {
         currentTab = nextIndex;
         boolean newlyBuilt = ensureTabBuilt(nextIndex);
         if (headerTitle != null) headerTitle.setText(MODERN_TITLES[nextIndex]);
-        updateCommunityPulseUi(CommunityPulseClient.getCached());
+        if (!BuildFlavor.IS_LITE) updateCommunityPulseUi(CommunityPulseClient.getCached());
 
         View[] views = new View[]{tabCockpitView, tabGesturesView, tabLabView, tabSystemView};
         for (int i = 0; i < views.length; i++) {
@@ -621,7 +620,7 @@ public class InfoActivity extends Activity {
             if (latestUpdateInfo != null) {
                 applyUpdateUi(latestUpdateInfo, false, false);
             }
-            updateCommunityPulseUi(CommunityPulseClient.getCached());
+            if (!BuildFlavor.IS_LITE) updateCommunityPulseUi(CommunityPulseClient.getCached());
         }
         if (nextIndex == 2) {
             refreshLabMiniDashboard();
@@ -1396,10 +1395,13 @@ public class InfoActivity extends Activity {
                     }
                 }
         ));
+        actionsSheet.addView(createSheetNavRow(EliteUiComponents.ICON_VOICE_WAVE,
+                "Инструменты", "Суперкарман · APK · RuStore · микрофон · фото", true,
+                v -> startActivity(new Intent(this, DeviceToolsActivity.class))));
         actionsSheet.addView(createSheetNavRow(
                 EliteUiComponents.ICON_BELL_BOOST,
                 "Счётчики на иконках",
-                "Цифры на Telegram · отключение на СМС",
+                "Уведомления приложений и клонов",
                 true,
                 new View.OnClickListener() {
                     @Override
@@ -1566,8 +1568,12 @@ public class InfoActivity extends Activity {
                     startActivity(new Intent(this, PushPermissionsActivity.class));
                 }));
         actions.addView(ModernShellRenderer.createChromaticSheetNavRow(this, dp,
+                EliteUiComponents.ICON_VOICE_WAVE, EliteUiComponents.PAL_SAPPHIRE,
+                "Инструменты", "Суперкарман · APK · RuStore · микрофон · фото", true,
+                v -> startActivity(new Intent(this, DeviceToolsActivity.class))));
+        actions.addView(ModernShellRenderer.createChromaticSheetNavRow(this, dp,
                 EliteUiComponents.ICON_BELL_BOOST, EliteUiComponents.PAL_AMETHYST,
-                "Счётчики на иконках", "Цифры на Telegram · отключение на СМС", true, v -> {
+                "Счётчики на иконках", "Уведомления приложений и клонов", true, v -> {
                     HapticEngine.playClick(this, v);
                     startActivity(new Intent(this, IconBadgesActivity.class));
                 }));
@@ -2734,11 +2740,15 @@ public class InfoActivity extends Activity {
                     OriginOsLabDialogs.showPushBoosterDialog(InfoActivity.this);
                 }
         ));
+        pushCard.addView(ModernShellRenderer.createChromaticSheetNavRow(this, dp,
+                EliteUiComponents.ICON_VOICE_WAVE, EliteUiComponents.PAL_SAPPHIRE,
+                "Инструменты", "Суперкарман · APK · RuStore · микрофон · фото", true,
+                v -> startActivity(new Intent(this, DeviceToolsActivity.class))));
         pushCard.addView(ModernShellRenderer.createChromaticSheetNavRow(
                 this, dp,
                 EliteUiComponents.ICON_BELL_BOOST, EliteUiComponents.PAL_AMETHYST,
                 "Счётчики на иконках",
-                "Цифры на Telegram · отключение на СМС",
+                "Уведомления приложений и клонов",
                 false,
                 v -> {
                     HapticEngine.playClick(InfoActivity.this, v);
@@ -3521,7 +3531,7 @@ public class InfoActivity extends Activity {
         updateSheet.addView(createRowDivider(dpInt(16)));
         updateSheet.addView(createAutoUpdateToggleRow());
         updateSheet.addView(createRowDivider(dpInt(64)));
-        updateSheet.addView(createTelemetryConsentToggleRow());
+        if (!BuildFlavor.IS_LITE) updateSheet.addView(createTelemetryConsentToggleRow());
         updateSheet.addView(createRowDivider(dpInt(64)));
         updateSheet.addView(createUpdateNotifCheckRow());
         updateSheet.addView(createRowDivider(dpInt(64)));
@@ -4035,7 +4045,7 @@ public class InfoActivity extends Activity {
         extraSysContent.addView(createRowDivider(dpInt(64)));
         extraSysContent.addView(createUpdateNotifCheckRow());
         extraSysContent.addView(createRowDivider(dpInt(64)));
-        extraSysContent.addView(createTelemetryConsentToggleRow());
+        if (!BuildFlavor.IS_LITE) extraSysContent.addView(createTelemetryConsentToggleRow());
         extraSysContent.addView(createRowDivider(dpInt(64)));
         extraSysContent.addView(ModernShellRenderer.createChromaticSheetNavRow(
                 this, dp, EliteUiComponents.ICON_LOCK_SHIELD, EliteUiComponents.PAL_AMBER,
@@ -4076,14 +4086,16 @@ public class InfoActivity extends Activity {
         tvCol.setTextSize(11f);
         tvCol.setLineSpacing(dpInt(2), 1f);
         tvCol.setGravity(Gravity.CENTER);
-        tvCol.setClickable(true);
-        tvCol.setOnClickListener(v -> {
-            CommunityPulseClient.Snapshot snap = CommunityPulseClient.getCached();
-            if (snap != null) {
-                HapticEngine.playClick(InfoActivity.this, v);
-                CommunityPulseClient.showModal(InfoActivity.this, snap);
-            }
-        });
+        if (!BuildFlavor.IS_LITE) {
+            tvCol.setClickable(true);
+            tvCol.setOnClickListener(v -> {
+                CommunityPulseClient.Snapshot snap = CommunityPulseClient.getCached();
+                if (snap != null) {
+                    HapticEngine.playClick(InfoActivity.this, v);
+                    CommunityPulseClient.showModal(InfoActivity.this, snap);
+                }
+            });
+        }
         tvSysColophon = tvCol;
         colophon.addView(tvCol);
 
@@ -4771,7 +4783,7 @@ public class InfoActivity extends Activity {
         SetupGuideDialog.refreshIfShowing();
         refreshLabMiniDashboard();
         refreshNotificationPermissionRowUi();
-        refreshCommunityPulse(false);
+        if (!BuildFlavor.IS_LITE) refreshCommunityPulse(false);
         final Context resumeAppCtx = getApplicationContext();
         UI_BG_EXEC.execute(() -> {
             try {
@@ -4800,10 +4812,6 @@ public class InfoActivity extends Activity {
                 }
             }
         });
-        if (pendingInstallAfterPermission && AppUpdateManager.canInstallPackages(this)) {
-            pendingInstallAfterPermission = false;
-            AppUpdateManager.launchPackageInstaller(this);
-        }
         binderRetryHandler.removeCallbacksAndMessages(null);
         // Handle async Shizuku binder delivery delay on OriginOS (3 staggered checks: 450ms, 900ms, 1400ms)
         binderRetryHandler.postDelayed(binderRetryCallbacks[0], 450L);
@@ -6689,22 +6697,9 @@ public class InfoActivity extends Activity {
                             btnSkip.setEnabled(true);
                             return;
                         }
-                        if (!AppUpdateManager.canInstallPackages(InfoActivity.this)) {
-                            pendingInstallAfterPermission = true;
-                            tvProg.setText("Разрешите установку обновлений для KaiAssist и вернитесь назад");
-                            L10n.makeToast(InfoActivity.this,
-                                    "Включите «Установка неизвестных приложений» и нажмите Назад",
-                                    Toast.LENGTH_LONG).show();
-                            AppUpdateManager.openUnknownSourcesSettings(InfoActivity.this);
-                            btnUpdate.setText("Установить");
-                            btnUpdate.setEnabled(true);
-                            btnLater.setEnabled(true);
-                            btnSkip.setEnabled(true);
-                            return;
-                        }
                         dialog.dismiss();
                         if (!AppUpdateManager.launchPackageInstaller(InfoActivity.this)) {
-                            L10n.makeToast(InfoActivity.this, "Не удалось открыть системный установщик", Toast.LENGTH_LONG).show();
+                            L10n.makeToast(InfoActivity.this, "Не удалось открыть установщик KaiAssist", Toast.LENGTH_LONG).show();
                         }
                     }
                 });
@@ -6784,7 +6779,7 @@ public class InfoActivity extends Activity {
         tvTitle.setPadding(0, 0, 0, dpInt(8));
         addDisclosure(card, "Пользовательское соглашение",
                 "Приложение и скрипты для ПК предоставляются «как есть» (AS IS), без гарантий. KAI Studio не отвечает за сбои ОС и прошивки, выдачу системных прав (ADB, Shizuku, Accessibility, WRITE_SECURE), очистку пакетов, изменения DNS и A-GPS или работу сторонних сервисов. KaiAssist не связан с Google LLC и Vivo.");
-        addDisclosure(card, "Телеметрия по отдельному согласию",
+        if (!BuildFlavor.IS_LITE) addDisclosure(card, "Телеметрия по отдельному согласию",
                 "Код поддержки создаётся на телефоне. С вашего согласия на сервер kaistudio.ru в России отправляются код поддержки, модель, процессор, версии ОС, прошивки, приложения, драйвера и Google, статус прав и модулей, обезличенный журнал событий, коды сбоев KaiAssist и число запусков. Голос, экран, список приложений, ФИО и открытый IP не передаются.\n\n"
                         + "При отказе все функции остаются доступны. Проверка обновлений анонимна. Отозвать согласие можно в разделе «Система».");
         TextView idBox = new TextView(this);
@@ -6844,14 +6839,15 @@ public class InfoActivity extends Activity {
                 updateAcceptBtnState
         ));
 
-        // CHECKBOX 2 (Optional, separate per 156-FZ): Technical Telemetry Consent
-        card.addView(createLegalCheckboxRow(
-                "Даю отдельное согласие на обработку телеметрии на kaistudio.ru (РФ) по 152-ФЗ (необязательно)",
-                telemetryChecked,
-                false,
-                null
-        ));
-
+        if (!BuildFlavor.IS_LITE) {
+            // CHECKBOX 2 (Optional, separate per 156-FZ): Technical Telemetry Consent
+            card.addView(createLegalCheckboxRow(
+                    "Даю отдельное согласие на обработку телеметрии на kaistudio.ru (РФ) по 152-ФЗ (необязательно)",
+                    telemetryChecked,
+                    false,
+                    null
+            ));
+        }
         updateAcceptBtnState.run();
 
         LinearLayout.LayoutParams acLp = new LinearLayout.LayoutParams(
@@ -7900,6 +7896,7 @@ public class InfoActivity extends Activity {
     }
 
     private void refreshCommunityPulse(boolean force) {
+        if (BuildFlavor.IS_LITE) return;
         CommunityPulseClient.fetchAsync(force, snap -> {
             if (isFinishing() || isDestroyed()) return;
             updateCommunityPulseUi(snap);
@@ -7907,6 +7904,7 @@ public class InfoActivity extends Activity {
     }
 
     private void updateCommunityPulseUi(CommunityPulseClient.Snapshot snap) {
+        if (BuildFlavor.IS_LITE) return;
         if (headerOnlineBadge != null && headerOnlineText != null) {
             boolean show = (snap != null && snap.online > 0 && currentTab == 0);
             if (show) {

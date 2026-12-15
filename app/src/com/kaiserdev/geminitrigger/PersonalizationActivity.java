@@ -811,16 +811,7 @@ public final class PersonalizationActivity extends Activity {
 
     private void installPack() {
         if (!pack.ready(this)) return;
-        if (!getPackageManager().canRequestPackageInstalls()) {
-            L10n.attachDialog(new android.app.AlertDialog.Builder(this)
-                    .setTitle("Установка через Android")
-                    .setMessage("Разрешите установку из KaiAssist, вернитесь и нажмите «Установить "+pack.name+"». Для отдельных ярлыков установка не нужна.")
-                    .setPositiveButton("Настройки",(dialog,which) -> open(new Intent(
-                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName()))))
-                    .setNegativeButton("Отмена",null).show());
-            return;
-        }
-        open(new Intent(Intent.ACTION_VIEW).setDataAndType(pack.uri(),"application/vnd.android.package-archive")
+        open(new Intent(this,ApkInstallActivity.class).setDataAndType(pack.uri(),ApkInstallActivity.APK)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
     }
 
@@ -1331,24 +1322,14 @@ public final class PersonalizationActivity extends Activity {
     }
 
     private void installNativeAnimePack(boolean heroes) {
-        String packLabel = heroes ? "Аниме Меха и Пираты" : "Аниме Чиби";
-        if (!getPackageManager().canRequestPackageInstalls()) {
-            L10n.attachDialog(new android.app.AlertDialog.Builder(this)
-                    .setTitle("Установка набора «" + packLabel + "»")
-                    .setMessage("Разрешите установку из KaiAssist, вернитесь и нажмите кнопку ещё раз — после этого набор появится в «Значках OriginOS → Стиль».")
-                    .setPositiveButton("Настройки", (dialog, which) -> open(new Intent(
-                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))))
-                    .setNegativeButton("Отмена", null).show());
-            return;
-        }
         Uri uri = AnimeChibiPack.prepareInstallApk(this, heroes);
         if (uri == null) {
             tell("Не удалось подготовить установщик набора");
             return;
         }
         pendingIconCacheRefresh = true;
-        open(new Intent(Intent.ACTION_VIEW)
-                .setDataAndType(uri, "application/vnd.android.package-archive")
+        open(new Intent(this,ApkInstallActivity.class)
+                .setDataAndType(uri, ApkInstallActivity.APK)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
     }
 
