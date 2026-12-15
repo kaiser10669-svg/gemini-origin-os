@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "profileVersion": "1.1",
-  "updatedAt": "2026-12-09",
+  "profileVersion": "1.2",
+  "updatedAt": "2026-12-16",
   "global": {
     "gemini": {
       "micViewIds": [
@@ -230,9 +230,9 @@
         "walletBackRetryGapMs": 65,
         "walletMaxBacks": 4,
         "walletColdStartWaitMs": 260,
-        "walletSettleReliableMs": 95,
-        "walletSettleFastMs": 55,
-        "walletSettleMaxMs": 210
+        "walletSettleReliableMs": 210,
+        "walletSettleFastMs": 120,
+        "walletSettleMaxMs": 320
       },
       "featureFlags": {
         "killSwitchDoublePower": false,
@@ -297,7 +297,7 @@
         ],
         "timings": {
           "assistantSettleMs": 75,
-          "walletSettleReliableMs": 90
+          "walletSettleReliableMs": 210
         }
       }
     },
@@ -336,7 +336,7 @@
       "patch": {
         "timings": {
           "assistantSettleMs": 80,
-          "walletSettleReliableMs": 100
+          "walletSettleReliableMs": 210
         }
       }
     },
