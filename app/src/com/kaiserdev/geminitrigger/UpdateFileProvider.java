@@ -19,6 +19,7 @@ public class UpdateFileProvider extends ContentProvider {
 
     public static final String AUTHORITY = "com.kaiserdev.geminitrigger.updateprovider";
     private static final String FILE_SEGMENT = "update.apk";
+    private static final String STAGED_SEGMENT = "staged.apk";
     private static final String MIME_APK = "application/vnd.android.package-archive";
 
     public static File getUpdateFile(Context context) {
@@ -29,6 +30,14 @@ public class UpdateFileProvider extends ContentProvider {
         return new File(dir, FILE_SEGMENT);
     }
 
+    public static File getStagedFile(Context context) {
+        File dir = new File(context.getCacheDir(), "updates");
+        if (!dir.exists()) {
+            dir.mkdirs();
+        }
+        return new File(dir, STAGED_SEGMENT);
+    }
+
     public static Uri getUpdateUri() {
         return new Uri.Builder()
                 .scheme("content")
@@ -37,8 +46,17 @@ public class UpdateFileProvider extends ContentProvider {
                 .build();
     }
 
+    public static Uri getStagedUri() {
+        return new Uri.Builder()
+                .scheme("content")
+                .authority(AUTHORITY)
+                .appendPath(STAGED_SEGMENT)
+                .build();
+    }
+
     private File resolve(Context c, Uri uri) {
         if (uri == null) return null;
+        if (getStagedUri().equals(uri)) return getStagedFile(c);
         if (!BuildFlavor.IS_LITE) {
             for (IconPack pack : IconPack.values()) if (pack.uri().equals(uri)) return pack.local(c);
             File animePack = AnimeChibiPack.resolveInstallUri(c, uri);

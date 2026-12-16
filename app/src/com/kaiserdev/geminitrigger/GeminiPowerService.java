@@ -1974,8 +1974,10 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                 voiceContentEventsEnabled = true;
             }
             if (pocketVisible && targetMode != A11Y_MODE_OFF) {
-                info.eventTypes |= AccessibilityEvent.TYPE_VIEW_SCROLLED;
-                info.flags |= AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
+                info.eventTypes |= AccessibilityEvent.TYPE_VIEW_SCROLLED
+                        | AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED;
+                info.flags |= AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+                        | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
                 info.notificationTimeout = 35L;
             }
             setServiceInfo(info);

@@ -33,7 +33,15 @@ public class ShizukuHelper {
     public static final String PREF_SHIZUKU_AUTOCONFIG_DONE = "pref_shizuku_autoconfig_done";
 
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
-    private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
+    private static volatile Handler mainHandler;
+    private static Handler mainHandler() {
+        Handler h = mainHandler;
+        if (h == null) {
+            h = new Handler(Looper.getMainLooper());
+            mainHandler = h;
+        }
+        return h;
+    }
 
     public enum State {
         NOT_INSTALLED,
@@ -247,7 +255,7 @@ public class ShizukuHelper {
                         .debuggable(false)
                         .version(vCode);
                 activeArgs = args;
-                MAIN_HANDLER.post(new Runnable() {
+                mainHandler().post(new Runnable() {
                     @Override
                     public void run() {
                         try {
@@ -278,12 +286,75 @@ public class ShizukuHelper {
         }
     }
 
-    static String installConfirmedApk(Context ctx, java.io.File file) throws Exception {
-        IShizukuShellBridge service = acquireUserServiceBridge(ctx);
-        if (service == null) return "Нет подключения к Shizuku";
-        try (ParcelFileDescriptor fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)) {
-            return service.installApk(fd);
+    /** Triggers binder sync on a background thread and waits briefly for Shizuku binder to respond. */
+    public static boolean waitForBinderSync(Context context, long maxWaitMs) {
+        if (isBinderAlive()) return true;
+        if (context == null || !isShizukuInstalled(context)) return false;
+        tryRequestBinderSync(context);
+        long deadline = android.os.SystemClock.elapsedRealtime() + Math.max(0L, maxWaitMs);
+        while (!isBinderAlive() && android.os.SystemClock.elapsedRealtime() < deadline) {
+            try { Thread.sleep(60L); } catch (InterruptedException e) { break; }
         }
+        return isBinderAlive();
+    }
+
+    static String installConfirmedApk(Context ctx, java.io.File file) throws Exception {
+        if (file == null || !file.isFile() || file.length() <= 0) {
+            return "Файл APK не найден или пустой";
+        }
+        if (!isBinderAlive() && ctx != null) {
+            waitForBinderSync(ctx, 1600L);
+        }
+        if (!isBinderAlive()) return "Служба Shizuku не запущена";
+        if (!hasPermission()) return "Нет разрешения Shizuku для KaiAssist";
+
+        for (int attempt = 0; attempt < 2; attempt++) {
+            IShizukuShellBridge service = acquireUserServiceBridge(ctx);
+            if (service == null) return "Не удалось подключиться к службе Shizuku";
+            try (ParcelFileDescriptor fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)) {
+                String res = service.installApk(fd);
+                return (res == null || res.isEmpty()) ? "" : formatInstallErrorRu(res);
+            } catch (android.os.RemoteException dead) {
+                boundBridge = null;
+                if (attempt == 1) {
+                    return "Связь с Shizuku прервалась. Перезапустите Shizuku и попробуйте снова.";
+                }
+            }
+        }
+        return "Не удалось подключиться к службе Shizuku";
+    }
+
+    /** Pure-JVM decoder for Android PackageManager / PackageInstaller errors into readable Russian. */
+    public static String formatInstallErrorRu(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return "Android отклонил установку";
+        String u = raw.toUpperCase(java.util.Locale.ROOT);
+        if (u.contains("INSTALL_FAILED_UPDATE_INCOMPATIBLE")
+                || u.contains("INCONSISTENT_CERTIFICATES")
+                || u.contains("SIGNATURE")) {
+            return "Конфликт подписи: удалите старую версию приложения и установите новый APK заново.";
+        }
+        if (u.contains("INSTALL_FAILED_VERSION_DOWNGRADE")) {
+            return "Уже установлена более новая версия этого приложения.";
+        }
+        if (u.contains("INSTALL_FAILED_INSUFFICIENT_STORAGE")) {
+            return "Недостаточно свободного места на устройстве.";
+        }
+        if (u.contains("INSTALL_FAILED_NO_MATCHING_ABIS")) {
+            return "Этот APK не подходит для процессора вашего смартфона (ABI).";
+        }
+        if (u.contains("INSTALL_FAILED_OLDER_SDK") || u.contains("INSTALL_FAILED_NEWER_SDK")) {
+            return "Этот APK несовместим с вашей версией Android.";
+        }
+        if (u.contains("INSTALL_FAILED_USER_RESTRICTED") || u.contains("INSTALL_FAILED_ABORTED")) {
+            return "Установка отменена или заблокирована системной защитой.";
+        }
+        if (u.contains("INSTALL_PARSE_FAILED")) {
+            return "Файл APK повреждён, неполный или не является установочным пакетом.";
+        }
+        if (u.contains("INSTALL_FAILED_ALREADY_EXISTS")) {
+            return "Приложение уже установлено с другой конфигурацией.";
+        }
+        return raw.trim();
     }
 
     public static ExecResult exec(String command) {
@@ -490,7 +561,7 @@ public class ShizukuHelper {
                             == PackageManager.PERMISSION_GRANTED;
                     boolean a11yEnabled = isAccessibilityServiceListed(appCtx) || GeminiPowerService.instance != null;
 
-                    MAIN_HANDLER.post(new Runnable() {
+                    mainHandler().post(new Runnable() {
                         @Override
                         public void run() {
                             TriggerActivity.ensureSystemSettingsIfPermitted(appCtx);
@@ -521,7 +592,7 @@ public class ShizukuHelper {
     }
 
     private static void postProgress(final AutoConfigCallback callback, final String message) {
-        MAIN_HANDLER.post(new Runnable() {
+        mainHandler().post(new Runnable() {
             @Override
             public void run() {
                 if (callback != null) {
@@ -532,7 +603,7 @@ public class ShizukuHelper {
     }
 
     private static void postComplete(final AutoConfigCallback callback, final boolean ok, final String message) {
-        MAIN_HANDLER.post(new Runnable() {
+        mainHandler().post(new Runnable() {
             @Override
             public void run() {
                 if (callback != null) {

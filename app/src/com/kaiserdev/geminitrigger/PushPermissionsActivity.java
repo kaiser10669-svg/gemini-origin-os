@@ -995,6 +995,26 @@ public final class PushPermissionsActivity extends Activity {
             L10n.makeToast(this, "Отметьте приложения для сброса", Toast.LENGTH_SHORT).show();
             return;
         }
+        boolean onlyAutostart = (activeFlags & (PushPermissionsEngine.FLAG_NOTIFS
+                | PushPermissionsEngine.FLAG_BACKGROUND
+                | PushPermissionsEngine.FLAG_NETWORK
+                | PushPermissionsEngine.FLAG_OVERLAY)) == 0
+                && (activeFlags & PushPermissionsEngine.FLAG_AUTOSTART) != 0;
+        if (onlyAutostart) {
+            if (!AutoStartAutomationEngine.canRun(this)) {
+                L10n.makeToast(this, "Включите службу жестов KaiAssist для снятия Автозапуска и Связанного запуска", Toast.LENGTH_LONG).show();
+                return;
+            }
+            boolean isOriginOs = RomProfile.isOriginOs(this);
+            List<PushPermissionsEngine.AppEntry> needOff =
+                    PushPermissionsEngine.resolveAutostartTargets(targets, isOriginOs, false);
+            if (needOff.isEmpty()) {
+                L10n.makeToast(this, "Автозапуск уже выключен для выбранных приложений", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            runAutostartOnlyBatch(needOff, "", false);
+            return;
+        }
         showResetChoiceModal(targets);
     }
 
@@ -1012,11 +1032,12 @@ public final class PushPermissionsActivity extends Activity {
                 : "";
         String msg = shizukuOk
                 ? ("Выберите режим сброса для выбранных приложений (" + targets.size() + "):\n\n"
-                        + "• «Вернуть стандарт» — безопасно снимает исключения Doze и Сети 24/7, СОХРАНЯЯ ваши уведомления и Автозапуск"
+                        + "• «Вернуть стандарт» — снимает исключения Doze и Сети 24/7, СОХРАНЯЯ ваши уведомления и Автозапуск"
                         + chinaHint + ".\n"
-                        + "• «Отключить увед. и автозапуск» — полностью глушит уведомления"
-                        + (a11yOk ? " и выключает флажок Автозапуска." : "."))
-                : ("Shizuku не запущен — доступно только снятие флажка Автозапуска прошивки для выбранных приложений (" + targets.size() + "). Для возврата Doze/Сети запустите Shizuku.");
+                        + (a11yOk ? "• «Снять Автозапуск и Связанный» — выключает оба флажка автозапуска, не трогая уведомления.\n" : "")
+                        + "• «Отключить всё (увед. + автозапуск)» — полностью глушит уведомления"
+                        + (a11yOk ? " и выключает Автозапуск и Связанный запуск." : "."))
+                : ("Shizuku не запущен — доступно снятие Автозапуска и Связанного запуска прошивки для выбранных приложений (" + targets.size() + "). Для возврата Doze/Сети запустите Shizuku.");
         LinearLayout card = createModalCard("Снять защиту (" + targets.size() + ")?", msg);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -1031,7 +1052,21 @@ public final class PushPermissionsActivity extends Activity {
             col.addView(bSafe, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
             col.addView(new View(this), new LinearLayout.LayoutParams(1, dp(8)));
 
-            TextView bMute = createModalBtn("Отключить увед. и автозапуск", false);
+            if (a11yOk) {
+                TextView bAutoOnlyOff = createModalBtn("Снять Автозапуск и Связанный (увед. сохранятся)", false);
+                bAutoOnlyOff.setTextColor(COL_AMBER);
+                bAutoOnlyOff.setOnClickListener(v -> {
+                    d.dismiss();
+                    boolean isOriginOs = RomProfile.isOriginOs(PushPermissionsActivity.this);
+                    List<PushPermissionsEngine.AppEntry> needOff =
+                            PushPermissionsEngine.resolveAutostartTargets(targets, isOriginOs, false);
+                    runAutostartOnlyBatch(needOff.isEmpty() ? targets : needOff, "", false);
+                });
+                col.addView(bAutoOnlyOff, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+                col.addView(new View(this), new LinearLayout.LayoutParams(1, dp(8)));
+            }
+
+            TextView bMute = createModalBtn("Отключить всё (увед. + автозапуск)", false);
             bMute.setTextColor(COL_CORAL);
             bMute.setOnClickListener(v -> {
                 d.dismiss();
@@ -1040,7 +1075,7 @@ public final class PushPermissionsActivity extends Activity {
             col.addView(bMute, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
             col.addView(new View(this), new LinearLayout.LayoutParams(1, dp(8)));
         } else {
-            TextView bAutoOff = createModalBtn("Снять Автозапуск (" + targets.size() + ")", true);
+            TextView bAutoOff = createModalBtn("Снять Автозапуск и Связанный (" + targets.size() + ")", true);
             bAutoOff.setOnClickListener(v -> {
                 d.dismiss();
                 runAutostartOnlyBatch(targets, "", false);
@@ -1137,7 +1172,7 @@ public final class PushPermissionsActivity extends Activity {
         updateBottomButtons();
         tvStatusBanner.setVisibility(View.VISIBLE);
         tvStatusBanner.setTextColor(COL_AMBER);
-        tvStatusBanner.setText((enableAutostart ? "Включение Автозапуска (" : "Отключение Автозапуска (")
+        tvStatusBanner.setText((enableAutostart ? "Включение Автозапуска и Связанного (" : "Снятие Автозапуска и Связанного (")
                 + autoTargets.size() + ")… Не нажимайте Назад");
 
         AutoStartAutomationEngine.startBatch(this, autoTargets, enableAutostart, new AutoStartAutomationEngine.BatchCallback() {
@@ -1146,7 +1181,7 @@ public final class PushPermissionsActivity extends Activity {
                 if (isFinishing() || isDestroyed()) return;
                 tvStatusBanner.setVisibility(View.VISIBLE);
                 tvStatusBanner.setTextColor(COL_AMBER);
-                tvStatusBanner.setText((enableAutostart ? "Автозапуск ВКЛ (" : "Автозапуск ВЫКЛ (")
+                tvStatusBanner.setText((enableAutostart ? "Автозапуск/Связанный ВКЛ (" : "Автозапуск/Связанный ВЫКЛ (")
                         + index + "/" + total + "): " + appLabel + "…");
                 L10n.translateTree(tvStatusBanner);
             }
@@ -1156,11 +1191,12 @@ public final class PushPermissionsActivity extends Activity {
                 if (isFinishing() || isDestroyed()) return;
                 busy = false;
                 int totalOk = toggled + alreadyOn;
-                String verb = enableAutostart ? "Автозапуск" : "Автозапуск снят";
+                String verb = enableAutostart ? "Автозапуск и Связанный" : "Автозапуск и Связанный сняты";
                 String asPart = cancelled
-                        ? (verb + " прерван (" + totalOk + "/" + autoTargets.size() + ")")
-                        : (verb + " " + totalOk + "/" + autoTargets.size()
-                                + (toggled > 0 ? (enableAutostart ? " (+" + toggled + ")" : " (-" + toggled + ")") : ""));
+                        ? (verb + " прерваны (" + totalOk + "/" + autoTargets.size() + ")")
+                        : (verb + ": " + totalOk + "/" + autoTargets.size()
+                                + (toggled > 0 ? (enableAutostart ? " (+" + toggled + ")" : " (-" + toggled + ")") : "")
+                                + (skipped > 0 ? (", пропущено: " + skipped) : ""));
                 String full = (shizukuSummary != null && !shizukuSummary.isEmpty())
                         ? (shizukuSummary + " · " + asPart)
                         : asPart;
@@ -1168,7 +1204,7 @@ public final class PushPermissionsActivity extends Activity {
                     full += " · Для обхода заморозки Vivo проверьте «Питание в фоне ↗» (Высокое)";
                 }
                 tvStatusBanner.setVisibility(View.VISIBLE);
-                tvStatusBanner.setTextColor(cancelled ? COL_AMBER : COL_GREEN);
+                tvStatusBanner.setTextColor((cancelled || skipped > 0) ? COL_AMBER : COL_GREEN);
                 tvStatusBanner.setText(full);
                 L10n.translateTree(tvStatusBanner);
                 updateBottomButtons();
@@ -1342,6 +1378,8 @@ public final class PushPermissionsActivity extends Activity {
             bRepairOne.setTextColor(COL_GREEN);
             bRepairOne.setOnClickListener(v -> {
                 d.dismiss();
+                activeFlags |= PushPermissionsEngine.FLAG_AUTOSTART;
+                refreshModulesUi();
                 List<PushPermissionsEngine.AppEntry> single = new ArrayList<>();
                 single.add(entry);
                 if (ShizukuHelper.getState(this) == ShizukuHelper.State.READY) {

@@ -298,9 +298,9 @@ public final class PushPermissionsEngine {
     /**
      * Resolves which selected apps must pass through AutoStartAutomationEngine.
      * On OriginOS, Associated Startup ("Связанный запуск", bring_up_other_apps) is stored in a
-     * signature-protected provider unreadable from shell/Shizuku, so enabling must ALWAYS visit
-     * every selected target even when bg_start_up_apps (Autostart) is already allowed — ensuring
-     * both Autostart AND Associated Startup are verified/enabled for Google FCM wakeups.
+     * signature-protected provider unreadable from shell/Shizuku, so both enabling AND disabling
+     * must ALWAYS visit every selected target — ensuring both Autostart AND Associated Startup
+     * are accurately toggled and verified.
      */
     public static List<AppEntry> resolveAutostartTargets(List<AppEntry> targets,
                                                          boolean isOriginOs,
@@ -314,7 +314,7 @@ public final class PushPermissionsEngine {
                     out.add(t);
                 }
             } else {
-                if (!t.autostartAudited || t.autostartAllowed) {
+                if (isOriginOs || !t.autostartAudited || t.autostartAllowed) {
                     out.add(t);
                 }
             }

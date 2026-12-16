@@ -160,6 +160,12 @@
 -keep class com.kaiserdev.geminitrigger.BottomPillUiSection$* { *; }
 -keep class com.kaiserdev.geminitrigger.InfoModalsHelper { *; }
 -keep class com.kaiserdev.geminitrigger.InfoModalsHelper$* { *; }
+-keep class com.kaiserdev.geminitrigger.PocketShortcuts { *; }
+-keep class com.kaiserdev.geminitrigger.AutoStartAutomationEngine { *; }
+-keep class com.kaiserdev.geminitrigger.DeviceToolsActivity { *; }
+-keep class com.kaiserdev.geminitrigger.ApkInstallActivity { *; }
+-keep class com.kaiserdev.geminitrigger.ApkInstallActivity$* { *; }
+-keep class com.kaiserdev.geminitrigger.WakeWordService { *; }
 
 # Hidden Android APIs referenced via reflection in VoiceAssistInvoker / ShizukuHelper
 -dontwarn android.os.ServiceManager

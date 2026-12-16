@@ -35,7 +35,9 @@ public final class AudioNotesActivity extends ToolPage {
         note("Для готовой записи выберите файл или отправьте его из диктофона или журнала вызовов через «Поделиться». Звук и текст обрабатываются на телефоне.");
         select = action("Выбрать аудиофайл", () -> {
             try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                    .addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*"), 1); }
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("*/*")
+                    .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/*", "application/ogg", "video/mp4"}), 1); }
             catch (RuntimeException e) { toast("Нет приложения для выбора файлов"); }
         });
         status = note(source == null ? "Файл не выбран" : "Аудио получено");
@@ -50,30 +52,50 @@ public final class AudioNotesActivity extends ToolPage {
         });
 
         section("Новая запись");
-        note("Эти настройки действуют на микрофон KaiAssist. При выходе с экрана запись остановится и сохранится в «Музыка / KaiAssist».");
-        SharedPreferences sp = getPreferences(MODE_PRIVATE);
-        TextView gainText = note("");
+        note("Настройки синхронизированы с разделом «Меню микрофона и звука». При выходе с экрана запись остановится и сохранится в «Музыка / KaiAssist».");
+        SharedPreferences shared = DeviceToolsActivity.micPrefs(this);
+        SharedPreferences legacy = getPreferences(MODE_PRIVATE);
+        int initGain = shared.contains(DeviceToolsActivity.PREF_MIC_GAIN_DB)
+                ? shared.getInt(DeviceToolsActivity.PREF_MIC_GAIN_DB, 0)
+                : legacy.getInt("gain", 0);
+        boolean initNs = shared.contains(DeviceToolsActivity.PREF_MIC_NOISE_SUPPRESS)
+                ? shared.getBoolean(DeviceToolsActivity.PREF_MIC_NOISE_SUPPRESS, true)
+                : legacy.getBoolean("ns", true);
+
+        LinearLayout micCard = card();
+        TextView gainText = makeLabel("", 14, android.graphics.Color.WHITE);
+        gainText.setTypeface(AppTypography.bold(this));
+        micCard.addView(gainText, new LinearLayout.LayoutParams(-1, -2));
+
         SeekBar slider = new SeekBar(this);
         slider.setMax(30);
+        slider.setThumbTintList(android.content.res.ColorStateList.valueOf(COL_ACCENT));
+        slider.setProgressTintList(android.content.res.ColorStateList.valueOf(COL_ACCENT));
+        slider.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0xff2a415f));
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onStartTrackingTouch(SeekBar s) {}
-            public void onStopTrackingTouch(SeekBar s) { sp.edit().putInt("gain",gain).apply(); }
+            public void onStopTrackingTouch(SeekBar s) {
+                shared.edit().putInt(DeviceToolsActivity.PREF_MIC_GAIN_DB, gain).apply();
+            }
             public void onProgressChanged(SeekBar s, int progress, boolean touch) {
                 gain = progress - 12;
-                gainText.setText("Усиление   " + (gain > 0 ? "+" : "") + gain + " дБ");
+                gainText.setText("Усиление   " + DeviceToolsActivity.formatGainDb(gain));
             }
         });
-        slider.setProgress(sp.getInt("gain",0)+12);
-        gain = slider.getProgress()-12;
-        gainText.setText("Усиление   " + gain + " дБ");
-        body.addView(slider);
+        slider.setProgress(Math.max(0, Math.min(30, initGain + 12)));
+        gain = slider.getProgress() - 12;
+        gainText.setText("Усиление   " + DeviceToolsActivity.formatGainDb(gain));
+        micCard.addView(slider, new LinearLayout.LayoutParams(-1, -2));
+
         noise = new CheckBox(this);
         boolean supported = NoiseSuppressor.isAvailable();
         noise.setText(supported ? "Подавление шума" : "Шумоподавление недоступно");
+        noise.setTextColor(supported ? android.graphics.Color.WHITE : COL_MUTED);
+        noise.setButtonTintList(android.content.res.ColorStateList.valueOf(COL_ACCENT));
         noise.setEnabled(supported);
-        noise.setChecked(supported && sp.getBoolean("ns",true));
-        noise.setOnCheckedChangeListener((v,on) -> sp.edit().putBoolean("ns",on).apply());
-        body.addView(noise);
+        noise.setChecked(supported && initNs);
+        noise.setOnCheckedChangeListener((v, on) -> shared.edit().putBoolean(DeviceToolsActivity.PREF_MIC_NOISE_SUPPRESS, on).apply());
+        micCard.addView(noise, new LinearLayout.LayoutParams(-1, -2));
         record = action("Записать голос",this::toggle);
         share = action("Поделиться записью", () -> {
             Intent send = new Intent(Intent.ACTION_SEND).setType("audio/wav")

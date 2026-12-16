@@ -196,12 +196,12 @@ public final class OemDriversAndProfileTest {
         WalletDismissPolicy colorPol = r4a.driver.getWalletDismissPolicy(1, true, cfgOppoX10);
         check(!vivoPol.frame0Back && !vivoPol.skipBlindCtsVerifyRetry && vivoPol.settleDelayMs == 180L,
                 "Vivo gold-standard WalletDismissPolicy preserved 100%");
-        check(colorPol.frame0Back && colorPol.skipBlindCtsVerifyRetry && colorPol.pollMs == 12L && colorPol.settleDelayMs == 90L,
-                "ColorOS X10 WalletDismissPolicy applies frame0Back + skipBlindCtsVerifyRetry + X10 override settle=90ms");
+        check(colorPol.frame0Back && colorPol.skipBlindCtsVerifyRetry && colorPol.pollMs == 12L && colorPol.settleDelayMs == 210L,
+                "ColorOS X10 WalletDismissPolicy applies frame0Back + skipBlindCtsVerifyRetry + X10 override settle=210ms");
         System.out.println("  [OK] Strict isolation & hardware key guards verified.");
 
         System.out.println("=== 3. Cascading Remote Profile Merge & Override Isolation ===");
-        checkEq("1.1", cfgX300.profileVersion, "Vivo X300 CN profileVersion=1.1");
+        checkEq("1.2", cfgX300.profileVersion, "Vivo X300 CN profileVersion=1.2");
         checkEq("bundled", cfgX300.source, "Vivo X300 CN source=bundled");
         checkEq(0, cfgX300.appliedOverrides.size(), "Vivo X300 CN receives ZERO foreign overrides");
         checkEq(30L, cfgX300.assistantSettleMs, "Vivo X300 CN assistantSettleMs=30");
@@ -280,7 +280,7 @@ public final class OemDriversAndProfileTest {
         OemDriverRegistry.applyProfileConfig(clamped);
         checkEq("1.99-clamp-test", observed.get().profileVersion, "Hot-reload delivered cloud config");
         OemDriverRegistry.applyProfileConfig(cfgX300);
-        checkEq("1.1", observed.get().profileVersion, "Reset-to-bundled hot-reloaded v1.1");
+        checkEq("1.2", observed.get().profileVersion, "Reset-to-bundled hot-reloaded v1.2");
         OemDriverRegistry.removeConfigUpdateListener(listener);
 
         // =========================================================================
@@ -744,8 +744,8 @@ public final class OemDriversAndProfileTest {
             check(cfgOppo.appliedOverrides.contains("oppo_find_x9_x10_snap_key"),
                     "OPPO " + oppoFp.model + " matched oppo_find_x9_x10_snap_key override");
             checkEq(75L, cfgOppo.assistantSettleMs, "OPPO " + oppoFp.model + " assistantSettleMs=75");
-            checkEq(90L, rOppo.driver.getWalletDismissPolicy(1, true, cfgOppo).settleDelayMs,
-                    "OPPO " + oppoFp.model + " WalletDismissPolicy.settleDelayMs=90");
+            checkEq(210L, rOppo.driver.getWalletDismissPolicy(1, true, cfgOppo).settleDelayMs,
+                    "OPPO " + oppoFp.model + " WalletDismissPolicy.settleDelayMs=210");
         }
 
         // 10b. Real live Vivo Global V2562 matches vivo_x500_global_originos7 override
@@ -1204,8 +1204,10 @@ public final class OemDriversAndProfileTest {
                 "OriginOS Autostart enable ALWAYS visits all selected targets so Associated Startup is verified even when Autostart=ON");
         checkEq(1, com.kaiserdev.geminitrigger.PushPermissionsEngine.resolveAutostartTargets(twoTargets, false, true).size(),
                 "ColorOS Autostart enable skips targets where Autostart is already ON");
-        checkEq(1, com.kaiserdev.geminitrigger.PushPermissionsEngine.resolveAutostartTargets(twoTargets, true, false).size(),
-                "Autostart disable only visits targets where Autostart is ON or unaudited");
+        checkEq(2, com.kaiserdev.geminitrigger.PushPermissionsEngine.resolveAutostartTargets(twoTargets, true, false).size(),
+                "OriginOS Autostart disable ALWAYS visits all selected targets so Associated Startup is disabled even when Autostart=OFF");
+        checkEq(1, com.kaiserdev.geminitrigger.PushPermissionsEngine.resolveAutostartTargets(twoTargets, false, false).size(),
+                "ColorOS Autostart disable skips targets where Autostart is already OFF");
 
         checkEq(com.kaiserdev.geminitrigger.AutoStartAutomationEngine.ASSOC_ACTION_WAIT,
                 com.kaiserdev.geminitrigger.AutoStartAutomationEngine.decideAssociatedStartupAction(200L, true, true, false, 0),
@@ -1233,6 +1235,73 @@ public final class OemDriversAndProfileTest {
                         && com.kaiserdev.geminitrigger.IconBadgeEngine.DEFAULT_MESSENGER_PKGS.contains("org.telegram.messenger")
                         && com.kaiserdev.geminitrigger.IconBadgeEngine.DEFAULT_MESSENGER_PKGS.contains("ua.itaysonlab.vkx"),
                 "Default badge messengers include MAX (com.maxmessenger), Telegram, and VK X");
+
+        // --- 10o. v6.9.2 regressions: SuperPocket geometry/tracking, RuStore unlock, APK errors, AutoStart row guard ---
+        int[] payBox = com.kaiserdev.geminitrigger.PocketShortcuts.computeOverlayRect(
+                90, 480, 1170, 1680, 1260, 2800, 0,
+                140, 1420, 1120, 1600, 3.0f);
+        check(payBox[2] >= 900 && payBox[3] >= 468,
+                "SuperPocket Pay card overlay never shrinks to tiny sliver even when rcv_funs is short");
+        check(payBox[1] >= 480 + 150 && (payBox[1] + payBox[3]) <= 1680,
+                "SuperPocket Pay overlay sits cleanly inside lower card and leaves top swipe area unobstructed");
+        int[] memBox = com.kaiserdev.geminitrigger.PocketShortcuts.computeOverlayRect(
+                90, 480, 1170, 1680, 1260, 2800, 1,
+                0, 0, 0, 0, 3.0f);
+        check(memBox[3] >= 408 && (memBox[1] + memBox[3]) >= 1600,
+                "SuperPocket Memory slot uses clean Y coordinate (no r.bottom - r.left bug) and full icon height");
+
+        int chosenCard = com.kaiserdev.geminitrigger.PocketShortcuts.selectCenteredCardIndex(
+                new int[]{-900, 120, 1250},
+                new int[]{100, 1180, 2250},
+                new boolean[]{true, true, true},
+                1260, 3.0f);
+        checkEq(1, chosenCard, "SuperPocket selects closest centered card even when shifted >5dp (20px offset)");
+        check(com.kaiserdev.geminitrigger.PocketShortcuts.isPocketPackage("com.vivo.card")
+                        && com.kaiserdev.geminitrigger.PocketShortcuts.isPocketPackage("com.vivo.upslide")
+                        && com.kaiserdev.geminitrigger.PocketShortcuts.isPocketPackage("com.vivo.cardplugin.coupon"),
+                "SuperPocket recognizes card, upslide, and cardplugin packages");
+        check(com.kaiserdev.geminitrigger.PocketShortcuts.isTransientOverlayPackage("com.android.systemui", "com.kaiserdev.geminitrigger")
+                        && com.kaiserdev.geminitrigger.PocketShortcuts.isTransientOverlayPackage("android", "com.kaiserdev.geminitrigger")
+                        && !com.kaiserdev.geminitrigger.PocketShortcuts.isTransientOverlayPackage("com.bbk.launcher2", "com.kaiserdev.geminitrigger"),
+                "Transient system overlays do not kill SuperPocket while real app switches are detected");
+        checkEq(0, com.kaiserdev.geminitrigger.PocketShortcuts.matchSlotFromMeta("com.vivo.card:id/pay_click", "com.vivo.card"),
+                "Slot 0 matches pay_click");
+        checkEq(1, com.kaiserdev.geminitrigger.PocketShortcuts.matchSlotFromMeta("com.vivo.card:id/img_memory", "com.vivo.card"),
+                "Slot 1 matches img_memory");
+        checkEq(2, com.kaiserdev.geminitrigger.PocketShortcuts.matchSlotFromMeta("", "com.vivo.cardplugin.coupon"),
+                "Slot 2 matches cardplugin.coupon");
+        checkEq(-1, com.kaiserdev.geminitrigger.PocketShortcuts.matchSlotFromMeta("com.android.camera:id/shutter", "com.android.camera"),
+                "Camera card passes through untouched (-1)");
+
+        String ruStoreCmd = com.kaiserdev.geminitrigger.DeviceToolsActivity.buildRuStoreUnlockCommands(10412);
+        check(ruStoreCmd.indexOf("am set-standby-bucket ru.vk.store active")
+                        < ruStoreCmd.indexOf("cmd deviceidle whitelist +ru.vk.store"),
+                "RuStore unlock runs active bucket BEFORE deviceidle whitelist");
+        check(ruStoreCmd.contains("cmd appops set ru.vk.store REQUEST_INSTALL_PACKAGES allow")
+                        && ruStoreCmd.contains("cmd appops set ru.vk.store RUN_ANY_IN_BACKGROUND allow")
+                        && ruStoreCmd.contains("cmd netpolicy add restrict-background-whitelist 10412")
+                        && ruStoreCmd.endsWith("echo OK"),
+                "RuStore unlock covers background, netpolicy UID, install permission, and OK sentinel");
+
+        check(com.kaiserdev.geminitrigger.ShizukuHelper.formatInstallErrorRu("Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: signatures do not match]")
+                        .contains("Конфликт подписи"),
+                "APK installer translates signature conflict into clear Russian");
+        check(com.kaiserdev.geminitrigger.ShizukuHelper.formatInstallErrorRu("INSTALL_FAILED_VERSION_DOWNGRADE")
+                        .contains("более новая версия"),
+                "APK installer translates version downgrade into clear Russian");
+
+        check(com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isSameHorizontalRow(480, 560, 490, 550),
+                "AutoStart row guard accepts switch vertically aligned with its label");
+        check(!com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isSameHorizontalRow(480, 560, 740, 800),
+                "AutoStart row guard rejects switch belonging to a different adjacent row");
+        check(com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isAllowedPackage("android")
+                        && com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isAllowedPackage("com.vivo.safecenter")
+                        && com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isAllowedPackage("com.vivo.pem"),
+                "AutoStart allows Vivo/Android confirmation dialogs without cancelling batch");
+        check(com.kaiserdev.geminitrigger.AutoStartAutomationEngine.matchesAssociatedStartupLabel("Запуск другими приложениями")
+                        && com.kaiserdev.geminitrigger.AutoStartAutomationEngine.matchesAssociatedStartupLabel("Связанный запуск (рекомендуется)")
+                        && !com.kaiserdev.geminitrigger.AutoStartAutomationEngine.matchesAssociatedStartupLabel("Запретить связанный запуск"),
+                "Associated startup matcher handles OriginOS wording variants and rejects negative labels");
 
         System.out.println("ALL " + passed + " ASSERTIONS PASSED!");
     }

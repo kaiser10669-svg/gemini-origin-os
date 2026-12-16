@@ -1,7 +1,7 @@
-# KaiAssist v6.9.1 — Полное руководство: установка с нуля и все функции от А до Я
+# KaiAssist v6.9.2 — Полное руководство: установка с нуля и все функции от А до Я
 
-**Актуальная версия:** `6.9.1-by-kaiser` (`versionCode 97`)  
-**Прямая загрузка:** [Full APK v6.9.1 (kaistudio.ru)](https://kaistudio.ru/dl/Gemini_by_kaiser_v6.9.1.apk) · [Lite APK v6.9.1 (kaistudio.ru)](https://kaistudio.ru/dl/KaiAssist_Lite_v6.9.1.apk) · [Мастер ПК Setup_Gemini_OriginOS.bat](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) · [Скрипт Пушей Fix_Push_Notifications.bat](https://kaistudio.ru/dl/Fix_Push_Notifications.bat)  
+**Актуальная версия:** `6.9.2-by-kaiser` (`versionCode 98`)  
+**Прямая загрузка:** [Full APK v6.9.2 (kaistudio.ru)](https://kaistudio.ru/dl/Gemini_by_kaiser_v6.9.2.apk) · [Lite APK v6.9.2 (kaistudio.ru)](https://kaistudio.ru/dl/KaiAssist_Lite_v6.9.2.apk) · [Мастер ПК Setup_Gemini_OriginOS.bat](https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat) · [Скрипт Пушей Fix_Push_Notifications.bat](https://kaistudio.ru/dl/Fix_Push_Notifications.bat)  
 **Редакции:** **Full** (весь функционал, AI-Студия Pro, Детализация фото ×3, офлайн-расшифровка русской речи GigaAM v3 и «Привет Кай» с «Умным окном») и **Lite** (~0,75 МБ, системные шрифты, без телеметрии и онлайн-счётчика — голос, Gemini, «Обвести и найти», Пуши 2.0, **Счётчики на иконках** с поддержкой клона Vivo, Суперкарман, Инструменты APK/RuStore, перехват `Hi Jovi`, 3G/4G, секунды и разбан ИИ-ластика Vivo в PRO).  
 **Поддерживаемые ОС:** Android 11 – 17 · **Vivo / iQOO** (`OriginOS 4 / 5 / 6 / 7`) · **OPPO / OnePlus / Realme** (`ColorOS China`)  
 **Права Root и разблокировка загрузчика:** **НЕ требуются** (гарантия, банковские приложения Сбер / Т-Банк / Mir Pay, Widevine L1 и системные OTA-обновления прошивки сохраняются полностью).  
