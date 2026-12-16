@@ -94,6 +94,7 @@ public class WakeWordService extends Service {
     private static volatile long lastTriggerElapsedMs = 0L;
     private static volatile float lastTriggerScore = 0f;
     private static volatile int triggerCount = 0;
+    private static volatile int lastMicLevelPct = 0;
     private static volatile float[][] lastTriggeredSequence = null;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -115,6 +116,8 @@ public class WakeWordService extends Service {
     private volatile int lastOwnAudioSessionId = -1;
     private volatile long lastOwnSessionStoppedMs = 0L;
     private volatile int preferredAudioSource = MediaRecorder.AudioSource.VOICE_RECOGNITION;
+    private volatile int configuredSourceMode = 0;
+    private volatile int activeMicGainDb = GeminiPowerService.DEFAULT_WAKE_WORD_MIC_GAIN_DB;
     private volatile int consecutiveCaptureFailures = 0;
     private volatile boolean pausedByExternalMic = false;
     private volatile boolean pausedBySpeakerMedia = false;
@@ -185,6 +188,10 @@ public class WakeWordService extends Service {
             mainHandler.post(reconcileDelayedRunnable);
         }
     };
+
+    public static int getLastMicLevelPct() {
+        return lastMicLevelPct;
+    }
 
     public static void setLiveListener(LiveListener l) {
         liveListener = l;
@@ -561,6 +568,25 @@ public class WakeWordService extends Service {
                 GeminiPowerService.PREF_WAKE_WORD_SENSITIVITY, WakeWordMatcher.SENSITIVITY_STRICT);
         engine.setSensitivity(sens);
         engine.setEcoGateEnabled(isEcoEnabled());
+
+        int newGain = Math.max(0, Math.min(24, GeminiPowerService.getPrefInt(this,
+                GeminiPowerService.PREF_WAKE_WORD_MIC_GAIN, GeminiPowerService.DEFAULT_WAKE_WORD_MIC_GAIN_DB)));
+        if (newGain != activeMicGainDb) {
+            activeMicGainDb = newGain;
+            engine.resetStream();
+        }
+        int newSourceMode = GeminiPowerService.getPrefInt(this,
+                GeminiPowerService.PREF_WAKE_WORD_AUDIO_SOURCE, 0);
+        int targetSource = (newSourceMode == 1)
+                ? MediaRecorder.AudioSource.MIC
+                : MediaRecorder.AudioSource.VOICE_RECOGNITION;
+        if (newSourceMode != configuredSourceMode) {
+            configuredSourceMode = newSourceMode;
+            preferredAudioSource = targetSource;
+            if (workerActive.get()) {
+                stopCaptureLoop();
+            }
+        }
     }
 
     private boolean isScreenInteractive() {
@@ -1178,7 +1204,9 @@ public class WakeWordService extends Service {
         AudioRecord rec = null;
         boolean needRecovery = false;
         String recoveryReason = "unknown";
-        int activeSource = preferredAudioSource;
+        int activeSource = (configuredSourceMode == 1)
+                ? MediaRecorder.AudioSource.MIC
+                : preferredAudioSource;
         try {
             rec = createAndStartAudioRecord(activeSource, bufSize, myGen);
             if (rec == null && isGenerationCurrent(myGen)) {
@@ -1257,6 +1285,7 @@ public class WakeWordService extends Service {
 
                 int filled = carryLen;
                 int readResult = 0;
+                int gainSnapshot = activeMicGainDb;
                 if (wantSamples > CustomWakeWordEngine.VAD_CHUNK_SAMPLES) {
                     // TRUE kernel sleep + READ_NON_BLOCKING: eliminates AOSP AudioRecord::read()'s
                     // internal 20 ms futex loop (cuts real CPU wakeups from 50/s -> ~2.0/s!)
@@ -1267,13 +1296,17 @@ public class WakeWordService extends Service {
                     int n = rec.read(batchBuf, carryLen, batchBuf.length - carryLen, AudioRecord.READ_NON_BLOCKING);
                     readResult = n;
                     if (n > 0) {
+                        if (gainSnapshot > 0) WakeWordMatcher.applyMicGainInPlace(batchBuf, carryLen, n, gainSnapshot);
                         filled = carryLen + n;
                     } else if (n == 0) {
                         sleepWorkerInterruptible(32L, myGen);
                         if (!isGenerationCurrent(myGen)) break;
                         int n2 = rec.read(batchBuf, carryLen, batchBuf.length - carryLen, AudioRecord.READ_NON_BLOCKING);
                         readResult = n2;
-                        if (n2 > 0) filled = carryLen + n2;
+                        if (n2 > 0) {
+                            if (gainSnapshot > 0) WakeWordMatcher.applyMicGainInPlace(batchBuf, carryLen, n2, gainSnapshot);
+                            filled = carryLen + n2;
+                        }
                     } else {
                         sleepWorkerInterruptible(25L, myGen);
                     }
@@ -1286,6 +1319,7 @@ public class WakeWordService extends Service {
                             sleepWorkerInterruptible(25L, myGen);
                             break;
                         }
+                        if (gainSnapshot > 0) WakeWordMatcher.applyMicGainInPlace(batchBuf, filled, n, gainSnapshot);
                         filled += n;
                     }
                 }
@@ -1336,6 +1370,7 @@ public class WakeWordService extends Service {
                     consecutiveCaptureFailures = 0;
                 }
 
+                lastMicLevelPct = WakeWordMatcher.computeMicLevelPct(batchBuf, 0, whole);
                 CustomWakeWordEngine.StreamTelemetry t = engine.processStreamBatch(batchBuf, whole);
                 if (rem > 0) {
                     System.arraycopy(batchBuf, whole, batchBuf, 0, rem);
@@ -1377,6 +1412,7 @@ public class WakeWordService extends Service {
             if (audioThread == Thread.currentThread()) {
                 audioThread = null;
             }
+            lastMicLevelPct = 0;
             if (needRecovery && stillMine && running.get() && !enrollmentPaused) {
                 scheduleCaptureRecovery(recoveryReason);
             }

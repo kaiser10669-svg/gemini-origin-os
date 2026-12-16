@@ -907,6 +907,55 @@ public final class WakeWordMatcher {
         return (float) Math.sqrt(sumSq / length);
     }
 
+    /**
+     * Pure-JVM software microphone pre-amplifier with soft-knee limiter (0..24 dB).
+     * Lifts quiet far-field speech (e.g. Vivo VOICE_RECOGNITION HAL at 1-2 m) into the
+     * optimal Silero VAD & openWakeWord Mel dynamic range while smoothly limiting close-mic peaks
+     * above 24000 without harsh digital clipping.
+     */
+    public static void applyMicGainInPlace(short[] pcm, int offset, int length, int gainDb) {
+        if (pcm == null || length <= 0 || gainDb <= 0 || offset < 0 || offset + length > pcm.length) {
+            return;
+        }
+        int clamped = Math.min(24, gainDb);
+        float factor = (float) Math.pow(10.0, clamped / 20.0);
+        int end = offset + length;
+        for (int i = offset; i < end; i++) {
+            float v = pcm[i] * factor;
+            if (v > 24000f) {
+                v = 24000f + 8767f * (float) Math.tanh((v - 24000f) / 8767f);
+            } else if (v < -24000f) {
+                v = -24000f + 8767f * (float) Math.tanh((v + 24000f) / 8767f);
+            }
+            int s = Math.round(v);
+            if (s > 32767) s = 32767;
+            else if (s < -32768) s = -32768;
+            pcm[i] = (short) s;
+        }
+    }
+
+    /** Pure-JVM perceptual mic level meter (0..100%) for real-time WakeWord UI feedback. */
+    public static int computeMicLevelPct(short[] pcm, int offset, int length) {
+        float rms = computeChunkRms(pcm, offset, length);
+        if (rms < 12f) return 0;
+        double db = 20.0 * Math.log10(rms / 32768.0); // ~-68 dBFS .. 0 dBFS
+        double norm = (db + 60.0) / 52.0; // -60 dBFS -> 0%, -8 dBFS -> 100%
+        int pct = (int) Math.round(norm * 100.0);
+        return Math.max(0, Math.min(100, pct));
+    }
+
+    /** Human-readable Russian label for WakeWord mic gain slider (0..24 dB). */
+    public static String formatMicGainLabel(int gainDb) {
+        int clamped = Math.max(0, Math.min(24, gainDb));
+        String tier;
+        if (clamped == 0) tier = "Стандарт";
+        else if (clamped <= 6) tier = "Средняя";
+        else if (clamped <= 12) tier = "Высокая";
+        else if (clamped <= 18) tier = "Дальнее поле";
+        else tier = "Максимум";
+        return "+" + clamped + " дБ · " + tier;
+    }
+
     public static float updateNoiseFloor(float currentFloor, float chunkRms) {
         float clamped = Math.max(45f, Math.min(1600f, currentFloor <= 0f ? 110f : currentFloor));
         float next;

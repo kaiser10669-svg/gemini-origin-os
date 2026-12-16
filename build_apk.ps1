@@ -246,6 +246,7 @@ public class WakeWordService {
     public interface LiveListener { void onTelemetry(CustomWakeWordEngine.StreamTelemetry t, String s); }
     public static void setLiveListener(LiveListener l) {}
     public static void setStatusListener(Runnable r) {}
+    public static int getLastMicLevelPct() { return 0; }
     public static void setEnrollmentAudioSessionId(int sid) {}
     public static void setEnrollmentPaused(android.content.Context c, boolean p) {}
     public static void onEnrollmentFinished(android.content.Context c, boolean ok) {}

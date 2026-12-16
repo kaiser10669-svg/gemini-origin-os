@@ -6,6 +6,7 @@ import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
@@ -30,6 +31,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -91,6 +93,10 @@ public final class WakeWordActivity extends Activity {
     private ProgressBar prepProgressBar;
     private TextView phrasePillBtn;
     private TextView reRecordBtn;
+    private TextView micGainLabel;
+    private SeekBar micGainSeek;
+    private View micLiveFill;
+    private TextView micLiveHint;
     private TextView falsePositiveBtn;
     private Switch joviInterceptSwitch;
 
@@ -100,6 +106,7 @@ public final class WakeWordActivity extends Activity {
     private LinearLayout actionChipsRow;
     private LinearLayout modeChipsRow;
     private LinearLayout sensChipsRow;
+    private LinearLayout sourceChipsRow;
     private TextView resetVoiceBtn;
     private boolean suppressSwitchCallbacks = false;
 
@@ -109,11 +116,36 @@ public final class WakeWordActivity extends Activity {
         @Override
         public void onTelemetry(final CustomWakeWordEngine.StreamTelemetry t, final String statusText) {
             long now = SystemClock.elapsedRealtime();
-            if (!t.triggered && (now - lastUiMs) < 350L) return;
+            if (!t.triggered && (now - lastUiMs) < 90L) return;
             lastUiMs = now;
+            final int micPct = WakeWordService.getLastMicLevelPct();
             mainHandler.post(new Runnable() {
                 @Override
                 public void run() {
+                    if (micLiveFill != null && micLiveFill.getParent() instanceof View) {
+                        int w = ((View) micLiveFill.getParent()).getWidth();
+                        if (w > 0) {
+                            ViewGroup.LayoutParams lp = micLiveFill.getLayoutParams();
+                            float frac = Math.max(0.03f, Math.min(1f, micPct / 100f));
+                            lp.width = Math.max(dp(4), Math.round(w * frac));
+                            micLiveFill.setLayoutParams(lp);
+                            int fillCol = t.speechActive ? COL_GREEN
+                                    : (micPct >= 18 ? COL_ACCENT : 0xFF3E5270);
+                            micLiveFill.setBackground(roundedBox(fillCol, 0, 5));
+                        }
+                    }
+                    if (micLiveHint != null) {
+                        if (t.speechActive) {
+                            micLiveHint.setText("Слышу речь · уровень " + micPct + "%");
+                            micLiveHint.setTextColor(COL_GREEN);
+                        } else if (micPct >= 10) {
+                            micLiveHint.setText("Уровень микрофона: " + micPct + "%");
+                            micLiveHint.setTextColor(COL_SUB);
+                        } else {
+                            micLiveHint.setText("Тишина · скажите фразу с обычной дистанции");
+                            micLiveHint.setTextColor(COL_MUTED);
+                        }
+                    }
                     if (falsePositiveBtn != null) {
                         falsePositiveBtn.setVisibility(WakeWordService.hasPendingFalsePositiveSample()
                                 ? View.VISIBLE : View.GONE);
@@ -437,6 +469,67 @@ public final class WakeWordActivity extends Activity {
             quickRow.addView(reRecordBtn);
             heroCard.addView(quickRow);
 
+            // Microphone sensitivity slider (software preamp + soft limiter 0..+24 dB) + live signal bar
+            LinearLayout micBox = new LinearLayout(this);
+            micBox.setOrientation(LinearLayout.VERTICAL);
+            micBox.setBackground(roundedBox(COL_WELL, COL_BORDER, 14));
+            micBox.setPadding(dp(12), dp(10), dp(12), dp(10));
+            LinearLayout.LayoutParams mbLp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+            mbLp.topMargin = dp(12);
+            micBox.setLayoutParams(mbLp);
+
+            micGainLabel = new TextView(this);
+            micGainLabel.setTextColor(COL_INK);
+            micGainLabel.setTextSize(13f);
+            micGainLabel.setTypeface(Typeface.DEFAULT_BOLD);
+            micBox.addView(micGainLabel);
+
+            micGainSeek = new SeekBar(this);
+            micGainSeek.setMax(24);
+            micGainSeek.setThumbTintList(ColorStateList.valueOf(COL_ACCENT));
+            micGainSeek.setProgressTintList(ColorStateList.valueOf(COL_ACCENT));
+            micGainSeek.setProgressBackgroundTintList(ColorStateList.valueOf(0xFF23324D));
+            LinearLayout.LayoutParams skLp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+            skLp.topMargin = dp(4);
+            micGainSeek.setLayoutParams(skLp);
+            micGainSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onStartTrackingTouch(SeekBar s) {}
+                @Override public void onStopTrackingTouch(SeekBar s) {
+                    if (suppressSwitchCallbacks) return;
+                    WakeWordService.syncState(WakeWordActivity.this);
+                    WakeWordService.onVoiceUiOpened();
+                }
+                @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
+                    if (micGainLabel != null) {
+                        micGainLabel.setText("Чувствительность микрофона: " + WakeWordMatcher.formatMicGainLabel(progress));
+                    }
+                    if (fromUser && !suppressSwitchCallbacks) {
+                        GeminiPowerService.setPrefInt(WakeWordActivity.this,
+                                GeminiPowerService.PREF_WAKE_WORD_MIC_GAIN, progress);
+                    }
+                }
+            });
+            micBox.addView(micGainSeek);
+
+            FrameLayout micTrack = makeMeterTrack();
+            LinearLayout.LayoutParams mtLp = new LinearLayout.LayoutParams(MATCH_PARENT, dp(6));
+            mtLp.topMargin = dp(6);
+            micTrack.setLayoutParams(mtLp);
+            micLiveFill = makeMeterFill(COL_ACCENT);
+            micTrack.addView(micLiveFill);
+            micBox.addView(micTrack);
+
+            micLiveHint = new TextView(this);
+            micLiveHint.setText("Если срабатывает только вблизи — поднимите ползунок до +12…+18 дБ");
+            micLiveHint.setTextColor(COL_MUTED);
+            micLiveHint.setTextSize(11.5f);
+            LinearLayout.LayoutParams mhLp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+            mhLp.topMargin = dp(5);
+            micLiveHint.setLayoutParams(mhLp);
+            micBox.addView(micLiveHint);
+
+            heroCard.addView(micBox);
+
             // Contextual 1-tap false-trigger button (hidden unless a trigger just occurred)
             falsePositiveBtn = makeActionButton("Было ложное срабатывание", COL_CORAL);
             falsePositiveBtn.setVisibility(View.GONE);
@@ -559,6 +652,10 @@ public final class WakeWordActivity extends Activity {
             advancedPanel.addView(makeSmallLabel("Защита от ложных срабатываний"));
             sensChipsRow = makeChipFlowRow();
             advancedPanel.addView(sensChipsRow);
+
+            advancedPanel.addView(makeSmallLabel("Канал микрофона (если слышит только вблизи — выберите MIC)"));
+            sourceChipsRow = makeChipFlowRow();
+            advancedPanel.addView(sourceChipsRow);
 
             resetVoiceBtn = makeCompactButton("Удалить запись голоса", COL_WELL, 0x44FF6B7B);
             resetVoiceBtn.setTextColor(COL_CORAL);
@@ -854,18 +951,44 @@ public final class WakeWordActivity extends Activity {
                 }
             });
 
+            int gainDb = Math.max(0, Math.min(24, GeminiPowerService.getPrefInt(this,
+                    GeminiPowerService.PREF_WAKE_WORD_MIC_GAIN, GeminiPowerService.DEFAULT_WAKE_WORD_MIC_GAIN_DB)));
+            if (micGainLabel != null) {
+                micGainLabel.setText("Чувствительность микрофона: " + WakeWordMatcher.formatMicGainLabel(gainDb));
+            }
+            if (micGainSeek != null) {
+                micGainSeek.setProgress(gainDb);
+            }
+
             int sens = GeminiPowerService.getPrefInt(this,
                     GeminiPowerService.PREF_WAKE_WORD_SENSITIVITY, WakeWordMatcher.SENSITIVITY_STRICT);
-            int selSens = (sens == WakeWordMatcher.SENSITIVITY_STRICT) ? 0 : 1;
+            int selSens = (sens == WakeWordMatcher.SENSITIVITY_STRICT) ? 0
+                    : (sens == WakeWordMatcher.SENSITIVITY_SENSITIVE ? 2 : 1);
             populateWrappedChips(sensChipsRow, new String[]{
-                    "Максимальная", "Обычная"
+                    "Максимальная", "Обычная", "Слабая (дальше слышит)"
             }, selSens, new ChipSelectListener() {
                 @Override
                 public void onSelect(int idx) {
                     int val = idx == 0 ? WakeWordMatcher.SENSITIVITY_STRICT
-                            : WakeWordMatcher.SENSITIVITY_BALANCED;
+                            : (idx == 2 ? WakeWordMatcher.SENSITIVITY_SENSITIVE
+                            : WakeWordMatcher.SENSITIVITY_BALANCED);
                     GeminiPowerService.setPrefInt(WakeWordActivity.this,
                             GeminiPowerService.PREF_WAKE_WORD_SENSITIVITY, val);
+                    WakeWordService.syncState(WakeWordActivity.this);
+                    WakeWordService.onVoiceUiOpened();
+                    refreshUiState();
+                }
+            });
+
+            int srcMode = GeminiPowerService.getPrefInt(this,
+                    GeminiPowerService.PREF_WAKE_WORD_AUDIO_SOURCE, 0);
+            populateWrappedChips(sourceChipsRow, new String[]{
+                    "Голосовой (стандарт)", "Обычный MIC (дальнее поле)"
+            }, srcMode == 1 ? 1 : 0, new ChipSelectListener() {
+                @Override
+                public void onSelect(int idx) {
+                    GeminiPowerService.setPrefInt(WakeWordActivity.this,
+                            GeminiPowerService.PREF_WAKE_WORD_AUDIO_SOURCE, idx == 1 ? 1 : 0);
                     WakeWordService.syncState(WakeWordActivity.this);
                     WakeWordService.onVoiceUiOpened();
                     refreshUiState();
@@ -1288,10 +1411,13 @@ public final class WakeWordActivity extends Activity {
                 CustomWakeWordEngine.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
         int bufSize = Math.max(minBuf * 2, CustomWakeWordEngine.VAD_CHUNK_SAMPLES * 8 * 2);
 
-        int[] sources = new int[]{
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                MediaRecorder.AudioSource.MIC
-        };
+        int srcPref = GeminiPowerService.getPrefInt(this,
+                GeminiPowerService.PREF_WAKE_WORD_AUDIO_SOURCE, 0);
+        final int enrollGainDb = Math.max(0, Math.min(24, GeminiPowerService.getPrefInt(this,
+                GeminiPowerService.PREF_WAKE_WORD_MIC_GAIN, GeminiPowerService.DEFAULT_WAKE_WORD_MIC_GAIN_DB)));
+        int[] sources = (srcPref == 1)
+                ? new int[]{MediaRecorder.AudioSource.MIC, MediaRecorder.AudioSource.VOICE_RECOGNITION}
+                : new int[]{MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC};
 
         for (int sIdx = 0; sIdx < sources.length && !cancelled.get(); sIdx++) {
             engine.resetStream();
@@ -1344,6 +1470,9 @@ public final class WakeWordActivity extends Activity {
                         consecutiveDigitalZeros = 0;
                     }
 
+                    if (enrollGainDb > 0) {
+                        WakeWordMatcher.applyMicGainInPlace(chunk, 0, chunk.length, enrollGainDb);
+                    }
                     System.arraycopy(chunk, 0, all, totalSamples, chunk.length);
                     float prob = engine.runVadChunk(chunk);
                     boolean speaking = prob >= 0.35f;

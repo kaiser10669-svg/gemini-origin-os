@@ -511,6 +511,37 @@ public final class WakeWordTest {
                 false, false, false, false, false, false, 6000L, 1000L),
                 "Switching to any normal app immediately clears Hi Jovi settings pause");
 
+        // v6.9.4: WakeWord software preamp + soft-knee limiter + perceptual mic level meter
+        short[] quietVoice = new short[512];
+        for (int i = 0; i < quietVoice.length; i++) {
+            quietVoice[i] = (short) Math.round(85.0 * Math.sin(i * 0.25)); // RMS ~60 (quiet far-field Vivo VOICE_RECOGNITION)
+        }
+        float rmsBefore = WakeWordMatcher.computeChunkRms(quietVoice, 0, quietVoice.length);
+        WakeWordMatcher.applyMicGainInPlace(quietVoice, 0, quietVoice.length, 0);
+        check(Math.abs(WakeWordMatcher.computeChunkRms(quietVoice, 0, quietVoice.length) - rmsBefore) < 0.5f,
+                "0 dB gain leaves PCM unchanged");
+        WakeWordMatcher.applyMicGainInPlace(quietVoice, 0, quietVoice.length, 12);
+        float rmsAfter12 = WakeWordMatcher.computeChunkRms(quietVoice, 0, quietVoice.length);
+        check(rmsAfter12 > rmsBefore * 3.8f && rmsAfter12 < rmsBefore * 4.2f,
+                "+12 dB gain lifts far-field quiet voice ~4x (" + rmsBefore + " -> " + rmsAfter12 + ")");
+        check(WakeWordMatcher.shouldWakeOnnxVad(rmsAfter12, 95f, WakeWordMatcher.SENSITIVITY_STRICT),
+                "Amplified +12 dB far-field voice reliably wakes Stage-0 even in STRICT mode");
+
+        short[] loudPeak = new short[]{20000, -20000, 30000, -30000};
+        WakeWordMatcher.applyMicGainInPlace(loudPeak, 0, loudPeak.length, 18);
+        check(loudPeak[0] > 24000 && loudPeak[0] <= 32767 && loudPeak[1] < -24000 && loudPeak[1] >= -32768,
+                "Soft-knee limiter protects loud close-mic peaks without integer overflow");
+
+        short[] silence = new short[512];
+        check(WakeWordMatcher.computeMicLevelPct(silence, 0, silence.length) == 0,
+                "Digital silence maps to 0% mic meter");
+        int voicePct = WakeWordMatcher.computeMicLevelPct(quietVoice, 0, quietVoice.length);
+        check(voicePct >= 15 && voicePct <= 60,
+                "Amplified normal speech maps cleanly into visible meter range (" + voicePct + "%)");
+        check(WakeWordMatcher.formatMicGainLabel(18).contains("+18 дБ")
+                        && WakeWordMatcher.formatMicGainLabel(18).contains("Дальнее поле"),
+                "formatMicGainLabel formats Russian dB tier cleanly");
+
         System.out.println("WakeWordTest: " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
     }
