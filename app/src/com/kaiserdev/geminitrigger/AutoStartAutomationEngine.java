@@ -5,10 +5,12 @@ import android.accessibilityservice.GestureDescription;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Resources;
 import android.graphics.Path;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -23,8 +25,10 @@ import com.kaiserdev.geminitrigger.drivers.OemDriverRegistry;
 import com.kaiserdev.geminitrigger.drivers.OemInterceptionDriver;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * User-initiated 1-click ROM Autostart & Associated Startup batch toggle powered by KaiAssist's
@@ -48,6 +52,14 @@ public final class AutoStartAutomationEngine {
     private static final long POLL_INTERVAL_MS = 220L;
     private static final int MAX_SCROLLS = 2;
     private static final int MAX_CLICK_ATTEMPTS = 4;
+    private static final int PHASE_ORIGIN_AUTOSTART = 0;
+    private static final int PHASE_ORIGIN_ASSOC = 1;
+    // OriginUI VSearchView (x5.u0.Z0) plays a 500ms ValueAnimator before onAnimationEnd sets c0=1,
+    // which gates a6.c.afterTextChanged -> p8.q.g0(query) -> Filter.filter(query).
+    private static final long ORIGIN_SEARCH_ENTER_SETTLE_MS = 640L;
+    private static final long ORIGIN_SEARCH_SETTLE_MS = 380L;
+    private static final long ORIGIN_SEARCH_RETRIGGER_MS = 720L;
+    private static final long ORIGIN_NO_MATCH_TIMEOUT_MS = 2200L;
 
     interface BatchCallback {
         void onProgress(int index, int total, String appLabel);
@@ -102,6 +114,68 @@ public final class AutoStartAutomationEngine {
     private static String lastProcessedPkg = null;
     private static Rect lastSeenToggleBounds = null;
     private static long lastSeenToggleTimeMs = 0L;
+    private static String cachedSysStateOn = null;
+    private static String cachedSysStateOff = null;
+    private static boolean sysStateStringsLoaded = false;
+
+    // OriginOS 2-phase search-list state (BgStartUpManagerActivity -> StartupManagerActivityRom30):
+    // Keeps AccessibilityService 100% bound on OriginOS 7 / Android 17 (unlike SoftPermissionDetailActivity!)
+    private static boolean originListMode = false;
+    private static int originPhase = PHASE_ORIGIN_AUTOSTART;
+    private static long phaseLaunchElapsedMs = 0L;
+    private static boolean searchModeEnteredForPhase = false;
+    private static long searchActivatedAtMs = 0L;
+    private static int searchActivateRetries = 0;
+    private static int searchTypedForIdx = -1;
+    private static long searchTypedAtMs = 0L;
+    private static int searchRetriggeredForIdx = -1;
+    private static long lastDialogConfirmMs = 0L;
+    private static int lastClickedRowBucket = -1;
+    private static boolean[] appAnyToggled = null;
+    private static boolean[] appAnyVerified = null;
+    private static final Set<String> handledLabelsInPhase = new HashSet<>();
+
+    private static final class RowToggleTarget {
+        final AccessibilityNodeInfo leafToggle;
+        final AccessibilityNodeInfo rowContentNode;
+
+        RowToggleTarget(AccessibilityNodeInfo leafToggle, AccessibilityNodeInfo rowContentNode) {
+            this.leafToggle = leafToggle;
+            this.rowContentNode = rowContentNode;
+        }
+
+        AccessibilityNodeInfo primaryBoundsNode() {
+            return leafToggle != null ? leafToggle : rowContentNode;
+        }
+
+        void recycle() {
+            recycleSafe(leafToggle);
+            recycleSafe(rowContentNode);
+        }
+    }
+
+    private static void ensureSystemSwitchStateStrings() {
+        if (sysStateStringsLoaded) return;
+        sysStateStringsLoaded = true;
+        try {
+            Resources sys = Resources.getSystem();
+            if (sys != null) {
+                int onId = sys.getIdentifier("accessibility_shortcut_menu_item_status_on", "string", "android");
+                if (onId != 0) cachedSysStateOn = sys.getString(onId);
+                int offId = sys.getIdentifier("accessibility_shortcut_menu_item_status_off", "string", "android");
+                if (offId != 0) cachedSysStateOff = sys.getString(offId);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static CharSequence getStateDescriptionSafe(AccessibilityNodeInfo node) {
+        if (node == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null;
+        try {
+            return node.getStateDescription();
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
 
     private static final Runnable POLL_RUNNABLE = new Runnable() {
         @Override
@@ -109,16 +183,24 @@ public final class AutoStartAutomationEngine {
             if (!active || transitionPending) return;
             GeminiPowerService svc = GeminiPowerService.instance;
             if (svc == null) {
+                Log.w(TAG, "AccessibilityService disconnected during batch, aborting (originList=" + originListMode
+                        + ", phase=" + originPhase + ", pkg=" + currentPkgSafe() + ")");
                 finishBatch(true);
                 return;
             }
             long elapsed = SystemClock.elapsedRealtime() - currentStartElapsedMs;
             if (elapsed > PER_APP_TIMEOUT_MS) {
                 Log.w(TAG, "Timeout for " + currentPkgSafe()
-                        + " (target=" + targetEnabledState
+                        + " (originList=" + originListMode
+                        + ", phase=" + originPhase
+                        + ", target=" + targetEnabledState
                         + ", autostartOk=" + autostartVerifiedForCurrent
                         + ", attempts=" + clickAttemptsCurrent
                         + ", assocAttempts=" + assocClickAttemptsCurrent + ")");
+                if (originListMode) {
+                    advanceOriginListTarget();
+                    return;
+                }
                 if (autostartVerifiedForCurrent) {
                     if (clickedCurrent || clickedAssociatedCurrent) toggledCount++;
                     else alreadyOnCount++;
@@ -128,7 +210,11 @@ public final class AutoStartAutomationEngine {
                 advanceToNext();
                 return;
             }
-            inspectWindow(svc);
+            if (originListMode) {
+                inspectOriginListWindow(svc);
+            } else {
+                inspectWindow(svc);
+            }
             if (active && !transitionPending) {
                 mainHandler().postDelayed(this, POLL_INTERVAL_MS);
             }
@@ -186,11 +272,28 @@ public final class AutoStartAutomationEngine {
             lastAssocScrollElapsedMs = 0L;
             String drvId = OemDriverRegistry.getActiveDriver(appCtx).getDriverId();
             isColorOs = OemInterceptionDriver.DRIVER_COLOROS_OPLUS.equals(drvId);
+            originListMode = !isColorOs;
+            originPhase = PHASE_ORIGIN_AUTOSTART;
+            phaseLaunchElapsedMs = 0L;
+            searchModeEnteredForPhase = false;
+            searchActivatedAtMs = 0L;
+            searchActivateRetries = 0;
+            searchTypedForIdx = -1;
+            searchTypedAtMs = 0L;
+            searchRetriggeredForIdx = -1;
+            lastDialogConfirmMs = 0L;
+            lastClickedRowBucket = -1;
+            appAnyToggled = new boolean[queue.size()];
+            appAnyVerified = new boolean[queue.size()];
+            handledLabelsInPhase.clear();
             active = true;
             // Synchronously elevate A11y service to BOOST_ACTIVE (FLAG_INCLUDE_NOT_IMPORTANT_VIEWS + REPORT_VIEW_IDS)
             // and give AccessibilityManagerService settle time BEFORE opening the first permission screen.
             GeminiPowerService.refreshAccessibilityProfileNow();
-            mainHandler().postDelayed(AutoStartAutomationEngine::launchCurrentTarget, A11Y_PROFILE_SETTLE_MS);
+            mainHandler().postDelayed(
+                    originListMode ? AutoStartAutomationEngine::launchOriginPhaseScreen : AutoStartAutomationEngine::launchCurrentTarget,
+                    A11Y_PROFILE_SETTLE_MS
+            );
         });
     }
 
@@ -226,7 +329,11 @@ public final class AutoStartAutomationEngine {
         }
         mainHandler().post(() -> {
             if (active && !transitionPending && GeminiPowerService.instance != null) {
-                inspectWindow(GeminiPowerService.instance);
+                if (originListMode) {
+                    inspectOriginListWindow(GeminiPowerService.instance);
+                } else {
+                    inspectWindow(GeminiPowerService.instance);
+                }
             }
         });
     }
@@ -245,6 +352,9 @@ public final class AutoStartAutomationEngine {
                 || p.equals("com.vivo.nightpearl")
                 || p.equals("com.vivo.smartshot")
                 || p.contains("inputmethod")
+                || p.contains("keyboard")
+                || p.contains(".ime")
+                || p.endsWith("ime")
                 || p.contains("gboard")
                 || p.contains("swiftkey");
     }
@@ -273,6 +383,607 @@ public final class AutoStartAutomationEngine {
     private static String currentPkgSafe() {
         if (queue == null || currentIdx < 0 || currentIdx >= queue.size()) return "";
         return queue.get(currentIdx).pkg;
+    }
+
+    // ---- OriginOS 2-Phase Search-List Automation (BgStartUpManagerActivity -> StartupManagerActivityRom30) ----
+
+    private static void launchOriginPhaseScreen() {
+        if (!active || queue == null || queue.isEmpty()) {
+            finishBatch(false);
+            return;
+        }
+        currentIdx = 0;
+        handledLabelsInPhase.clear();
+        clickedCurrent = false;
+        clickAttemptsCurrent = 0;
+        clickedAtElapsedMs = 0L;
+        searchModeEnteredForPhase = false;
+        searchActivatedAtMs = 0L;
+        searchActivateRetries = 0;
+        searchTypedForIdx = -1;
+        searchTypedAtMs = 0L;
+        searchRetriggeredForIdx = -1;
+        lastDialogConfirmMs = 0L;
+        lastClickedRowBucket = -1;
+        lastSeenToggleBounds = null;
+        lastSeenToggleTimeMs = 0L;
+        long now = SystemClock.elapsedRealtime();
+        phaseLaunchElapsedMs = now;
+        currentStartElapsedMs = now;
+        transitionPending = false;
+
+        Target first = queue.get(0);
+        if (callback != null) {
+            String phasePrefix = (originPhase == PHASE_ORIGIN_AUTOSTART) ? "Автозапуск · " : "Связанный · ";
+            callback.onProgress(1, queue.size(), phasePrefix + first.label);
+        }
+
+        Context launchCtx = (GeminiPowerService.instance != null) ? GeminiPowerService.instance : appCtx;
+        boolean launched = launchOriginListActivity(launchCtx, originPhase);
+        Log.i(TAG, "OriginList launch phase=" + originPhase + " targets=" + queue.size()
+                + " enable=" + targetEnabledState + " launched=" + launched);
+        if (!launched) {
+            if (originPhase == PHASE_ORIGIN_AUTOSTART) {
+                // Fallback for older / non-Vivo ROMs lacking BgStartUpManagerActivity
+                originListMode = false;
+                launchCurrentTarget();
+                return;
+            }
+            // Associated Startup screen absent on this ROM -> finish cleanly with Autostart results
+            tallyOriginListResultsAndFinish();
+            return;
+        }
+        mainHandler().removeCallbacks(POLL_RUNNABLE);
+        mainHandler().postDelayed(POLL_RUNNABLE, 520L);
+    }
+
+    private static boolean launchOriginListActivity(Context ctx, int phase) {
+        if (ctx == null) return false;
+        if (phase == PHASE_ORIGIN_AUTOSTART) {
+            try {
+                Intent i = new Intent("com.iqoo.secure.BGSTARTUPMANAGER");
+                i.setComponent(new ComponentName(
+                        "com.vivo.permissionmanager",
+                        "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"
+                ));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                ctx.startActivity(i);
+                return true;
+            } catch (Throwable ignored) {}
+            try {
+                Intent i = new Intent("com.iqoo.secure.BGSTARTUPMANAGER");
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                ctx.startActivity(i);
+                return true;
+            } catch (Throwable ignored) {}
+            return false;
+        } else {
+            try {
+                Intent i = new Intent("com.vivo.appfilter.activity.StartupManagerActivityRom30");
+                i.setComponent(new ComponentName(
+                        "com.vivo.appfilter",
+                        "com.vivo.appfilter.activity.StartupManagerActivityRom30"
+                ));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                ctx.startActivity(i);
+                return true;
+            } catch (Throwable ignored) {}
+            try {
+                Intent i = new Intent("com.vivo.permission.ACTION_MANAGE_PERMISSION_APPS");
+                i.setComponent(new ComponentName(
+                        "com.vivo.permissionmanager",
+                        "com.vivo.permissionmanager.activity.PurviewActivity"
+                ));
+                i.putExtra("vpTypeID", 10003);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                ctx.startActivity(i);
+                return true;
+            } catch (Throwable ignored) {}
+            return false;
+        }
+    }
+
+    private static final class MatchedAppRow {
+        final AccessibilityNodeInfo labelNode;
+        final RowToggleTarget target;
+        final boolean checkedState;
+        final int rowBucket;
+
+        MatchedAppRow(AccessibilityNodeInfo labelNode, RowToggleTarget target, boolean checkedState, int rowBucket) {
+            this.labelNode = labelNode;
+            this.target = target;
+            this.checkedState = checkedState;
+            this.rowBucket = rowBucket;
+        }
+
+        void recycle() {
+            recycleSafe(labelNode);
+            if (target != null) target.recycle();
+        }
+    }
+
+    private static void inspectOriginListWindow(AccessibilityService service) {
+        if (!active || transitionPending || queue == null || currentIdx >= queue.size()) return;
+        AccessibilityNodeInfo root = null;
+        try {
+            // 1. Confirm any Vivo dialog (e.g. Associated Startup VDialog "Разрешить" or disable "ОК") first
+            if (clickedCurrent) {
+                long nowDlg = SystemClock.elapsedRealtime();
+                if ((nowDlg - lastDialogConfirmMs) < 350L) {
+                    return;
+                }
+                AccessibilityNodeInfo dlgConfirm = findConfirmButtonAcrossWindows(service);
+                if (dlgConfirm != null) {
+                    boolean ok = dlgConfirm.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                    if (!ok) ok = tapNodeByGesture(service, dlgConfirm, 65L);
+                    dlgConfirm.recycle();
+                    lastDialogConfirmMs = nowDlg;
+                    clickedAtElapsedMs = nowDlg;
+                    Log.i(TAG, "OriginList phase=" + originPhase + " confirmed dialog for " + currentPkgSafe() + " ok=" + ok);
+                    return;
+                }
+            }
+
+            root = service.getRootInActiveWindow();
+            if (root == null) return;
+            CharSequence rootPkgCs = root.getPackageName();
+            String rootPkg = rootPkgCs != null ? rootPkgCs.toString() : "";
+            if (rootPkg.equals("com.kaiserdev.geminitrigger") || rootPkg.isEmpty()) {
+                return;
+            }
+            if (!isAllowedPackage(rootPkg)) {
+                return;
+            }
+
+            if (clickedCurrent && !isPermissionListWindow(root)) {
+                long nowDlg = SystemClock.elapsedRealtime();
+                if ((nowDlg - lastDialogConfirmMs) < 350L) {
+                    return;
+                }
+                AccessibilityNodeInfo confirmBtn = findConfirmButton(root, false);
+                if (confirmBtn != null) {
+                    boolean ok = confirmBtn.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                    if (!ok) ok = tapNodeByGesture(service, confirmBtn, 65L);
+                    confirmBtn.recycle();
+                    lastDialogConfirmMs = nowDlg;
+                    clickedAtElapsedMs = nowDlg;
+                    Log.i(TAG, "OriginList phase=" + originPhase + " confirmed active dialog for " + currentPkgSafe() + " ok=" + ok);
+                    return;
+                }
+            }
+
+            long now = SystemClock.elapsedRealtime();
+            if ((now - phaseLaunchElapsedMs) < 460L) {
+                return;
+            }
+
+            Target curTarget = queue.get(currentIdx);
+            String normTarget = normalizeAppRowLabel(curTarget.label);
+            if (normTarget.isEmpty()) {
+                advanceOriginListTarget();
+                return;
+            }
+            if (handledLabelsInPhase.contains(normTarget)) {
+                if (appAnyVerified != null && currentIdx < appAnyVerified.length) {
+                    appAnyVerified[currentIdx] = true;
+                }
+                advanceOriginListTarget();
+                return;
+            }
+
+            // 2. Activate OriginUI VSearchView and type target app label via ACTION_SET_TEXT
+            AccessibilityNodeInfo editNode = findSearchEditText(root);
+            if (!searchModeEnteredForPhase) {
+                AccessibilityNodeInfo trigger = (editNode != null)
+                        ? AccessibilityNodeInfo.obtain(editNode)
+                        : findSearchTriggerNode(root);
+                if (trigger != null) {
+                    boolean ok = trigger.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                    if (!ok) ok = tapNodeByGesture(service, trigger, 65L);
+                    trigger.recycle();
+                    searchModeEnteredForPhase = true;
+                    searchActivatedAtMs = now;
+                    searchActivateRetries = 1;
+                    Log.i(TAG, "OriginList phase=" + originPhase + " activated search bar ok=" + ok);
+                    recycleSafe(editNode);
+                    return;
+                }
+                recycleSafe(editNode);
+                return;
+            }
+
+            if ((now - searchActivatedAtMs) < ORIGIN_SEARCH_ENTER_SETTLE_MS) {
+                recycleSafe(editNode);
+                return;
+            }
+
+            if (editNode == null) {
+                if (searchActivateRetries < 3 && (now - searchActivatedAtMs) >= 850L) {
+                    AccessibilityNodeInfo trigger = findSearchTriggerNode(root);
+                    if (trigger != null) {
+                        boolean ok = trigger.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                        if (!ok) tapNodeByGesture(service, trigger, 65L);
+                        trigger.recycle();
+                    }
+                    searchActivatedAtMs = now;
+                    searchActivateRetries++;
+                }
+                return;
+            }
+
+            String query = normalizeSearchQuery(curTarget.label);
+            if (searchTypedForIdx == currentIdx && (now - searchTypedAtMs) < ORIGIN_SEARCH_SETTLE_MS) {
+                recycleSafe(editNode);
+                return;
+            }
+            String curQuery = readSearchEditText(editNode);
+            if (searchTypedForIdx != currentIdx || !query.equalsIgnoreCase(curQuery)) {
+                editNode.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+                Bundle args = new Bundle();
+                args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, query);
+                boolean setOk = editNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+                if (!setOk) {
+                    editNode.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                    setOk = editNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+                }
+                recycleSafe(editNode);
+                searchTypedForIdx = currentIdx;
+                searchTypedAtMs = now;
+                clickAttemptsCurrent = 0;
+                clickedCurrent = false;
+                clickedAtElapsedMs = 0L;
+                lastClickedRowBucket = -1;
+                Log.i(TAG, "OriginList phase=" + originPhase + " set search='" + query
+                        + "' (was='" + curQuery + "') pkg=" + curTarget.pkg + " ok=" + setOk);
+                return;
+            }
+
+            // 3. Collect exact-matching app rows in the filtered list
+            long sinceTyped = now - searchTypedAtMs;
+
+            Rect dispBounds = getRealDisplayBounds(service);
+            int screenW = dispBounds.width();
+            int screenH = dispBounds.height();
+
+            List<AccessibilityNodeInfo> labelNodes = new ArrayList<>();
+            collectMatchingAppLabelNodes(root, normTarget, labelNodes);
+            int rawLabelsFound = labelNodes.size();
+            List<MatchedAppRow> matchedRows = new ArrayList<>();
+            Set<Integer> seenBuckets = new HashSet<>();
+            for (AccessibilityNodeInfo lbl : labelNodes) {
+                RowToggleTarget rt = findRowToggleTarget(lbl, screenW, screenH);
+                Boolean state = (rt != null) ? readVerifiedRowCheckedState(rt) : null;
+                if (rt != null && state != null) {
+                    Rect rb = new Rect();
+                    AccessibilityNodeInfo bn = rt.primaryBoundsNode();
+                    if (bn != null) bn.getBoundsInScreen(rb);
+                    boolean validBounds = rb.width() > 0 && rb.height() > 0
+                            && (screenH <= 0 || (rb.bottom > 0 && rb.top < screenH));
+                    int bucket = rb.top / 40;
+                    if (validBounds && seenBuckets.add(bucket)) {
+                        matchedRows.add(new MatchedAppRow(lbl, rt, state.booleanValue(), bucket));
+                    } else {
+                        rt.recycle();
+                        recycleSafe(lbl);
+                    }
+                } else {
+                    if (rt != null) rt.recycle();
+                    recycleSafe(lbl);
+                }
+            }
+
+            if (matchedRows.isEmpty()) {
+                boolean explicitEmpty = hasNoSearchResultView(root);
+                // Self-healing re-trigger if device animation scale delayed VSearchView's onAnimationEnd (c0=1)
+                if (!explicitEmpty && sinceTyped >= ORIGIN_SEARCH_RETRIGGER_MS
+                        && searchRetriggeredForIdx != currentIdx) {
+                    Bundle clearArgs = new Bundle();
+                    clearArgs.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "");
+                    editNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, clearArgs);
+                    Bundle reArgs = new Bundle();
+                    reArgs.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, query);
+                    boolean reOk = editNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, reArgs);
+                    recycleSafe(editNode);
+                    searchRetriggeredForIdx = currentIdx;
+                    searchTypedAtMs = now;
+                    Log.w(TAG, "OriginList phase=" + originPhase + " re-triggered search='" + query
+                            + "' pkg=" + curTarget.pkg + " rawLabels=" + rawLabelsFound + " ok=" + reOk);
+                    return;
+                }
+                recycleSafe(editNode);
+                if ((explicitEmpty && sinceTyped >= 700L) || sinceTyped >= ORIGIN_NO_MATCH_TIMEOUT_MS) {
+                    Log.w(TAG, "OriginList phase=" + originPhase + " app not in list: "
+                            + curTarget.pkg + " ('" + curTarget.label + "', rawLabels=" + rawLabelsFound
+                            + ", emptyView=" + explicitEmpty + ")");
+                    handledLabelsInPhase.add(normTarget);
+                    advanceOriginListTarget();
+                }
+                return;
+            }
+            recycleSafe(editNode);
+
+            // 4. Find first matching row whose state differs from targetEnabledState
+            MatchedAppRow needToggle = null;
+            for (MatchedAppRow r : matchedRows) {
+                if (r.checkedState != targetEnabledState) {
+                    needToggle = r;
+                    break;
+                }
+            }
+
+            if (needToggle == null) {
+                // Every matching row for this app label is verified in targetEnabledState!
+                Log.i(TAG, "OriginList phase=" + originPhase + " VERIFIED " + curTarget.pkg
+                        + " ('" + curTarget.label + "') -> " + targetEnabledState
+                        + " (rows=" + matchedRows.size() + ", clicked=" + clickedCurrent + ")");
+                if (appAnyVerified != null && currentIdx < appAnyVerified.length) {
+                    appAnyVerified[currentIdx] = true;
+                }
+                if (clickedCurrent && appAnyToggled != null && currentIdx < appAnyToggled.length) {
+                    appAnyToggled[currentIdx] = true;
+                }
+                handledLabelsInPhase.add(normTarget);
+                for (MatchedAppRow r : matchedRows) r.recycle();
+                advanceOriginListTarget();
+                return;
+            }
+
+            if (needToggle.rowBucket != lastClickedRowBucket) {
+                clickAttemptsCurrent = 0;
+                clickedAtElapsedMs = 0L;
+                lastClickedRowBucket = needToggle.rowBucket;
+            }
+
+            boolean canAttemptClick = (clickAttemptsCurrent == 0)
+                    || (clickAttemptsCurrent < MAX_CLICK_ATTEMPTS
+                        && (now - clickedAtElapsedMs) >= CLICK_RETRY_INTERVAL_MS);
+
+            if (canAttemptClick) {
+                boolean didClick = performToggleClickAttempt(
+                        service, needToggle.target, needToggle.labelNode,
+                        clickAttemptsCurrent, false, targetEnabledState);
+                Log.i(TAG, "OriginList phase=" + originPhase + " click attempt=" + clickAttemptsCurrent
+                        + " pkg=" + curTarget.pkg + " rowBucket=" + needToggle.rowBucket
+                        + " cur=" + needToggle.checkedState + " target=" + targetEnabledState
+                        + " hasRow=" + (needToggle.target.rowContentNode != null)
+                        + " hasLeaf=" + (needToggle.target.leafToggle != null) + " ok=" + didClick);
+                clickAttemptsCurrent++;
+                clickedAtElapsedMs = now;
+                if (didClick) {
+                    clickedCurrent = true;
+                }
+            } else if (clickAttemptsCurrent >= MAX_CLICK_ATTEMPTS
+                    && (now - clickedAtElapsedMs) >= 900L) {
+                Log.w(TAG, "OriginList phase=" + originPhase + " switch stayed unchanged for "
+                        + curTarget.pkg + " after " + clickAttemptsCurrent + " attempts");
+                handledLabelsInPhase.add(normTarget);
+                for (MatchedAppRow r : matchedRows) r.recycle();
+                advanceOriginListTarget();
+                return;
+            }
+
+            for (MatchedAppRow r : matchedRows) r.recycle();
+        } catch (Throwable t) {
+            Log.w(TAG, "inspectOriginListWindow error", t);
+        } finally {
+            recycleSafe(root);
+        }
+    }
+
+    private static void advanceOriginListTarget() {
+        boolean hadClick = clickedCurrent;
+        clickedCurrent = false;
+        clickAttemptsCurrent = 0;
+        clickedAtElapsedMs = 0L;
+        searchTypedForIdx = -1;
+        searchTypedAtMs = 0L;
+        searchRetriggeredForIdx = -1;
+        lastDialogConfirmMs = 0L;
+        lastClickedRowBucket = -1;
+        currentIdx++;
+        if (queue != null && currentIdx < queue.size()) {
+            currentStartElapsedMs = SystemClock.elapsedRealtime();
+            Target next = queue.get(currentIdx);
+            if (callback != null) {
+                String phasePrefix = (originPhase == PHASE_ORIGIN_AUTOSTART) ? "Автозапуск · " : "Связанный · ";
+                callback.onProgress(currentIdx + 1, queue.size(), phasePrefix + next.label);
+            }
+            return;
+        }
+        // Finished all targets in current phase
+        transitionPending = true;
+        mainHandler().removeCallbacks(POLL_RUNNABLE);
+        if (originPhase == PHASE_ORIGIN_AUTOSTART) {
+            originPhase = PHASE_ORIGIN_ASSOC;
+            mainHandler().postDelayed(AutoStartAutomationEngine::launchOriginPhaseScreen, hadClick ? 340L : 220L);
+            return;
+        }
+        if (hadClick) {
+            mainHandler().postDelayed(AutoStartAutomationEngine::tallyOriginListResultsAndFinish, 280L);
+        } else {
+            tallyOriginListResultsAndFinish();
+        }
+    }
+
+    private static void tallyOriginListResultsAndFinish() {
+        int n = queue != null ? queue.size() : 0;
+        toggledCount = 0;
+        alreadyOnCount = 0;
+        skippedCount = 0;
+        for (int i = 0; i < n; i++) {
+            boolean tog = appAnyToggled != null && i < appAnyToggled.length && appAnyToggled[i];
+            boolean ver = appAnyVerified != null && i < appAnyVerified.length && appAnyVerified[i];
+            if (tog) toggledCount++;
+            else if (ver) alreadyOnCount++;
+            else skippedCount++;
+        }
+        finishBatch(false);
+    }
+
+    /** Pure-JVM search query cleaner for OriginOS BgStartUpManagerActivity / PurviewActivity VSearchView. */
+    public static String normalizeSearchQuery(String appLabel) {
+        if (appLabel == null) return "";
+        return appLabel.replace('\u00A0', ' ').replace("\u200B", "").replaceAll("\\s+", " ").trim();
+    }
+
+    /** Pure-JVM normalized app row label helper (strips TalkBack status suffix & NBSP/ZWSP). */
+    public static String normalizeAppRowLabel(CharSequence raw) {
+        if (raw == null) return "";
+        String s = raw.toString().replace('\u00A0', ' ').replace("\u200B", "").replaceAll("\\s+", " ").trim();
+        s = stripTalkBackStateSuffix(s.toLowerCase(Locale.ROOT));
+        return s.trim();
+    }
+
+    /** Pure-JVM exact app row label matcher for OriginOS Autostart & Associated Startup lists. */
+    public static boolean matchesAppRowLabel(CharSequence nodeText, String targetLabel) {
+        String normTarget = normalizeAppRowLabel(targetLabel);
+        if (normTarget.isEmpty()) return false;
+        String normNode = normalizeAppRowLabel(nodeText);
+        if (normNode.isEmpty() || normNode.length() > 80) return false;
+        return normNode.equals(normTarget);
+    }
+
+    /** Only identifies the actual search EditText / toolbar title leaf — NEVER a container wrapping results! */
+    private static boolean isSearchEditOrTitleLeaf(AccessibilityNodeInfo node) {
+        if (node == null) return false;
+        if (node.isEditable()) return true;
+        CharSequence cls = node.getClassName();
+        if (cls != null && cls.toString().contains("EditText")) return true;
+        String vid = null;
+        try { vid = node.getViewIdResourceName(); } catch (Throwable ignored) {}
+        if (vid != null) {
+            String low = vid.toLowerCase(Locale.ROOT);
+            if (low.endsWith(":id/vigour_search_edit") || low.endsWith(":id/search_src_text")
+                    || low.endsWith(":id/edit_query") || low.endsWith(":id/action_bar_title")
+                    || low.endsWith(":id/vigour_search_text_switcher")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static AccessibilityNodeInfo findSearchEditText(AccessibilityNodeInfo node) {
+        if (node == null) return null;
+        String vid = null;
+        try { vid = node.getViewIdResourceName(); } catch (Throwable ignored) {}
+        CharSequence cls = node.getClassName();
+        String clsStr = cls != null ? cls.toString() : "";
+        boolean isEditId = vid != null && (vid.endsWith(":id/vigour_search_edit")
+                || vid.endsWith(":id/search_src_text") || vid.endsWith(":id/edit_query"));
+        if (isEditId || node.isEditable() || clsStr.contains("EditText")) {
+            return AccessibilityNodeInfo.obtain(node);
+        }
+        int count = node.getChildCount();
+        for (int i = 0; i < count; i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child == null) continue;
+            AccessibilityNodeInfo found = findSearchEditText(child);
+            child.recycle();
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private static AccessibilityNodeInfo findSearchTriggerNode(AccessibilityNodeInfo node) {
+        if (node == null) return null;
+        String vid = null;
+        try { vid = node.getViewIdResourceName(); } catch (Throwable ignored) {}
+        if (vid != null) {
+            String low = vid.toLowerCase(Locale.ROOT);
+            if (low.endsWith(":id/vigour_search_content")
+                    || low.endsWith(":id/vigour_search_edit")
+                    || low.endsWith(":id/search_view")
+                    || low.endsWith(":id/search_bar")
+                    || low.endsWith(":id/ll_container_search")) {
+                return AccessibilityNodeInfo.obtain(node);
+            }
+        }
+        CharSequence txt = node.getText();
+        CharSequence desc = node.getContentDescription();
+        if (matchesSearchHintText(txt) || matchesSearchHintText(desc)) {
+            return AccessibilityNodeInfo.obtain(node);
+        }
+        int count = node.getChildCount();
+        for (int i = 0; i < count; i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child == null) continue;
+            AccessibilityNodeInfo found = findSearchTriggerNode(child);
+            child.recycle();
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private static boolean matchesSearchHintText(CharSequence cs) {
+        if (cs == null) return false;
+        String s = cs.toString().trim().toLowerCase(Locale.ROOT);
+        if (s.isEmpty() || s.length() > 90) return false;
+        return s.contains("поиск") || s.contains("search") || s.contains("搜索");
+    }
+
+    private static String readSearchEditText(AccessibilityNodeInfo editNode) {
+        if (editNode == null) return "";
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && editNode.isShowingHintText()) {
+            return "";
+        }
+        CharSequence t = editNode.getText();
+        if (t == null) return "";
+        String s = t.toString().trim();
+        // Guard against ROMs that put hint text in getText() without setting isShowingHintText
+        if (matchesSearchHintText(s) && s.length() > 14) {
+            return "";
+        }
+        return s;
+    }
+
+    private static void collectMatchingAppLabelNodes(AccessibilityNodeInfo node, String normTarget,
+                                                     List<AccessibilityNodeInfo> out) {
+        if (node == null) return;
+        int count = node.getChildCount();
+        for (int i = 0; i < count; i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child == null) continue;
+            collectMatchingAppLabelNodes(child, normTarget, out);
+            child.recycle();
+        }
+        if (isSearchEditOrTitleLeaf(node)) {
+            return;
+        }
+        CharSequence txt = node.getText();
+        if (txt != null && normalizeAppRowLabel(txt).equals(normTarget)) {
+            out.add(AccessibilityNodeInfo.obtain(node));
+            return;
+        }
+        CharSequence desc = node.getContentDescription();
+        if (desc != null && normalizeAppRowLabel(desc).equals(normTarget)) {
+            out.add(AccessibilityNodeInfo.obtain(node));
+        }
+    }
+
+    private static boolean hasNoSearchResultView(AccessibilityNodeInfo node) {
+        if (node == null) return false;
+        String vid = null;
+        try { vid = node.getViewIdResourceName(); } catch (Throwable ignored) {}
+        if (vid != null && vid.endsWith(":id/defaultNoSearchView") && node.isVisibleToUser()) {
+            return true;
+        }
+        CharSequence txt = node.getText();
+        if (txt != null && node.isVisibleToUser()) {
+            String low = txt.toString().trim().toLowerCase(Locale.ROOT);
+            if (low.contains("ничего не найдено") || low.contains("нет результатов")
+                    || low.contains("no results") || low.contains("无搜索结果") || low.contains("未找到")) {
+                return true;
+            }
+        }
+        int count = node.getChildCount();
+        for (int i = 0; i < count; i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child == null) continue;
+            boolean hit = hasNoSearchResultView(child);
+            child.recycle();
+            if (hit) return true;
+        }
+        return false;
     }
 
     private static void launchCurrentTarget() {
@@ -449,24 +1160,30 @@ public final class AutoStartAutomationEngine {
                 return;
             }
 
-            AccessibilityNodeInfo toggle = findVerifiedToggleForRow(labelNode, screenW, screenH);
-            if (toggle == null) {
-                // FAIL-SAFE: Never fall back to Vivo's broken outer id/content wrapper (checked=false always!)
+            RowToggleTarget rowTarget = findRowToggleTarget(labelNode, screenW, screenH);
+            Boolean isChecked = (rowTarget != null) ? readVerifiedRowCheckedState(rowTarget) : null;
+            if (rowTarget == null || isChecked == null) {
+                // FAIL-SAFE: Never trust Vivo's broken outer :id/content isChecked()==false without verified stateDescription or leaf Switch!
                 if (sinceLaunch > 2500L) {
-                    Log.w(TAG, "Skipping " + curTarget.pkg + ": no verified leaf Autostart switch (fail-safe)");
-                    OnlineLogManager.recordWarn(service, "as_skip", "no_leaf:" + curTarget.pkg);
+                    Log.w(TAG, "Skipping " + curTarget.pkg + ": no verified Autostart switch state (hasTarget="
+                            + (rowTarget != null) + ", hasLeaf=" + (rowTarget != null && rowTarget.leafToggle != null)
+                            + ", hasRow=" + (rowTarget != null && rowTarget.rowContentNode != null) + ")");
+                    OnlineLogManager.recordWarn(service, "as_skip", "no_state:" + curTarget.pkg);
                     skippedCount++;
+                    if (rowTarget != null) rowTarget.recycle();
                     recycleSafe(labelNode);
                     advanceToNext();
                 } else {
+                    if (rowTarget != null) rowTarget.recycle();
                     recycleSafe(labelNode);
                 }
                 return;
             }
 
-            boolean isChecked = toggle.isChecked();
-            if (isChecked == targetEnabledState) {
-                recycleSafe(toggle);
+            if (isChecked.booleanValue() == targetEnabledState) {
+                Log.i(TAG, "Autostart verified for " + curTarget.pkg + " -> " + isChecked
+                        + " (clicked=" + clickedCurrent + ", attempts=" + clickAttemptsCurrent + ")");
+                rowTarget.recycle();
                 recycleSafe(labelNode);
                 if (!isColorOs) {
                     // Autostart now matches targetEnabledState -> proceed to Associated Startup ("Связанный запуск")
@@ -492,7 +1209,8 @@ public final class AutoStartAutomationEngine {
 
             if (canAttemptClick) {
                 Rect tb = new Rect();
-                toggle.getBoundsInScreen(tb);
+                AccessibilityNodeInfo boundsNode = rowTarget.primaryBoundsNode();
+                if (boundsNode != null) boundsNode.getBoundsInScreen(tb);
                 boolean inside = isInsideDisplayBounds(service, tb);
                 if (sinceLaunch < MIN_WINDOW_SETTLE_MS || !inside) {
                     if (!inside && sinceLaunch >= 1200L && scrollCount < MAX_SCROLLS
@@ -505,7 +1223,7 @@ public final class AutoStartAutomationEngine {
                             scrollable.recycle();
                         }
                     }
-                    recycleSafe(toggle);
+                    rowTarget.recycle();
                     recycleSafe(labelNode);
                     return;
                 }
@@ -513,18 +1231,22 @@ public final class AutoStartAutomationEngine {
                     if (lastSeenToggleBounds == null || !lastSeenToggleBounds.equals(tb)) {
                         lastSeenToggleBounds = new Rect(tb);
                         lastSeenToggleTimeMs = now;
-                        recycleSafe(toggle);
+                        rowTarget.recycle();
                         recycleSafe(labelNode);
                         return;
                     }
                     if ((now - lastSeenToggleTimeMs) < 120L) {
-                        recycleSafe(toggle);
+                        rowTarget.recycle();
                         recycleSafe(labelNode);
                         return;
                     }
                 }
 
-                boolean didClick = performToggleClickAttempt(service, toggle, labelNode, clickAttemptsCurrent, isColorOs, targetEnabledState);
+                boolean didClick = performToggleClickAttempt(service, rowTarget, labelNode, clickAttemptsCurrent, isColorOs, targetEnabledState);
+                Log.i(TAG, "Autostart click attempt=" + clickAttemptsCurrent + " pkg=" + curTarget.pkg
+                        + " cur=" + isChecked + " target=" + targetEnabledState
+                        + " hasRow=" + (rowTarget.rowContentNode != null)
+                        + " hasLeaf=" + (rowTarget.leafToggle != null) + " ok=" + didClick);
                 clickAttemptsCurrent++;
                 clickedAtElapsedMs = now;
                 if (didClick) {
@@ -532,7 +1254,7 @@ public final class AutoStartAutomationEngine {
                 }
             }
 
-            recycleSafe(toggle);
+            rowTarget.recycle();
             recycleSafe(labelNode);
         } catch (Throwable t) {
             Log.w(TAG, "inspectWindow error", t);
@@ -543,45 +1265,64 @@ public final class AutoStartAutomationEngine {
 
     /**
      * Escalating 4-step toggle activation strategy:
-     * - On OriginOS 6/7:
-     *   0) Direct gesture tap on settled leaf Switch center (70ms)
-     *   1) Synthetic ACTION_CLICK on clickable Switch or row ancestor
-     *   2) Direct gesture tap on row/label center (triggers Vivo Preference OnClickListener via physical touch)
+     * - On OriginOS 6/7 (SoftPermissionDetailActivity -> VListContent :id/content + VLoadingMoveBoolButton):
+     *   0) Direct Accessibility ACTION_CLICK on VListContent (:id/content), which invokes Vivo's official
+     *      c4.g() accessibility delegate -> VLoadingMoveBoolButton.performClick() + e4.J() state update
+     *      with ZERO gesture coordinate drift and WITHOUT requiring TalkBack!
+     *   1) Direct gesture tap on verified leaf Switch center (or right-side switch track inside rowContent)
+     *   2) Direct ACTION_CLICK on leaf Switch (c5.m.performClick()) or clickable ancestor
      *   3) Short smooth swipe across Switch track (left->right to enable, right->left to disable)
-     * - On ColorOS: ACTION_CLICK first, escalating to gesture tap, clickable ancestor, and row tap.
+     * - On ColorOS: ACTION_CLICK on leaf Switch first, escalating to gesture tap, clickable ancestor, and swipe.
      */
     private static boolean performToggleClickAttempt(AccessibilityService service,
-                                                     AccessibilityNodeInfo toggle,
+                                                     RowToggleTarget target,
                                                      AccessibilityNodeInfo labelNode,
                                                      int attemptIdx,
                                                      boolean colorOs,
                                                      boolean enableTarget) {
+        if (target == null) return false;
+        AccessibilityNodeInfo leaf = target.leafToggle;
+        AccessibilityNodeInfo row = target.rowContentNode;
         if (!colorOs) {
             if (attemptIdx == 0) {
-                if (tapNodeByGesture(service, toggle, 70L)) return true;
-                return clickToggleOrAncestor(toggle, labelNode);
+                // OriginOS official VListContent c4.g() path -> directly invokes VLoadingMoveBoolButton.performClick()
+                if (row != null && row.isClickable() && row.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    return true;
+                }
+                if (leaf != null && tapNodeByGesture(service, leaf, 75L)) return true;
+                return clickToggleOrAncestor(leaf, labelNode);
             } else if (attemptIdx == 1) {
-                if (clickToggleOrAncestor(toggle, labelNode)) return true;
-                return tapNodeByGesture(service, toggle, 80L);
+                if (leaf != null && tapNodeByGesture(service, leaf, 80L)) return true;
+                if (row != null && tapRowSwitchRegionByGesture(service, row, 80L)) return true;
+                return clickToggleOrAncestor(leaf, labelNode);
             } else if (attemptIdx == 2) {
-                if (tapNodeByGesture(service, labelNode, 75L)) return true;
-                return tapNodeByGesture(service, toggle, 90L);
+                if (leaf != null && leaf.isClickable() && leaf.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    return true;
+                }
+                if (row != null && row.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    return true;
+                }
+                return leaf != null ? tapNodeByGesture(service, leaf, 90L)
+                        : tapRowSwitchRegionByGesture(service, row, 90L);
             } else {
-                if (swipeToggleByGesture(service, toggle, enableTarget)) return true;
-                return tapNodeByGesture(service, toggle, 100L);
+                if (leaf != null && swipeToggleByGesture(service, leaf, enableTarget)) return true;
+                if (leaf != null && tapNodeByGesture(service, leaf, 100L)) return true;
+                return row != null && tapRowSwitchRegionByGesture(service, row, 100L);
             }
         } else {
             if (attemptIdx == 0) {
-                if (toggle.isClickable() && toggle.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
-                return tapNodeByGesture(service, toggle, 75L);
+                if (leaf != null && leaf.isClickable() && leaf.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+                if (row != null && row.isClickable() && row.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+                return tapNodeByGesture(service, target.primaryBoundsNode(), 75L);
             } else if (attemptIdx == 1) {
-                if (tapNodeByGesture(service, toggle, 85L)) return true;
-                return clickToggleOrAncestor(toggle, labelNode);
+                if (leaf != null && tapNodeByGesture(service, leaf, 85L)) return true;
+                return clickToggleOrAncestor(leaf, labelNode);
             } else if (attemptIdx == 2) {
-                if (clickToggleOrAncestor(toggle, labelNode)) return true;
+                if (clickToggleOrAncestor(leaf, labelNode)) return true;
                 return tapNodeByGesture(service, labelNode, 80L);
             } else {
-                return swipeToggleByGesture(service, toggle, enableTarget) || tapNodeByGesture(service, toggle, 100L);
+                return (leaf != null && swipeToggleByGesture(service, leaf, enableTarget))
+                        || tapNodeByGesture(service, target.primaryBoundsNode(), 100L);
             }
         }
     }
@@ -647,12 +1388,15 @@ public final class AutoStartAutomationEngine {
         long sinceLaunch = now - currentStartElapsedMs;
 
         AccessibilityNodeInfo assocLabel = findAssociatedStartupLabelNode(root);
-        AccessibilityNodeInfo assocToggle = (assocLabel != null)
-                ? findVerifiedToggleForRow(assocLabel, screenW, screenH)
+        RowToggleTarget assocTarget = (assocLabel != null)
+                ? findRowToggleTarget(assocLabel, screenW, screenH)
                 : null;
+        Boolean assocChecked = (assocTarget != null) ? readVerifiedRowCheckedState(assocTarget) : null;
 
-        if (assocToggle != null && assocToggle.isChecked() == targetEnabledState) {
-            recycleSafe(assocToggle);
+        if (assocTarget != null && assocChecked != null && assocChecked.booleanValue() == targetEnabledState) {
+            Log.i(TAG, "Associated startup verified for " + currentPkgSafe() + " -> " + assocChecked
+                    + " (clicked=" + clickedAssociatedCurrent + ", attempts=" + assocClickAttemptsCurrent + ")");
+            assocTarget.recycle();
             recycleSafe(assocLabel);
             finishCurrentTargetSuccess();
             return;
@@ -660,16 +1404,19 @@ public final class AutoStartAutomationEngine {
 
         Rect tb = new Rect();
         boolean insideBounds = false;
-        if (assocToggle != null) {
-            assocToggle.getBoundsInScreen(tb);
-            insideBounds = isInsideDisplayBounds(service, tb);
+        if (assocTarget != null && assocChecked != null) {
+            AccessibilityNodeInfo bn = assocTarget.primaryBoundsNode();
+            if (bn != null) {
+                bn.getBoundsInScreen(tb);
+                insideBounds = isInsideDisplayBounds(service, tb);
+            }
         }
 
         // Wait for window slide-in AND any recent Associated Startup scroll animation to settle before deciding
         if (sinceLaunch < MIN_WINDOW_SETTLE_MS
                 || (lastAssocScrollElapsedMs > 0L && (now - lastAssocScrollElapsedMs) < SCROLL_SETTLE_MS
                     && (assocLabel == null || !insideBounds))) {
-            recycleSafe(assocToggle);
+            if (assocTarget != null) assocTarget.recycle();
             recycleSafe(assocLabel);
             return;
         }
@@ -679,14 +1426,14 @@ public final class AutoStartAutomationEngine {
                 : sinceLaunch;
 
         int action = decideAssociatedStartupAction(
-                elapsedForAssoc, assocLabel != null, assocToggle != null, insideBounds, assocScrollCount);
+                elapsedForAssoc, assocLabel != null, assocTarget != null && assocChecked != null, insideBounds, assocScrollCount);
         if (action == ASSOC_ACTION_WAIT) {
-            recycleSafe(assocToggle);
+            if (assocTarget != null) assocTarget.recycle();
             recycleSafe(assocLabel);
             return;
         }
         if (action == ASSOC_ACTION_SCROLL) {
-            recycleSafe(assocToggle);
+            if (assocTarget != null) assocTarget.recycle();
             recycleSafe(assocLabel);
             AccessibilityNodeInfo scrollable = findScrollable(root);
             if (scrollable != null) {
@@ -700,7 +1447,7 @@ public final class AutoStartAutomationEngine {
             return;
         }
         if (action == ASSOC_ACTION_FINISH) {
-            recycleSafe(assocToggle);
+            if (assocTarget != null) assocTarget.recycle();
             recycleSafe(assocLabel);
             finishCurrentTargetSuccess();
             return;
@@ -710,16 +1457,18 @@ public final class AutoStartAutomationEngine {
             if (lastSeenToggleBounds == null || !lastSeenToggleBounds.equals(tb)) {
                 lastSeenToggleBounds = new Rect(tb);
                 lastSeenToggleTimeMs = now;
-                recycleSafe(assocToggle);
+                if (assocTarget != null) assocTarget.recycle();
                 recycleSafe(assocLabel);
                 return;
             }
             if ((now - lastSeenToggleTimeMs) < 100L) {
-                recycleSafe(assocToggle);
+                if (assocTarget != null) assocTarget.recycle();
                 recycleSafe(assocLabel);
                 return;
             }
-            boolean didClick = performToggleClickAttempt(service, assocToggle, assocLabel, 0, isColorOs, targetEnabledState);
+            boolean didClick = performToggleClickAttempt(service, assocTarget, assocLabel, 0, isColorOs, targetEnabledState);
+            Log.i(TAG, "Associated click attempt=0 pkg=" + currentPkgSafe()
+                    + " cur=" + assocChecked + " target=" + targetEnabledState + " ok=" + didClick);
             assocClickAttemptsCurrent = 1;
             clickedAssociatedAtElapsedMs = now;
             if (didClick) {
@@ -727,8 +1476,10 @@ public final class AutoStartAutomationEngine {
             }
         } else if (assocClickAttemptsCurrent < MAX_CLICK_ATTEMPTS
                 && (now - clickedAssociatedAtElapsedMs) >= CLICK_RETRY_INTERVAL_MS) {
-            boolean didClick = performToggleClickAttempt(service, assocToggle, assocLabel,
+            boolean didClick = performToggleClickAttempt(service, assocTarget, assocLabel,
                     assocClickAttemptsCurrent, isColorOs, targetEnabledState);
+            Log.i(TAG, "Associated click attempt=" + assocClickAttemptsCurrent + " pkg=" + currentPkgSafe()
+                    + " cur=" + assocChecked + " target=" + targetEnabledState + " ok=" + didClick);
             assocClickAttemptsCurrent++;
             clickedAssociatedAtElapsedMs = now;
             if (didClick) {
@@ -738,12 +1489,12 @@ public final class AutoStartAutomationEngine {
                 && (now - clickedAssociatedAtElapsedMs) >= 950L) {
             // Don't block queue if ROM keeps Associated Startup locked for this app
             Log.w(TAG, "Associated startup stayed unchanged for " + currentPkgSafe() + " after " + assocClickAttemptsCurrent + " attempts");
-            recycleSafe(assocToggle);
+            if (assocTarget != null) assocTarget.recycle();
             recycleSafe(assocLabel);
             finishCurrentTargetSuccess();
             return;
         }
-        recycleSafe(assocToggle);
+        if (assocTarget != null) assocTarget.recycle();
         recycleSafe(assocLabel);
     }
 
@@ -1009,6 +1760,121 @@ public final class AutoStartAutomationEngine {
         return false;
     }
 
+    /**
+     * Pure-JVM parser for OriginOS VListContent (:id/content) AccessibilityNodeInfo.getStateDescription().
+     * In Vivo OriginOS 6/7 PermissionManager (e4.Q / e4.J / c4), VListContent NEVER calls info.setChecked()
+     * (so isChecked() is ALWAYS false!), and instead publishes the EXACT live switch state via
+     * setStateDescription(android.R.string.accessibility_shortcut_menu_item_status_on / _off).
+     * Returns Boolean.TRUE, Boolean.FALSE, or null if unknown/unparseable (fail-safe).
+     */
+    public static Boolean parseSwitchStateDescription(CharSequence stateDesc, String sysOnText, String sysOffText) {
+        if (stateDesc == null) return null;
+        String s = stateDesc.toString().trim().toLowerCase(Locale.ROOT);
+        if (s.isEmpty() || s.length() > 36) return null;
+        if (sysOnText != null && !sysOnText.trim().isEmpty() && s.equals(sysOnText.trim().toLowerCase(Locale.ROOT))) {
+            return Boolean.TRUE;
+        }
+        if (sysOffText != null && !sysOffText.trim().isEmpty() && s.equals(sysOffText.trim().toLowerCase(Locale.ROOT))) {
+            return Boolean.FALSE;
+        }
+        // Strip trailing punctuation (e.g. "Вкл." -> "вкл", "Выкл." -> "выкл")
+        String clean = s.endsWith(".") ? s.substring(0, s.length() - 1).trim() : s;
+        if (clean.equals("вкл") || clean.equals("включено") || clean.equals("включен") || clean.equals("включён")
+                || clean.equals("разрешено") || clean.equals("увімк") || clean.equals("увімкнено")
+                || clean.equals("on") || clean.equals("enabled") || clean.equals("checked") || clean.equals("active")
+                || clean.equals("开启") || clean.equals("已开启") || clean.equals("打开") || clean.equals("已打开")
+                || clean.equals("开") || clean.equals("ein") || clean.equals("activé") || clean.equals("activado")) {
+            return Boolean.TRUE;
+        }
+        if (clean.equals("выкл") || clean.equals("выключено") || clean.equals("выключен")
+                || clean.equals("отключено") || clean.equals("отключен") || clean.equals("отключён")
+                || clean.equals("запрещено") || clean.equals("вимк") || clean.equals("вимкнено")
+                || clean.equals("off") || clean.equals("disabled") || clean.equals("not checked")
+                || clean.equals("unchecked") || clean.equals("inactive")
+                || clean.equals("关闭") || clean.equals("已关闭") || clean.equals("关")
+                || clean.equals("aus") || clean.equals("désactivé") || clean.equals("desactivado")) {
+            return Boolean.FALSE;
+        }
+        return null;
+    }
+
+    /**
+     * Pure-JVM verified checked-state resolver combining inner leaf Switch (c5.m) and outer
+     * OriginOS VListContent (:id/content) stateDescription. Never trusts :id/content's broken isChecked()==false!
+     */
+    public static Boolean resolveVerifiedRowCheckedState(boolean hasLeaf, boolean leafChecked,
+                                                         CharSequence leafStateDesc,
+                                                         CharSequence rowStateDesc,
+                                                         String sysOnText, String sysOffText) {
+        if (hasLeaf) {
+            Boolean leafState = parseSwitchStateDescription(leafStateDesc, sysOnText, sysOffText);
+            return leafState != null ? leafState : Boolean.valueOf(leafChecked);
+        }
+        return parseSwitchStateDescription(rowStateDesc, sysOnText, sysOffText);
+    }
+
+    /**
+     * Pure-JVM classifier identifying OriginOS VListContent (:id/content) single-row switch wrappers
+     * (which carry the c4 AccessibilityDelegate with live stateDescription & ACTION_CLICK -> performClick()).
+     */
+    public static boolean isOriginOsSwitchRowNode(String viewId, String className, boolean checkable,
+                                                  boolean hasParsedStateDesc, int rowHeightPx, int screenHeightPx) {
+        int maxRowH = screenHeightPx > 0 ? Math.max(600, (screenHeightPx * 35) / 100) : 700;
+        if (rowHeightPx <= 0 || rowHeightPx > maxRowH) return false;
+        String id = viewId != null ? viewId.toLowerCase(Locale.ROOT) : "";
+        String cls = className != null ? className : "";
+        if (id.endsWith(":id/content") || id.endsWith(":id/item_content") || id.endsWith(":id/list_content")) {
+            return hasParsedStateDesc || checkable || cls.contains("Switch");
+        }
+        return hasParsedStateDesc && (checkable || cls.contains("Switch"));
+    }
+
+    private static Boolean readVerifiedRowCheckedState(RowToggleTarget target) {
+        if (target == null) return null;
+        ensureSystemSwitchStateStrings();
+        boolean hasLeaf = target.leafToggle != null;
+        boolean leafChecked = hasLeaf && target.leafToggle.isChecked();
+        CharSequence leafState = hasLeaf ? getStateDescriptionSafe(target.leafToggle) : null;
+        CharSequence rowState = target.rowContentNode != null ? getStateDescriptionSafe(target.rowContentNode) : null;
+        return resolveVerifiedRowCheckedState(hasLeaf, leafChecked, leafState, rowState,
+                cachedSysStateOn, cachedSysStateOff);
+    }
+
+    private static RowToggleTarget findRowToggleTarget(AccessibilityNodeInfo labelNode, int screenW, int screenH) {
+        if (labelNode == null) return null;
+        AccessibilityNodeInfo leaf = findVerifiedToggleForRow(labelNode, screenW, screenH);
+        AccessibilityNodeInfo rowContent = findOriginOsRowContentForLabel(labelNode, screenH);
+        if (leaf == null && rowContent == null) return null;
+        return new RowToggleTarget(leaf, rowContent);
+    }
+
+    private static AccessibilityNodeInfo findOriginOsRowContentForLabel(AccessibilityNodeInfo labelNode, int screenH) {
+        if (labelNode == null) return null;
+        ensureSystemSwitchStateStrings();
+        AccessibilityNodeInfo cur = AccessibilityNodeInfo.obtain(labelNode);
+        for (int depth = 0; depth < 6 && cur != null; depth++) {
+            if (isListOrContainerClass(cur.getClassName())) {
+                cur.recycle();
+                return null;
+            }
+            String vid = null;
+            try { vid = cur.getViewIdResourceName(); } catch (Throwable ignored) {}
+            String cls = cur.getClassName() != null ? cur.getClassName().toString() : "";
+            CharSequence sd = getStateDescriptionSafe(cur);
+            boolean parsedState = parseSwitchStateDescription(sd, cachedSysStateOn, cachedSysStateOff) != null;
+            Rect r = new Rect();
+            cur.getBoundsInScreen(r);
+            if (isOriginOsSwitchRowNode(vid, cls, cur.isCheckable(), parsedState, r.height(), screenH)) {
+                return cur;
+            }
+            AccessibilityNodeInfo next = cur.getParent();
+            cur.recycle();
+            cur = next;
+        }
+        recycleSafe(cur);
+        return null;
+    }
+
     private static boolean isListOrContainerClass(CharSequence cls) {
         if (cls == null) return false;
         String s = cls.toString();
@@ -1026,7 +1892,7 @@ public final class AutoStartAutomationEngine {
         AccessibilityNodeInfo scope = (labelNode.getChildCount() > 0)
                 ? AccessibilityNodeInfo.obtain(labelNode)
                 : labelNode.getParent();
-        for (int depth = 0; depth < 5 && scope != null; depth++) {
+        for (int depth = 0; depth < 6 && scope != null; depth++) {
             if (isListOrContainerClass(scope.getClassName())) {
                 scope.recycle();
                 return null;
@@ -1164,8 +2030,36 @@ public final class AutoStartAutomationEngine {
         return null;
     }
 
+    private static boolean hasCheckableDescendant(AccessibilityNodeInfo node, int depth) {
+        if (node == null || depth > 8) return false;
+        if (node.isCheckable()) return true;
+        int count = node.getChildCount();
+        for (int i = 0; i < count; i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child == null) continue;
+            boolean hit = hasCheckableDescendant(child, depth + 1);
+            child.recycle();
+            if (hit) return true;
+        }
+        return false;
+    }
+
     private static boolean isPermissionListWindow(AccessibilityNodeInfo root) {
         if (root == null) return false;
+        // OriginOS BgStartUpManagerActivity / PurviewActivity list windows always have the VSearchView bar
+        AccessibilityNodeInfo se = findSearchEditText(root);
+        if (se != null) {
+            se.recycle();
+            return true;
+        }
+        // Confirmation alert dialogs never contain a scrollable permission list or Switch widget.
+        AccessibilityNodeInfo scr = findScrollable(root);
+        boolean hasListOrSwitch = (scr != null);
+        recycleSafe(scr);
+        if (!hasListOrSwitch) {
+            hasListOrSwitch = hasCheckableDescendant(root, 0);
+        }
+        if (!hasListOrSwitch) return false;
         AccessibilityNodeInfo a = findAutostartLabelNode(root);
         if (a != null) {
             a.recycle();
@@ -1228,14 +2122,26 @@ public final class AutoStartAutomationEngine {
 
     private static AccessibilityNodeInfo findConfirmButton(AccessibilityNodeInfo node, boolean insideList) {
         if (node == null) return null;
-        if (isListOrContainerClass(node.getClassName())) {
+        CharSequence cls = node.getClassName();
+        String clsStr = cls != null ? cls.toString() : "";
+        if (clsStr.contains("RecyclerView") || clsStr.contains("ListView") || clsStr.contains("GridView")) {
             insideList = true;
         }
-        CharSequence cls = node.getClassName();
-        boolean isExplicitBtn = cls != null && cls.toString().contains("Button");
-        boolean isBtn = isExplicitBtn || (!insideList && node.isClickable() && node.getChildCount() == 0);
-        if (isBtn && matchesConfirmButtonText(node.getText(), targetEnabledState)) {
-            return AccessibilityNodeInfo.obtain(node);
+        boolean textMatched = matchesConfirmButtonText(node.getText(), targetEnabledState)
+                || matchesConfirmButtonText(node.getContentDescription(), targetEnabledState);
+        if (textMatched) {
+            boolean isExplicitBtn = clsStr.contains("Button");
+            if (isExplicitBtn || (!insideList && node.isClickable())) {
+                return AccessibilityNodeInfo.obtain(node);
+            }
+            // OriginUI VDialog uses VButton (LinearLayout, clickable=true) wrapping an inner TextView (clickable=false)
+            if (!insideList) {
+                AccessibilityNodeInfo clickableAncestor = findClickableAncestor(node);
+                if (clickableAncestor != null) {
+                    return clickableAncestor;
+                }
+                return AccessibilityNodeInfo.obtain(node);
+            }
         }
         int count = node.getChildCount();
         for (int i = 0; i < count; i++) {
@@ -1277,8 +2183,34 @@ public final class AutoStartAutomationEngine {
         int screenW = disp.width();
         int screenH = disp.height();
         if (screenW <= 0 || screenH <= 0) return false;
-        return bounds.left >= 0 && bounds.top >= 0
-                && bounds.right <= screenW && bounds.bottom <= screenH;
+        return bounds.left >= -8 && bounds.top >= 0
+                && bounds.right <= (screenW + 8) && bounds.bottom <= screenH;
+    }
+
+    /** Fallback physical tap on the right-side Switch track inside an OriginOS VListContent row when leaf Switch is hidden. */
+    private static boolean tapRowSwitchRegionByGesture(AccessibilityService service, AccessibilityNodeInfo rowNode, long durationMs) {
+        if (service == null || rowNode == null) return false;
+        Rect bounds = new Rect();
+        rowNode.getBoundsInScreen(bounds);
+        if (!isInsideDisplayBounds(service, bounds) || bounds.width() < 120) return false;
+        float density = service.getResources().getDisplayMetrics().density;
+        int insetPx = Math.max(48, Math.round(44f * (density > 0f ? density : 3f)));
+        int tx = Math.max(bounds.left + 20, bounds.right - insetPx);
+        int ty = bounds.centerY();
+        if (tx <= 0 || ty <= 0) return false;
+        try {
+            Path path = new Path();
+            path.moveTo(tx, ty);
+            GestureDescription.StrokeDescription stroke =
+                    new GestureDescription.StrokeDescription(path, 0L, Math.max(45L, durationMs));
+            GestureDescription gesture = new GestureDescription.Builder()
+                    .addStroke(stroke)
+                    .build();
+            return service.dispatchGesture(gesture, null, null);
+        } catch (Throwable t) {
+            Log.w(TAG, "tapRowSwitchRegionByGesture failed", t);
+            return false;
+        }
     }
 
     private static boolean tapNodeByGesture(AccessibilityService service, AccessibilityNodeInfo node, long durationMs) {

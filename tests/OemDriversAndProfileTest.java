@@ -1346,15 +1346,70 @@ public final class OemDriversAndProfileTest {
         check(com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isTransientOverlayPackage("com.vivo.frameworkui")
                         && com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isTransientOverlayPackage("com.vivo.island")
                         && com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isTransientOverlayPackage("com.android.systemui")
+                        && com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isTransientOverlayPackage("ru.yandex.androidkeyboard")
+                        && com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isTransientOverlayPackage("com.vivo.ime")
                         && !com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isTransientOverlayPackage("com.bbk.launcher2"),
-                "Transient Vivo overlay packages never abort Autostart batch while launcher navigation still aborts");
+                "Transient Vivo overlay & IME keyboard packages never abort Autostart batch while launcher navigation still aborts");
         check(com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isAllowedPackage("com.android.permissioncontroller")
                         && com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isAllowedPackage("com.iqoo.powersaving"),
                 "PermissionController and iQOO PowerSaving are allowed during Autostart batch");
         check(com.kaiserdev.geminitrigger.AutoStartAutomationEngine.matchesConfirmButtonText("Всё равно разрешить", true)
+                        && com.kaiserdev.geminitrigger.AutoStartAutomationEngine.matchesConfirmButtonText("Разрешить", true)
+                        && com.kaiserdev.geminitrigger.AutoStartAutomationEngine.matchesConfirmButtonText("Отключить", false)
                         && com.kaiserdev.geminitrigger.AutoStartAutomationEngine.matchesConfirmButtonText("Всё равно выключить", false)
                         && !com.kaiserdev.geminitrigger.AutoStartAutomationEngine.matchesConfirmButtonText("Отмена", true),
-                "Confirm button matcher recognizes Vivo RU enable/disable dialog actions and rejects Cancel");
+                "Confirm button matcher recognizes Vivo RU VDialog enable/disable actions and rejects Cancel");
+
+        // --- 10r. OriginOS 7 PermissionManager VListContent (:id/content) stateDescription & c4.g() tests ---
+        checkEq(Boolean.TRUE,
+                com.kaiserdev.geminitrigger.AutoStartAutomationEngine.parseSwitchStateDescription("Вкл.", "Вкл.", "Выкл."),
+                "parseSwitchStateDescription recognizes Russian ON (Вкл.)");
+        checkEq(Boolean.FALSE,
+                com.kaiserdev.geminitrigger.AutoStartAutomationEngine.parseSwitchStateDescription("Выкл.", "Вкл.", "Выкл."),
+                "parseSwitchStateDescription recognizes Russian OFF (Выкл.)");
+        checkEq(Boolean.TRUE,
+                com.kaiserdev.geminitrigger.AutoStartAutomationEngine.parseSwitchStateDescription("开启", null, null),
+                "parseSwitchStateDescription recognizes Chinese ON (开启)");
+        checkEq(Boolean.FALSE,
+                com.kaiserdev.geminitrigger.AutoStartAutomationEngine.parseSwitchStateDescription("关闭", null, null),
+                "parseSwitchStateDescription recognizes Chinese OFF (关闭)");
+        checkEq(Boolean.TRUE,
+                com.kaiserdev.geminitrigger.AutoStartAutomationEngine.parseSwitchStateDescription("CustomOn", "CustomOn", "CustomOff"),
+                "parseSwitchStateDescription matches exact Android system resource string for any locale");
+        check(com.kaiserdev.geminitrigger.AutoStartAutomationEngine.parseSwitchStateDescription(null, "Вкл.", "Выкл.") == null
+                        && com.kaiserdev.geminitrigger.AutoStartAutomationEngine.parseSwitchStateDescription("Автозапуск", "Вкл.", "Выкл.") == null,
+                "parseSwitchStateDescription returns null (fail-safe) for null or non-state text");
+        checkEq(Boolean.TRUE,
+                com.kaiserdev.geminitrigger.AutoStartAutomationEngine.resolveVerifiedRowCheckedState(
+                        false, false, null, "Вкл.", "Вкл.", "Выкл."),
+                "Hidden leaf Switch resolves ON from VListContent stateDescription instead of broken isChecked()==false");
+        checkEq(Boolean.FALSE,
+                com.kaiserdev.geminitrigger.AutoStartAutomationEngine.resolveVerifiedRowCheckedState(
+                        false, false, null, "Выкл.", "Вкл.", "Выкл."),
+                "Hidden leaf Switch resolves OFF from VListContent stateDescription");
+        check(com.kaiserdev.geminitrigger.AutoStartAutomationEngine.resolveVerifiedRowCheckedState(
+                        false, false, null, null, "Вкл.", "Выкл.") == null,
+                "Missing leaf AND missing stateDescription stays null (fail-safe, never guesses false)");
+        checkEq(Boolean.TRUE,
+                com.kaiserdev.geminitrigger.AutoStartAutomationEngine.resolveVerifiedRowCheckedState(
+                        true, true, null, "Выкл.", "Вкл.", "Выкл."),
+                "Verified inner leaf Switch isChecked() takes priority when leaf is present");
+        check(com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isOriginOsSwitchRowNode(
+                        "com.vivo.permissionmanager:id/content", "android.widget.Switch", true, true, 240, 2800),
+                "OriginOS VListContent (:id/content) single-row container recognized");
+        check(!com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isOriginOsSwitchRowNode(
+                        "com.vivo.permissionmanager:id/content", "android.widget.Switch", true, true, 2000, 2800),
+                "Oversized container rejected by isOriginOsSwitchRowNode");
+        check(!com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isOriginOsSwitchRowNode(
+                        "com.vivo.permissionmanager:id/rootview", "android.widget.RelativeLayout", false, false, 240, 2800),
+                "Non-content viewId rejected by isOriginOsSwitchRowNode");
+        checkEq("Telegram",
+                com.kaiserdev.geminitrigger.AutoStartAutomationEngine.normalizeSearchQuery(" \u00A0Telegram\u200B  "),
+                "normalizeSearchQuery strips NBSP, ZWSP and extra spaces");
+        check(com.kaiserdev.geminitrigger.AutoStartAutomationEngine.matchesAppRowLabel("Telegram", "Telegram")
+                        && com.kaiserdev.geminitrigger.AutoStartAutomationEngine.matchesAppRowLabel("Telegram, выкл.", "Telegram")
+                        && !com.kaiserdev.geminitrigger.AutoStartAutomationEngine.matchesAppRowLabel("Telegram X", "Telegram"),
+                "matchesAppRowLabel matches exact app row (with optional TalkBack suffix) and rejects partial matches");
 
         System.out.println("ALL " + passed + " ASSERTIONS PASSED!");
     }

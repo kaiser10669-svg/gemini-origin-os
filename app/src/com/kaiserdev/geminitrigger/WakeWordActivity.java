@@ -959,6 +959,22 @@ public final class WakeWordActivity extends Activity {
             if (micGainSeek != null) {
                 micGainSeek.setProgress(gainDb);
             }
+            if (micLiveHint != null && (!active || !svcListening)) {
+                if (!active) {
+                    micLiveHint.setText("Если срабатывает только вблизи — поднимите ползунок до +12…+18 дБ");
+                    micLiveHint.setTextColor(COL_MUTED);
+                } else if (svcStatus != null && !svcStatus.isEmpty()) {
+                    micLiveHint.setText("Микрофон на паузе: " + svcStatus);
+                    micLiveHint.setTextColor(COL_AMBER);
+                }
+                if (micLiveFill != null) {
+                    ViewGroup.LayoutParams lp = micLiveFill.getLayoutParams();
+                    if (lp != null && lp.width != dp(4)) {
+                        lp.width = dp(4);
+                        micLiveFill.setLayoutParams(lp);
+                    }
+                }
+            }
 
             int sens = GeminiPowerService.getPrefInt(this,
                     GeminiPowerService.PREF_WAKE_WORD_SENSITIVITY, WakeWordMatcher.SENSITIVITY_STRICT);

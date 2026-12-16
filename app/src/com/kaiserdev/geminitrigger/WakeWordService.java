@@ -72,7 +72,7 @@ public class WakeWordService extends Service {
     private static final long FULL_ONNX_UNLOAD_DELAY_MS = 15_000L;    // Release all ONNX sessions after 15s sleep
     private static final long SPEAKER_MEDIA_SUSPEND_MS = 1_000L;      // Suspend AudioRecord after 1.0s speaker video/music
     private static final long WAKELOCK_MAX_TIMEOUT_MS = 10L * 60L * 1000L; // Hard 10-min safety cap (never leaks!)
-    private static final int LOW_BATTERY_CUTOFF_PCT = 15;
+    private static final int LOW_BATTERY_CUTOFF_PCT = 10;
 
     private static final String ACTION_REFRESH = "com.kaiserdev.geminitrigger.WAKEWORD_REFRESH";
     private static final String ACTION_STOP = "com.kaiserdev.geminitrigger.WAKEWORD_STOP";
@@ -194,7 +194,22 @@ public class WakeWordService extends Service {
     }
 
     public static void setLiveListener(LiveListener l) {
+        LiveListener prev = liveListener;
         liveListener = l;
+        final WakeWordService svc = instance;
+        if (svc != null && svc.running.get() && (prev == null) != (l == null)) {
+            if (l != null) {
+                svc.consecutiveCaptureFailures = 0;
+                svc.pausedBySpeakerMedia = false;
+                svc.speakerMediaActiveSinceMs = 0L;
+                svc.stationaryDeepSleep = false;
+                svc.smartWindowUntilMs = Math.max(svc.smartWindowUntilMs, SystemClock.elapsedRealtime() + 30_000L);
+            } else {
+                // Keep a short 12s grace window after leaving Voice UI so immediate post-exit tests work too
+                svc.smartWindowUntilMs = Math.max(svc.smartWindowUntilMs, SystemClock.elapsedRealtime() + 12_000L);
+            }
+            svc.mainHandler.post(svc.reconcileDelayedRunnable);
+        }
     }
 
     public static void setStatusListener(Runnable r) {
@@ -251,7 +266,9 @@ public class WakeWordService extends Service {
             svc.speakerMediaActiveSinceMs = 0L;
             svc.stationaryDeepSleep = false;
             svc.consecutiveCaptureFailures = 0;
-            svc.preferredAudioSource = MediaRecorder.AudioSource.VOICE_RECOGNITION;
+            svc.preferredAudioSource = (svc.configuredSourceMode == 1)
+                    ? MediaRecorder.AudioSource.MIC
+                    : MediaRecorder.AudioSource.VOICE_RECOGNITION;
             svc.lastMotionWakeMs = now;
             svc.smartWindowUntilMs = Math.max(svc.smartWindowUntilMs, now + 30_000L);
             if (enrollmentSucceeded) {
@@ -575,6 +592,7 @@ public class WakeWordService extends Service {
             activeMicGainDb = newGain;
             engine.resetStream();
         }
+        engine.setActiveMicGainDb(activeMicGainDb);
         int newSourceMode = GeminiPowerService.getPrefInt(this,
                 GeminiPowerService.PREF_WAKE_WORD_AUDIO_SOURCE, 0);
         int targetSource = (newSourceMode == 1)
@@ -672,13 +690,27 @@ public class WakeWordService extends Service {
     /**
      * Pure-JVM power policy for Zero-Drain Smart Window mode (99% less battery than continuous mic!):
      *  - On charger -> continuous listening (0% battery drain)
+     *  - Voice settings UI actively open -> continuous listening for instant live testing
      *  - Screen ON & unlocked inside an active Smart Window (10s after unlock / Home / pickup) -> listen (no WakeLock)
      *  - Outside the 10s window or Screen OFF unplugged -> STRICT 0.0 mA (AudioRecord CLOSED, 0 ONNX, 0 WakeLock!)
      */
     public static boolean shouldListenInSmartWindow(
             boolean screenOn, boolean unlocked, boolean charging, long nowMs, long windowUntilMs) {
-        if (charging) return true;
+        return shouldListenInSmartWindow(screenOn, unlocked, charging, false, nowMs, windowUntilMs);
+    }
+
+    public static boolean shouldListenInSmartWindow(
+            boolean screenOn, boolean unlocked, boolean charging, boolean voiceUiOpen,
+            long nowMs, long windowUntilMs) {
+        if (charging || voiceUiOpen) return true;
         return screenOn && unlocked && windowUntilMs > 0L && nowMs < windowUntilMs;
+    }
+
+    /** Pure-JVM battery eco-guard policy: never silences mic while user is actively testing on Voice UI. */
+    public static boolean shouldPauseForLowBattery(
+            boolean eco, boolean charging, boolean voiceUiOpen, boolean powerSaveMode, int batteryPct) {
+        if (!eco || charging || voiceUiOpen) return false;
+        return powerSaveMode || batteryPct <= LOW_BATTERY_CUTOFF_PCT;
     }
 
     /** Legacy helper kept for compatibility (screen ON unlocked or charger). */
@@ -860,7 +892,7 @@ public class WakeWordService extends Service {
             pausedByExternalMic = isExternalMicBusy();
             if (pausedByExternalMic) {
                 stopCaptureLoop();
-                updateStatus("На паузе");
+                updateStatus("Пауза · микрофон занят");
                 mainHandler.removeCallbacks(reconcileDelayedRunnable);
                 mainHandler.postDelayed(reconcileDelayedRunnable, 1800L);
                 return;
@@ -869,9 +901,12 @@ public class WakeWordService extends Service {
 
         boolean charging = isChargingNow();
         boolean bt = isBluetoothAudioConnected();
+        boolean voiceUiOpen = (liveListener != null);
+        boolean powerSave = isPowerSaveMode();
+        int batPct = getBatteryLevelPct();
 
-        // Eco Guard #1: System Power Saver or Battery <= 15% (when unplugged)
-        if (eco && !charging && (isPowerSaveMode() || getBatteryLevelPct() <= LOW_BATTERY_CUTOFF_PCT)) {
+        // Eco Guard #1: System Power Saver or Battery <= 10% (when unplugged & not actively on Voice UI)
+        if (shouldPauseForLowBattery(eco, charging, voiceUiOpen, powerSave, batPct)) {
             pausedBySpeakerMedia = false;
             speakerMediaActiveSinceMs = 0L;
             stopCaptureLoop();
@@ -879,7 +914,7 @@ public class WakeWordService extends Service {
             cancelSignificantMotion();
             releaseWakeLock();
             scheduleFullOnnxUnload();
-            updateStatus("Режим экономии");
+            updateStatus(powerSave ? "Пауза · энергосбережение" : ("Пауза · низкий заряд (≤" + LOW_BATTERY_CUTOFF_PCT + "%)"));
             return;
         }
 
@@ -895,13 +930,13 @@ public class WakeWordService extends Service {
             needWakeLock = !screenOn;
         } else if (mode == MODE_SCREEN_ON_ONLY) {
             // Continuous while Screen ON & unlocked (0% whenever screen is off)
-            baseShouldListen = screenOn && unlocked;
+            baseShouldListen = (screenOn && unlocked) || voiceUiOpen;
             needWakeLock = false;
         } else {
             // MODE_ZERO_DRAIN_WINDOW (default — 99% less battery!):
-            // AudioRecord opens ONLY during 10s Smart Windows (unlock/Home/pickup) or on charger;
+            // AudioRecord opens ONLY during 10s Smart Windows (unlock/Home/pickup), Voice UI test, or on charger;
             // the remaining ~98.5% of the day AudioRecord is CLOSED (0.00 mA, green dot OFF!).
-            baseShouldListen = shouldListenInSmartWindow(screenOn, unlocked, charging, now, smartWindowUntilMs);
+            baseShouldListen = shouldListenInSmartWindow(screenOn, unlocked, charging, voiceUiOpen, now, smartWindowUntilMs);
             needWakeLock = !screenOn && charging;
             waitingInSmartWindowStandby = !baseShouldListen && screenOn && unlocked && !charging;
         }
@@ -920,18 +955,20 @@ public class WakeWordService extends Service {
             }
             releaseWakeLock();
             scheduleFullOnnxUnload();
-            updateStatus("Режим ожидания");
+            updateStatus(waitingInSmartWindowStandby
+                    ? "Умное окно (сон · возьмите телефон)"
+                    : "Режим ожидания");
             return;
         }
 
         // Schedule exact Smart Window auto-close so AudioRecord shuts down cleanly at 0.00 mA
-        if (mode == MODE_ZERO_DRAIN_WINDOW && !charging && smartWindowUntilMs > now) {
+        if (mode == MODE_ZERO_DRAIN_WINDOW && !charging && !voiceUiOpen && smartWindowUntilMs > now) {
             long remWin = Math.max(500L, smartWindowUntilMs - now);
             mainHandler.postDelayed(smartWindowExpireRunnable, remWin + 120L);
         }
 
         // Eco Guard #1a: Pause AudioRecord completely (0 mA) while playing games or in blacklisted apps
-        if (eco && !charging && GeminiPowerService.isForegroundGameOrBlacklistActive()) {
+        if (eco && !charging && !voiceUiOpen && GeminiPowerService.isForegroundGameOrBlacklistActive()) {
             pausedBySpeakerMedia = false;
             speakerMediaActiveSinceMs = 0L;
             stopCaptureLoop();
@@ -939,37 +976,37 @@ public class WakeWordService extends Service {
             cancelSignificantMotion();
             releaseWakeLock();
             scheduleFullOnnxUnload();
-            updateStatus("На паузе");
+            updateStatus("Пауза · игра / исключение");
             return;
         }
 
         // Eco Guard #1b: Speaker media auto-suspend (0 mA AudioRecord while watching YouTube/Reels on speaker!)
-        if (eco && !charging && pausedBySpeakerMedia) {
+        if (eco && !charging && !voiceUiOpen && pausedBySpeakerMedia) {
             if (isSpeakerMediaPlayingNow()) {
                 stopCaptureLoop();
                 unregisterProximitySensor();
                 releaseWakeLock();
                 scheduleFullOnnxUnload();
-                updateStatus("На паузе");
+                updateStatus("Пауза · играет медиа");
                 mainHandler.postDelayed(speakerMediaResumeRunnable, 2500L);
                 return;
             } else {
                 pausedBySpeakerMedia = false;
                 speakerMediaActiveSinceMs = 0L;
             }
-        } else if (!eco || charging) {
+        } else if (!eco || charging || voiceUiOpen) {
             pausedBySpeakerMedia = false;
             speakerMediaActiveSinceMs = 0L;
         }
 
         // Eco Guard #2: Proximity sensor ONLY when screen is off or locked (saves 3-8 mA IR/ultrasonic while screen is on!)
-        if (eco && (!screenOn || !unlocked) && !bt) {
+        if (eco && (!screenOn || !unlocked) && !bt && !voiceUiOpen) {
             registerProximitySensor();
             if (proximityNear) {
                 stopCaptureLoop();
                 releaseWakeLock();
                 scheduleFullOnnxUnload();
-                updateStatus("Режим ожидания");
+                updateStatus("Пауза · в кармане");
                 return;
             }
         } else {
@@ -977,7 +1014,7 @@ public class WakeWordService extends Service {
         }
 
         // Eco Guard #3: Stationary Deep-Sleep in 24/7 mode (tracks ONLY physical movement / real trigger — NOT TV noise!)
-        if (eco && !screenOn && !charging && significantMotionSensor != null) {
+        if (eco && !screenOn && !charging && !voiceUiOpen && significantMotionSensor != null) {
             long lastActivity = Math.max(lastMotionWakeMs, lastTriggerElapsedMs);
             if (stationaryDeepSleep || (lastActivity > 0L && (now - lastActivity) >= STATIONARY_SLEEP_TIMEOUT_MS)) {
                 stationaryDeepSleep = true;
@@ -985,7 +1022,7 @@ public class WakeWordService extends Service {
                 releaseWakeLock();
                 armSignificantMotion();
                 scheduleFullOnnxUnload();
-                updateStatus("Режим ожидания");
+                updateStatus("Режим ожидания (телефон лежит)");
                 return;
             }
             cancelSignificantMotion();
@@ -1244,7 +1281,7 @@ public class WakeWordService extends Service {
                     lastMediaCheckMs = loopNow;
                     boolean spkMedia = isSpeakerMediaPlayingNow();
                     engine.setSpeakerMediaActive(spkMedia);
-                    if (spkMedia && isEcoEnabled() && !isChargingNow()) {
+                    if (spkMedia && isEcoEnabled() && !isChargingNow() && liveListener == null) {
                         if (speakerMediaActiveSinceMs == 0L) {
                             speakerMediaActiveSinceMs = loopNow;
                         } else if ((loopNow - speakerMediaActiveSinceMs) >= SPEAKER_MEDIA_SUSPEND_MS) {
@@ -1584,7 +1621,7 @@ public class WakeWordService extends Service {
                     if (externalBusy) {
                         pausedByExternalMic = true;
                         stopCaptureLoop();
-                        updateStatus("На паузе");
+                        updateStatus("Пауза · микрофон занят");
                     } else if (pausedByExternalMic) {
                         pausedByExternalMic = false;
                         consecutiveCaptureFailures = 0;

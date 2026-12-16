@@ -191,6 +191,7 @@ public final class CustomWakeWordEngine {
     // Stage-0 adaptive voice-band gate
     private volatile boolean ecoGateEnabled = true;
     private volatile boolean speakerMediaActive = false;
+    private volatile int activeMicGainDb = 0;
     private float noiseFloorRms = 95f;
     private int stage0WarmupLeft = 0;
     private int stage0ConsecutiveHits = 0;
@@ -269,6 +270,10 @@ public final class CustomWakeWordEngine {
 
     public void setSpeakerMediaActive(boolean active) {
         this.speakerMediaActive = active;
+    }
+
+    public void setActiveMicGainDb(int gainDb) {
+        this.activeMicGainDb = Math.max(0, Math.min(24, gainDb));
     }
 
     public float[][] getLastTriggeredSequence() {
@@ -1130,20 +1135,24 @@ public final class CustomWakeWordEngine {
                         if (confirmedTrigger) {
                             // Lock 3 — Cross-Modal 10 ms Spectral CMVN-MFCC Verification (< 20 us, runs ONLY on candidate trigger!)
                             if (bundle.hasSpectralTemplates() && melBufLen >= EMB_WINDOW_FRAMES) {
-                                int spanMel = Math.max(EMB_WINDOW_FRAMES,
-                                        (Math.max(1, dec.bestMatchedSpan) - 1) * EMB_STRIDE_FRAMES + EMB_WINDOW_FRAMES);
-                                int takeMel = Math.min(melBufLen, spanMel);
-                                float[][] liveSpectral = WakeWordMatcher.extractSpectralContour(
-                                        melBuf, melBufLen - takeMel, takeMel);
-                                float specScore = WakeWordMatcher.scoreSpectralTemplates(
-                                        liveSpectral, bundle.spectralTemplates, dtwScratch);
-                                float specFloor = WakeWordMatcher.resolveSpectralFloor(sensitivity);
-                                if (specScore < specFloor) {
-                                    Log.i(TAG, String.format(
-                                            "BLOCKED BY LOCK-3 SPECTRAL MFCC: score=%.3f < floor=%.3f (emb=%.3f)",
-                                            specScore, specFloor, dec.consensusScore));
-                                    confirmedTrigger = false;
-                                    pendingConfirmFrames = 0;
+                                float specFloor = WakeWordMatcher.resolveEffectiveSpectralFloor(
+                                        sensitivity, dec.consensusScore, dec.threshold,
+                                        dec.firstHalfScore, dec.secondHalfScore, activeMicGainDb);
+                                if (specFloor > 0f) {
+                                    int spanMel = Math.max(EMB_WINDOW_FRAMES,
+                                            (Math.max(1, dec.bestMatchedSpan) - 1) * EMB_STRIDE_FRAMES + EMB_WINDOW_FRAMES);
+                                    int takeMel = Math.min(melBufLen, spanMel);
+                                    float[][] liveSpectral = WakeWordMatcher.extractSpectralContour(
+                                            melBuf, melBufLen - takeMel, takeMel);
+                                    float specScore = WakeWordMatcher.scoreSpectralTemplates(
+                                            liveSpectral, bundle.spectralTemplates, dtwScratch);
+                                    if (specScore < specFloor) {
+                                        Log.i(TAG, String.format(
+                                                "BLOCKED BY LOCK-3 SPECTRAL MFCC: score=%.3f < floor=%.3f (emb=%.3f thr=%.3f gain=%ddB)",
+                                                specScore, specFloor, dec.consensusScore, dec.threshold, activeMicGainDb));
+                                        confirmedTrigger = false;
+                                        pendingConfirmFrames = 0;
+                                    }
                                 }
                             }
                         }

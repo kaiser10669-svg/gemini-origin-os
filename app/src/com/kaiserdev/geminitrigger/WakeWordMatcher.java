@@ -615,6 +615,39 @@ public final class WakeWordMatcher {
         return 0.46f;
     }
 
+    /**
+     * Pure-JVM adaptive Lock-3 Spectral MFCC floor.
+     * Google's 96d speech embeddings are trained to be invariant to distance, room acoustics, and mic gain,
+     * whereas raw Mel cepstral contours shift under software gain or far-field room reverb.
+     * - Borderline look-alikes (margin < 0.03) still face the full Lock-3 spectral floor.
+     * - High-confidence balanced embedding matches relax Lock-3 proportionally, and overwhelming matches
+     *   (margin >= 0.10 with BOTH halves >= threshold, e.g. emb >= 0.885 on strict) bypass Lock-3 (0f)
+     *   so genuine "Привет Кай" utterances are never falsely blocked!
+     */
+    public static float resolveEffectiveSpectralFloor(
+            int sensitivity,
+            float consensusScore,
+            float threshold,
+            float firstHalfScore,
+            float secondHalfScore,
+            int micGainDb) {
+        float margin = consensusScore - threshold;
+        if (margin >= 0.10f && firstHalfScore >= threshold && secondHalfScore >= threshold) {
+            return 0f;
+        }
+        float floor = resolveSpectralFloor(sensitivity);
+        if (margin >= 0.06f && firstHalfScore >= (threshold - 0.03f) && secondHalfScore >= (threshold - 0.03f)) {
+            floor -= 0.16f;
+        } else if (margin >= 0.03f) {
+            floor -= 0.08f;
+        }
+        if (micGainDb > 0) {
+            float gainRelax = Math.min(0.08f, (micGainDb / 18f) * 0.08f);
+            floor -= gainRelax;
+        }
+        return Math.max(0.24f, floor);
+    }
+
     /** Computes aligned discriminative (speaker-canceled) similarity across a matched slice. */
     public static float scoreDiscriminativeSlice(
             float[][] live, int liveStart, int liveEnd, float[][] template, float[] speakerMean) {
@@ -922,10 +955,11 @@ public final class WakeWordMatcher {
         int end = offset + length;
         for (int i = offset; i < end; i++) {
             float v = pcm[i] * factor;
-            if (v > 24000f) {
-                v = 24000f + 8767f * (float) Math.tanh((v - 24000f) / 8767f);
-            } else if (v < -24000f) {
-                v = -24000f + 8767f * (float) Math.tanh((v + 24000f) / 8767f);
+            // High linear knee (28500) minimizes harmonic distortion on normal speech while softly capping peaks
+            if (v > 28500f) {
+                v = 28500f + 4267f * (float) Math.tanh((v - 28500f) / 4267f);
+            } else if (v < -28500f) {
+                v = -28500f + 4267f * (float) Math.tanh((v + 28500f) / 4267f);
             }
             int s = Math.round(v);
             if (s > 32767) s = 32767;

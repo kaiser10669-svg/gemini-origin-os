@@ -542,6 +542,38 @@ public final class WakeWordTest {
                         && WakeWordMatcher.formatMicGainLabel(18).contains("Дальнее поле"),
                 "formatMicGainLabel formats Russian dB tier cleanly");
 
+        // 23) WakeWord default gain = 0 dB, adaptive Lock-3 Spectral MFCC floor, and Voice UI continuous listening policy
+        check(com.kaiserdev.geminitrigger.GeminiPowerService.DEFAULT_WAKE_WORD_MIC_GAIN_DB == 0,
+                "Default mic gain is 0 dB (linear PCM, prevents spectral distortion for existing enrolled templates)");
+        float strictBorderlineFloor = WakeWordMatcher.resolveEffectiveSpectralFloor(
+                WakeWordMatcher.SENSITIVITY_STRICT, 0.795f, 0.785f, 0.79f, 0.79f, 0);
+        check(Math.abs(strictBorderlineFloor - 0.52f) < 0.001f,
+                "Borderline look-alike (margin=0.01) keeps full STRICT Lock-3 spectral floor 0.52 (" + strictBorderlineFloor + ")");
+        float strongBalancedFloor = WakeWordMatcher.resolveEffectiveSpectralFloor(
+                WakeWordMatcher.SENSITIVITY_STRICT, 0.939f, 0.785f, 0.92f, 0.91f, 0);
+        check(strongBalancedFloor == 0f,
+                "Overwhelming balanced embedding match (emb=0.939 vs thr=0.785) bypasses Lock-3 false blocks (" + strongBalancedFloor + ")");
+        float gainRelaxedFloor = WakeWordMatcher.resolveEffectiveSpectralFloor(
+                WakeWordMatcher.SENSITIVITY_STRICT, 0.855f, 0.785f, 0.84f, 0.82f, 12);
+        check(gainRelaxedFloor >= 0.24f && gainRelaxedFloor < 0.35f,
+                "Strong margin +12 dB gain relaxes Lock-3 floor cleanly (" + gainRelaxedFloor + ")");
+
+        check(com.kaiserdev.geminitrigger.WakeWordService.shouldListenInSmartWindow(
+                true, true, false, true, 50_000L, 10_000L),
+                "Smart Window stays OPEN while Voice settings UI is actively visible even after 10s expiry");
+        check(!com.kaiserdev.geminitrigger.WakeWordService.shouldListenInSmartWindow(
+                true, true, false, false, 50_000L, 10_000L),
+                "Smart Window closes in background after 10s expiry (0 mA standby)");
+        check(!com.kaiserdev.geminitrigger.WakeWordService.shouldPauseForLowBattery(
+                true, false, true, false, 8),
+                "Low battery never kills mic while user is actively on Voice UI testing");
+        check(!com.kaiserdev.geminitrigger.WakeWordService.shouldPauseForLowBattery(
+                true, false, false, false, 13),
+                "13% battery no longer kills WakeWordService (cutoff lowered to <=10%)");
+        check(com.kaiserdev.geminitrigger.WakeWordService.shouldPauseForLowBattery(
+                true, false, false, false, 10),
+                "<=10% unplugged battery pauses background WakeWordService in Eco mode");
+
         System.out.println("WakeWordTest: " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
     }

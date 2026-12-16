@@ -254,7 +254,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
     public static final String PREF_WAKE_WORD_ECO = "pref_wake_word_eco"; // Stage-0 gate, 128ms batch, pocket/motion sleep, <=15% guard
     public static final String PREF_WAKE_WORD_MIC_GAIN = "pref_wake_word_mic_gain"; // 0..24 dB software preamp + soft limiter
     public static final String PREF_WAKE_WORD_AUDIO_SOURCE = "pref_wake_word_audio_source"; // 0=VOICE_RECOGNITION, 1=MIC (far-field)
-    public static final int DEFAULT_WAKE_WORD_MIC_GAIN_DB = 6;
+    public static final int DEFAULT_WAKE_WORD_MIC_GAIN_DB = 0;
     public static final int ACTION_CTS = 0;
     public static final int ACTION_GEMINI = 1;
     public static final int ACTION_SCREEN_TRANSLATE = 2;

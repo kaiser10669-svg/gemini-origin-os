@@ -278,19 +278,37 @@ public final class PocketShortcuts implements SharedPreferences.OnSharedPreferen
     }
 
     void hide() {
-        main.removeCallbacksAndMessages(null);
+        hide(false);
+    }
+
+    private void hide(boolean deferDetach) {
+        main.removeCallbacks(scan);
+        main.removeCallbacks(watchdog);
         missingWindowTicks = 0;
         service.setPocketVisible(false);
-        removeButton();
+        removeButton(deferDetach);
     }
 
     private void removeButton() {
-        if (button != null) {
-            try { wm.removeViewImmediate(button); } catch (RuntimeException ignored) {}
-            button = null;
-        }
+        removeButton(false);
+    }
+
+    private void removeButton(boolean deferDetach) {
+        final View toRemove = button;
+        button = null;
         shown = -1;
         shownPkg = "";
+        if (toRemove != null) {
+            toRemove.setVisibility(View.GONE);
+            if (deferDetach) {
+                // Defer WindowManager detach out of InputEventReceiver.onTouch() to prevent DEAD_OBJECT(-32)
+                main.post(() -> {
+                    try { wm.removeView(toRemove); } catch (RuntimeException ignored) {}
+                });
+            } else {
+                try { wm.removeViewImmediate(toRemove); } catch (RuntimeException ignored) {}
+            }
+        }
     }
 
     private int readExpandState() {
@@ -722,10 +740,10 @@ public final class PocketShortcuts implements SharedPreferences.OnSharedPreferen
                         v.setTranslationY(0f);
                         v.animate().scaleX(1f).scaleY(1f).setDuration(80).start();
                         if (Math.abs(dx) <= tapSlop && Math.abs(dy) <= tapSlop) {
-                            if (!service.pocketAvailable()) { hide(); return true; }
+                            if (!service.pocketAvailable()) { hide(true); return true; }
                             GeminiPowerService.performHaptic(service);
                             launchCooldownUntilMs = SystemClock.uptimeMillis() + 1400L;
-                            hide();
+                            hide(true);
                             service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
                             launchHandler.removeCallbacksAndMessages(null);
                             launchHandler.postDelayed(() -> performAppLaunch(targetPkg, 0), 180L);
@@ -733,7 +751,7 @@ public final class PocketShortcuts implements SharedPreferences.OnSharedPreferen
                             // Wait for finger lift (ACTION_UP) before dispatching synthetic swipe so InputDispatcher never cancels it
                             relayCarouselSwipe(dx > 0f, downY, dispW, dispH);
                         } else if (Math.abs(dy) >= swipeVertThresh && Math.abs(dy) > Math.abs(dx) * 1.25f) {
-                            hide();
+                            hide(true);
                             service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
                         }
                         return true;
@@ -774,7 +792,7 @@ public final class PocketShortcuts implements SharedPreferences.OnSharedPreferen
 
     /** Passes a horizontal swipe from our full-bleed overlay smoothly through to Vivo's SuperCard carousel. */
     private void relayCarouselSwipe(boolean swipeRight, float rawY, int screenW, int screenH) {
-        removeButton();
+        removeButton(true);
         if (screenW <= 0 || screenH <= 0) {
             schedule(false);
             return;
