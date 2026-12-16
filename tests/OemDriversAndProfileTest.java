@@ -1303,6 +1303,17 @@ public final class OemDriversAndProfileTest {
                         && !com.kaiserdev.geminitrigger.AutoStartAutomationEngine.matchesAssociatedStartupLabel("Запретить связанный запуск"),
                 "Associated startup matcher handles OriginOS wording variants and rejects negative labels");
 
+        // --- 10p. v6.9.3 lockscreen BlueLM power-hold vs Hi Jovi DSP regression (KAI-5887-DA86) ---
+        check(!com.kaiserdev.geminitrigger.drivers.engine.OriginOsExecutionEngine.isConfirmedJoviVoiceWakeup(
+                        5000L, 0L, "com.vivo.ai.copilot.floating.dialog.AbstractDialog"),
+                "Physical power-button BlueLM on lockscreen right after screen-on is NOT treated as confirmed Hi Jovi");
+        check(com.kaiserdev.geminitrigger.drivers.engine.OriginOsExecutionEngine.isConfirmedJoviVoiceWakeup(
+                        5000L, 4200L, "com.vivo.ai.copilot.floating.dialog.AbstractDialog"),
+                "Confirmed HOTWORD/voicewakeup signal IS treated as Hi Jovi DSP wakeup");
+        check(com.kaiserdev.geminitrigger.drivers.engine.OriginOsExecutionEngine.isConfirmedJoviVoiceWakeup(
+                        5000L, 0L, "com.vivo.ai.copilot.VoiceWakeupDialog"),
+                "Explicit VoiceWakeup class IS treated as Hi Jovi DSP wakeup");
+
         System.out.println("ALL " + passed + " ASSERTIONS PASSED!");
     }
 }

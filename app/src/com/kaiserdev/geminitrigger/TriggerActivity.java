@@ -26,6 +26,28 @@ public class TriggerActivity extends Activity {
     private static volatile String lastLaunchState = "not_requested";
     private static volatile boolean lastLaunchLocked = false;
     private boolean launched = false;
+    private boolean pausedAfterLaunch = false;
+    private long lockscreenSessionStartMs = 0L;
+    private final Runnable lockscreenHoldWatcher = new Runnable() {
+        @Override
+        public void run() {
+            if (isFinishing() || isDestroyed()) {
+                return;
+            }
+            KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+            boolean stillLocked = km != null && km.isKeyguardLocked();
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
+            boolean screenOn = pm == null || pm.isInteractive();
+            long elapsed = android.os.SystemClock.elapsedRealtime() - lockscreenSessionStartMs;
+            boolean geminiActive = GeminiPowerService.isGoogleVoiceOrFloatyActiveNow();
+            if (!stillLocked || !screenOn || elapsed >= 45_000L || (!geminiActive && elapsed >= 1400L)) {
+                finish();
+                overridePendingTransition(0, 0);
+                return;
+            }
+            MAIN_HANDLER.postDelayed(this, 450L);
+        }
+    };
 
     public static void ensureSystemSettingsIfPermitted(final Context context) {
         if (context == null) {
@@ -216,15 +238,17 @@ public class TriggerActivity extends Activity {
         lastLaunchLocked = isLocked;
 
         // When screen is locked and called from background service, use TriggerActivity to wake & occlude keyguard
+        // Prefer active AccessibilityService context for Android 14-17 BAL exemption!
         if (isLocked && !(context instanceof Activity)) {
             GeminiPowerService.performHaptic(context);
+            Context launchCtx = (GeminiPowerService.instance != null) ? GeminiPowerService.instance : context;
             try {
-                Intent bridge = new Intent(context, TriggerActivity.class);
+                Intent bridge = new Intent(launchCtx, TriggerActivity.class);
                 bridge.putExtra("inv_type", invocationType);
                 bridge.putExtra("vis_flags", flags);
                 bridge.putExtra("already_haptic", true);
                 bridge.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-                context.startActivity(bridge);
+                launchCtx.startActivity(bridge);
                 lastLaunchState = "bridge_started";
                 return;
             } catch (Throwable ignored) {
@@ -490,16 +514,28 @@ public class TriggerActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        MAIN_HANDLER.removeCallbacks(lockscreenHoldWatcher);
         launched = false;
+        pausedAfterLaunch = false;
     }
 
     @Override
     protected void onPostResume() {
         super.onPostResume();
-        if (launched || isFinishing()) {
+        if (isFinishing()) {
+            return;
+        }
+        if (launched) {
+            if (pausedAfterLaunch) {
+                MAIN_HANDLER.removeCallbacks(lockscreenHoldWatcher);
+                finish();
+                overridePendingTransition(0, 0);
+            }
             return;
         }
         launched = true;
+        pausedAfterLaunch = false;
+        lockscreenSessionStartMs = android.os.SystemClock.elapsedRealtime();
         Intent in = getIntent();
         final int invType = in != null
                 ? in.getIntExtra("inv_type", VoiceAssistInvoker.DEFAULT_INVOCATION_TYPE)
@@ -516,23 +552,28 @@ public class TriggerActivity extends Activity {
         GeminiPowerService.notifyGeminiSessionStarted();
         launchGeminiIntentOnly(this, true, invType, flags);
         long lockscreenFinishMs = OemDriverRegistry.getActiveConfig(this).lockscreenTimeoutMs;
-        MAIN_HANDLER.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                if (!isFinishing()) {
-                    finish();
-                    overridePendingTransition(0, 0);
-                }
-            }
-        }, lockscreenFinishMs);
+        MAIN_HANDLER.removeCallbacks(lockscreenHoldWatcher);
+        MAIN_HANDLER.postDelayed(lockscreenHoldWatcher, Math.max(lockscreenFinishMs, 1400L));
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         if (launched && !isFinishing()) {
-            finish();
-            overridePendingTransition(0, 0);
+            pausedAfterLaunch = true;
+            KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+            boolean stillLocked = km != null && km.isKeyguardLocked();
+            if (!stillLocked) {
+                MAIN_HANDLER.removeCallbacks(lockscreenHoldWatcher);
+                finish();
+                overridePendingTransition(0, 0);
+            }
         }
+    }
+
+    @Override
+    protected void onDestroy() {
+        MAIN_HANDLER.removeCallbacks(lockscreenHoldWatcher);
+        super.onDestroy();
     }
 }

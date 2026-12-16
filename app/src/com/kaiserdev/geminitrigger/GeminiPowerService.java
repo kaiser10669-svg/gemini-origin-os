@@ -2506,6 +2506,12 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         }
     }
 
+    public static boolean isGoogleVoiceOrFloatyActiveNow() {
+        GeminiPowerService svc = instance;
+        if (svc == null) return false;
+        return svc.isGoogleFloatyVisible() || svc.voiceSession.isMicConfirmedActive();
+    }
+
     @Override
     public boolean isKeyguardLockedNow() {
         try {
