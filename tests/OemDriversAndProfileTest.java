@@ -1236,19 +1236,31 @@ public final class OemDriversAndProfileTest {
                         && com.kaiserdev.geminitrigger.IconBadgeEngine.DEFAULT_MESSENGER_PKGS.contains("ua.itaysonlab.vkx"),
                 "Default badge messengers include MAX (com.maxmessenger), Telegram, and VK X");
 
-        // --- 10o. v6.9.2 regressions: SuperPocket geometry/tracking, RuStore unlock, APK errors, AutoStart row guard ---
+        // --- 10o. v6.9.2 & v6.9.6 regressions: SuperPocket full-bleed geometry/tracking, RuStore unlock, APK errors, AutoStart row guard ---
         int[] payBox = com.kaiserdev.geminitrigger.PocketShortcuts.computeOverlayRect(
-                90, 480, 1170, 1680, 1260, 2800, 0,
-                140, 1420, 1120, 1600, 3.0f);
-        check(payBox[2] >= 900 && payBox[3] >= 468,
-                "SuperPocket Pay card overlay never shrinks to tiny sliver even when rcv_funs is short");
-        check(payBox[1] >= 480 + 150 && (payBox[1] + payBox[3]) <= 1680,
-                "SuperPocket Pay overlay sits cleanly inside lower card and leaves top swipe area unobstructed");
+                90, 1020, 1170, 2680, 1260, 2800, 0,
+                140, 2100, 1120, 2600, 3.0f);
+        check(payBox[0] <= 90 && (payBox[0] + payBox[2]) >= 1170,
+                "SuperPocket Pay full-bleed overlay covers 100% of native card width (zero white side rim)");
+        check(payBox[1] <= 1020 && (payBox[1] + payBox[3]) >= 2680,
+                "SuperPocket Pay full-bleed overlay covers 100% of native card height (zero white top/bottom rim)");
         int[] memBox = com.kaiserdev.geminitrigger.PocketShortcuts.computeOverlayRect(
-                90, 480, 1170, 1680, 1260, 2800, 1,
+                90, 1020, 1170, 2680, 1260, 2800, 1,
                 0, 0, 0, 0, 3.0f);
-        check(memBox[3] >= 408 && (memBox[1] + memBox[3]) >= 1600,
-                "SuperPocket Memory slot uses clean Y coordinate (no r.bottom - r.left bug) and full icon height");
+        check(memBox[0] <= 90 && (memBox[0] + memBox[2]) >= 1170 && memBox[1] <= 1020 && (memBox[1] + memBox[3]) >= 2680,
+                "SuperPocket Memory slot uses full-bleed Y/X coordinates covering entire native card");
+        int[] fullWrapBox = com.kaiserdev.geminitrigger.PocketShortcuts.computeOverlayRect(
+                120, 0, 1140, 2800, 1260, 2800, 0,
+                0, 0, 0, 0, 3.0f);
+        check(fullWrapBox[0] <= 120 && (fullWrapBox[0] + fullWrapBox[2]) >= 1140
+                        && fullWrapBox[1] >= 950 && fullWrapBox[1] <= 1100
+                        && (fullWrapBox[1] + fullWrapBox[3]) >= 2680,
+                "Full-screen ViewPager wrapper fallback covers lower native card band cleanly without covering wallpaper header");
+        check(com.kaiserdev.geminitrigger.PocketShortcuts.isVisualCardCandidate(
+                        120, 1040, 1140, 2680, 120, 1140, 2800, 3.0f)
+                        && !com.kaiserdev.geminitrigger.PocketShortcuts.isVisualCardCandidate(
+                        120, 0, 1140, 2800, 120, 1140, 2800, 3.0f),
+                "Visual card candidate selector accepts inner rounded card and rejects full-screen wrapper");
 
         int chosenCard = com.kaiserdev.geminitrigger.PocketShortcuts.selectCenteredCardIndex(
                 new int[]{-900, 120, 1250},

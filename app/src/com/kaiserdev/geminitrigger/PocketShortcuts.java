@@ -1,6 +1,7 @@
 package com.kaiserdev.geminitrigger;
 
 import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.GestureDescription;
 import android.app.ActivityOptions;
 import android.app.PendingIntent;
 import android.content.*;
@@ -145,69 +146,100 @@ public final class PocketShortcuts implements SharedPreferences.OnSharedPreferen
     }
 
     /**
-     * Pure-JVM overlay geometry calculator.
-     * Covers the lower portion of the active SuperCard cleanly without ever subtracting X from Y,
-     * leaving the top swipe area free for smooth horizontal carousel navigation and guaranteeing
-     * generous room for app icon + bold title + subtitle on ALL 3 slots.
+     * Pure-JVM full-bleed overlay geometry calculator.
+     * Completely covers the entire active native SuperCard edge-to-edge (with a small outward bleed so
+     * zero white native rim or Chinese header leaks out on any side).
+     * When the OEM exposes a full-screen ViewPager page container (cardH > 78% screenH), automatically
+     * falls back to the calibrated lower SuperCard band while preserving full card width.
      * Returns int[]{left, top, width, height}.
      */
     public static int[] computeOverlayRect(int cardLeft, int cardTop, int cardRight, int cardBottom,
                                            int screenW, int screenH, int slotIndex,
                                            int funsLeft, int funsTop, int funsRight, int funsBottom,
                                            float density) {
+        int dp3 = Math.max(2, Math.round(3f * density));
         int dp8 = Math.round(8f * density);
-        int dp16 = Math.round(16f * density);
-        int dp18 = Math.round(18f * density);
-        int dp24 = Math.round(24f * density);
+        int dp12 = Math.round(12f * density);
         int dp46 = Math.round(46f * density);
-        int dp52 = Math.round(52f * density);
-        int dp68 = Math.round(68f * density);
-        int dp84 = Math.round(84f * density);
-        int dp96 = Math.round(96f * density);
         int dp120 = Math.round(120f * density);
-        int dp136 = Math.round(136f * density);
-        int dp156 = Math.round(156f * density);
-        int dp180 = Math.round(180f * density);
+        int dp160 = Math.round(160f * density);
 
-        int cardW = Math.max(dp180, cardRight - cardLeft);
-        int cardH = Math.max(dp120, cardBottom - cardTop);
-
-        int width = Math.max(dp180, cardW - dp18 * 2);
-        int maxW = Math.max(dp180, screenW - dp24);
-        width = Math.min(width, maxW);
+        int rawW = Math.max(dp160, cardRight - cardLeft);
+        int rawH = Math.max(dp120, cardBottom - cardTop);
 
         boolean hasFuns = funsRight > funsLeft && funsBottom > funsTop
                 && (funsRight - funsLeft) > dp120 && (funsBottom - funsTop) >= dp46
-                && funsLeft >= cardLeft - dp8 && funsRight <= cardRight + dp8
-                && funsTop >= cardTop && funsBottom <= cardBottom + dp8;
+                && funsLeft >= cardLeft - dp12 && funsRight <= cardRight + dp12
+                && funsTop >= cardTop - dp12 && funsBottom <= cardBottom + dp12;
+
+        int left = cardLeft - dp3;
+        int right = cardRight + dp3;
         if (hasFuns) {
-            int funsW = Math.min(funsRight - funsLeft, cardW - dp16);
-            width = Math.max(width, Math.min(funsW, maxW));
+            left = Math.min(left, funsLeft - dp3);
+            right = Math.max(right, funsRight + dp3);
+        }
+        left = Math.max(0, Math.min(screenW - dp160, left));
+        right = Math.max(left + dp160, Math.min(screenW, right));
+
+        int top;
+        int bottom;
+        boolean isFullScreenWrapper = screenH > 0 && rawH > Math.round(screenH * 0.78f);
+        if (!isFullScreenWrapper) {
+            // Exact visual card bounds -> 100% full-bleed cover with +3dp edge bleed on all sides
+            top = cardTop - dp3;
+            bottom = cardBottom + dp3;
+            if (hasFuns) {
+                top = Math.min(top, funsTop - dp3);
+                bottom = Math.max(bottom, funsBottom + dp3);
+            }
+        } else {
+            // Fallback if ROM only exposes full-screen ViewPager page without an inner card container:
+            // calibrated to Vivo OriginOS 6/7 SuperCard vertical footprint (36.5% .. 97% of screenH).
+            top = Math.round(screenH * 0.365f);
+            bottom = Math.round(screenH * 0.97f);
+            if (hasFuns) {
+                top = Math.min(top, funsTop - Math.round(28f * density));
+                bottom = Math.max(bottom, funsBottom + dp12);
+            }
         }
 
-        int centerX = (cardLeft + cardRight) / 2;
-        int left = Math.max(dp8, Math.min(screenW - width - dp8, centerX - width / 2));
-
-        int desiredH = (slotIndex == 0)
-                ? Math.max(dp156, Math.round(cardH * 0.58f))
-                : Math.max(dp136, Math.round(cardH * 0.54f));
-        if (hasFuns) {
-            desiredH = Math.max(desiredH, funsBottom - funsTop);
+        top = Math.max(0, top);
+        bottom = Math.min(screenH, bottom);
+        if (bottom - top < dp120) {
+            top = Math.max(0, bottom - dp120);
         }
-        int maxAllowedH = Math.max(dp96, cardH - dp68);
-        int height = Math.min(desiredH, maxAllowedH);
-
-        int bottom = cardBottom - dp18;
-        if (hasFuns && funsBottom <= cardBottom && funsBottom > bottom) {
-            bottom = funsBottom;
+        int width = Math.max(dp160, Math.min(screenW - left, right - left));
+        int height = Math.max(dp120, Math.min(screenH - top, bottom - top));
+        if (width < rawW && (left + rawW) <= screenW) {
+            width = rawW;
         }
-        bottom = Math.min(screenH - dp16, bottom);
-        int top = Math.max(cardTop + dp52, bottom - height);
-        height = Math.max(dp84, bottom - top);
-        if (top + height > screenH - dp8) {
-            top = Math.max(dp8, screenH - dp8 - height);
+        if (top + height > screenH) {
+            top = Math.max(0, screenH - height);
         }
+        if (left + width > screenW) {
+            left = Math.max(0, screenW - width);
+        }
+        if (width <= 0) width = Math.min(screenW, Math.max(dp160, screenW - dp8 * 2));
         return new int[]{left, top, width, height};
+    }
+
+    /**
+     * Pure-JVM classifier deciding if a child node inside a full-height cardPageContainer
+     * is the actual visual rounded SuperCard container (matches card width, bounded height).
+     */
+    public static boolean isVisualCardCandidate(int childLeft, int childTop, int childRight, int childBottom,
+                                                int pageLeft, int pageRight, int screenH, float density) {
+        if (screenH <= 0 || pageRight <= pageLeft) return false;
+        int pageW = pageRight - pageLeft;
+        int cw = childRight - childLeft;
+        int ch = childBottom - childTop;
+        int dp8 = Math.round(8f * density);
+        return cw >= Math.round(pageW * 0.85f)
+                && cw <= pageW + dp8 * 2
+                && ch >= Math.round(screenH * 0.40f)
+                && ch <= Math.round(screenH * 0.78f)
+                && childTop >= Math.round(screenH * 0.14f)
+                && childBottom <= screenH + dp8;
     }
 
     PocketShortcuts(GeminiPowerService service) {
@@ -404,7 +436,7 @@ public final class PocketShortcuts implements SharedPreferences.OnSharedPreferen
                 List<AccessibilityNodeInfo> pages = root.findAccessibilityNodeInfosByViewId(ID + "cardPageContainer");
                 try {
                     lastScan = "pages=" + pages.size();
-                    Rect screen = wm.getCurrentWindowMetrics().getBounds();
+                    Rect screen = wm.getMaximumWindowMetrics().getBounds();
                     float density = service.getResources().getDisplayMetrics().density;
                     if (!pages.isEmpty()) {
                         int n = pages.size();
@@ -427,7 +459,8 @@ public final class PocketShortcuts implements SharedPreferences.OnSharedPreferen
                             int index = slot(page, 0);
                             lastScan = "slot=" + index;
                             if (index >= 0 && !prefs.getString(KEYS[index], "").isEmpty()) {
-                                attach(index, root, rects[chosen], screen);
+                                Rect visualRect = resolveVisualCardRect(page, rects[chosen], screen, density);
+                                attach(index, root, visualRect, screen);
                             } else {
                                 removeButton();
                             }
@@ -462,6 +495,47 @@ public final class PocketShortcuts implements SharedPreferences.OnSharedPreferen
         removeButton();
         if (expandState != 1 && !main.hasCallbacks(scan)) {
             service.setPocketVisible(false);
+        }
+    }
+
+    private Rect resolveVisualCardRect(AccessibilityNodeInfo page, Rect pageRect, Rect screen, float density) {
+        if (page == null || pageRect == null || screen == null) return pageRect;
+        int screenH = screen.height();
+        if (screenH <= 0 || pageRect.height() <= Math.round(screenH * 0.78f)) {
+            return pageRect;
+        }
+        Rect best = new Rect();
+        findLargestVisualCardDescendant(page, pageRect, screenH, density, 0, best);
+        if (!best.isEmpty()) {
+            return best;
+        }
+        return pageRect;
+    }
+
+    private void findLargestVisualCardDescendant(AccessibilityNodeInfo node, Rect pageRect,
+                                                 int screenH, float density, int depth, Rect bestOut) {
+        if (node == null || depth > 6) return;
+        if (depth > 0) {
+            Rect r = new Rect();
+            node.getBoundsInScreen(r);
+            if (isVisualCardCandidate(r.left, r.top, r.right, r.bottom,
+                    pageRect.left, pageRect.right, screenH, density)) {
+                long area = (long) r.width() * (long) r.height();
+                long bestArea = bestOut.isEmpty() ? 0L : (long) bestOut.width() * (long) bestOut.height();
+                if (area > bestArea) {
+                    bestOut.set(r);
+                }
+            }
+        }
+        int count = node.getChildCount();
+        for (int i = 0; i < count; i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child == null) continue;
+            try {
+                findLargestVisualCardDescendant(child, pageRect, screenH, density, depth + 1, bestOut);
+            } finally {
+                child.recycle();
+            }
         }
     }
 
@@ -542,21 +616,35 @@ public final class PocketShortcuts implements SharedPreferences.OnSharedPreferen
         LinearLayout card = new LinearLayout(service);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER);
-        int padV = height >= dp(140) ? dp(18) : dp(10);
-        card.setPadding(dp(16), padV, dp(16), padV);
+        int padV = height >= dp(260) ? dp(24) : (height >= dp(140) ? dp(18) : dp(10));
+        card.setPadding(dp(20), padV, dp(20), padV);
+        int cornerPx = Math.min(dp(28), Math.max(dp(18), Math.min(width, height) / 6));
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xff13474a, 0xff0c1f33});
-        bg.setCornerRadius(dp(24));
-        bg.setStroke(dp(1), 0x558ad9ff);
-        card.setBackground(new RippleDrawable(ColorStateList.valueOf(0x448ad9ff), bg, null));
+                new int[]{0xFF144248, 0xFF0A1B2E});
+        bg.setCornerRadius(cornerPx);
+        bg.setStroke(dp(1), 0x3D9AD8FF);
+        card.setBackground(new RippleDrawable(ColorStateList.valueOf(0x448AD9FF), bg, null));
 
         if (icon != null) {
+            int iconSize = height >= dp(280) ? dp(70) : (height >= dp(150) ? dp(54) : dp(38));
+            FrameLayout iconBox = new FrameLayout(service);
+            GradientDrawable iconHalo = new GradientDrawable();
+            iconHalo.setColor(0x18FFFFFF);
+            iconHalo.setCornerRadius(dp(22));
+            iconHalo.setStroke(dp(1), 0x26FFFFFF);
+            iconBox.setBackground(iconHalo);
+            int haloPad = height >= dp(260) ? dp(14) : dp(8);
+            iconBox.setPadding(haloPad, haloPad, haloPad, haloPad);
+
             ImageView iv = new ImageView(service);
             iv.setImageDrawable(icon);
-            int iconSize = height >= dp(130) ? dp(52) : dp(38);
-            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(iconSize, iconSize);
-            ilp.bottomMargin = dp(8);
-            card.addView(iv, ilp);
+            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            iconBox.addView(iv, new FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER));
+
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            ilp.bottomMargin = height >= dp(260) ? dp(16) : dp(8);
+            card.addView(iconBox, ilp);
         }
 
         TextView titleView = new TextView(service);
@@ -564,7 +652,7 @@ public final class PocketShortcuts implements SharedPreferences.OnSharedPreferen
         titleView.setMaxLines(2);
         titleView.setEllipsize(TextUtils.TruncateAt.END);
         titleView.setGravity(Gravity.CENTER);
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, height >= dp(130) ? 19 : 16);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, height >= dp(260) ? 22 : (height >= dp(130) ? 19 : 16));
         titleView.setTextColor(Color.WHITE);
         titleView.setTypeface(AppTypography.bold(service));
         card.addView(titleView, new LinearLayout.LayoutParams(
@@ -575,33 +663,100 @@ public final class PocketShortcuts implements SharedPreferences.OnSharedPreferen
             sub.setText("Нажмите, чтобы открыть");
             sub.setMaxLines(1);
             sub.setGravity(Gravity.CENTER);
-            sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            sub.setTextColor(0xffb5dcf2);
+            sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, height >= dp(260) ? 13 : 12);
+            sub.setTextColor(0xFFB5DCF2);
             sub.setTypeface(AppTypography.medium(service));
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            slp.topMargin = dp(4);
+            slp.topMargin = dp(6);
             card.addView(sub, slp);
         }
 
+        if (height >= dp(320)) {
+            TextView swipeHint = new TextView(service);
+            swipeHint.setText("‹  свайп для смены карты  ›");
+            swipeHint.setMaxLines(1);
+            swipeHint.setGravity(Gravity.CENTER);
+            swipeHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            swipeHint.setTextColor(0x66DCEEFF);
+            swipeHint.setTypeface(AppTypography.regular(service));
+            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            hlp.topMargin = dp(24);
+            card.addView(swipeHint, hlp);
+        }
+
         final String targetPkg = pkg;
-        card.setOnClickListener(v -> {
-            if (!service.pocketAvailable()) { hide(); return; }
-            launchCooldownUntilMs = SystemClock.uptimeMillis() + 1400L;
-            hide();
-            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
-            launchHandler.removeCallbacksAndMessages(null);
-            launchHandler.postDelayed(() -> performAppLaunch(targetPkg, 0), 180L);
+        final int dispW = screen.width();
+        final int dispH = screen.height();
+        final int tapSlop = dp(18);
+        final int swipeHorizThresh = dp(34);
+        final int swipeVertThresh = dp(56);
+        card.setOnTouchListener(new View.OnTouchListener() {
+            private float downX, downY;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent ev) {
+                switch (ev.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downX = ev.getRawX();
+                        downY = ev.getRawY();
+                        v.animate().scaleX(0.985f).scaleY(0.985f).setDuration(80).start();
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        float dx = ev.getRawX() - downX;
+                        float dy = ev.getRawY() - downY;
+                        if (Math.abs(dx) > tapSlop && Math.abs(dx) > Math.abs(dy)) {
+                            v.setTranslationX(Math.max(-dp(48), Math.min(dp(48), dx * 0.32f)));
+                            v.setTranslationY(0f);
+                        } else if (Math.abs(dy) > tapSlop && Math.abs(dy) > Math.abs(dx)) {
+                            v.setTranslationY(Math.max(-dp(40), Math.min(dp(48), dy * 0.28f)));
+                            v.setTranslationX(0f);
+                        }
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP: {
+                        float dx = ev.getRawX() - downX;
+                        float dy = ev.getRawY() - downY;
+                        v.setTranslationX(0f);
+                        v.setTranslationY(0f);
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(80).start();
+                        if (Math.abs(dx) <= tapSlop && Math.abs(dy) <= tapSlop) {
+                            if (!service.pocketAvailable()) { hide(); return true; }
+                            GeminiPowerService.performHaptic(service);
+                            launchCooldownUntilMs = SystemClock.uptimeMillis() + 1400L;
+                            hide();
+                            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+                            launchHandler.removeCallbacksAndMessages(null);
+                            launchHandler.postDelayed(() -> performAppLaunch(targetPkg, 0), 180L);
+                        } else if (Math.abs(dx) >= swipeHorizThresh && Math.abs(dx) > Math.abs(dy) * 1.1f) {
+                            // Wait for finger lift (ACTION_UP) before dispatching synthetic swipe so InputDispatcher never cancels it
+                            relayCarouselSwipe(dx > 0f, downY, dispW, dispH);
+                        } else if (Math.abs(dy) >= swipeVertThresh && Math.abs(dy) > Math.abs(dx) * 1.25f) {
+                            hide();
+                            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+                        }
+                        return true;
+                    }
+                    case MotionEvent.ACTION_CANCEL:
+                        v.animate().translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(90).start();
+                        return true;
+                    default:
+                        return false;
+                }
+            }
         });
 
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(width, height,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.START;
         lp.setFitInsetsTypes(0);
+        lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         lp.x = left;
         lp.y = top;
         lp.setTitle("KaiAssist Pocket " + index);
@@ -615,6 +770,32 @@ public final class PocketShortcuts implements SharedPreferences.OnSharedPreferen
         } catch (RuntimeException err) {
             lastScan = "addView:" + err.getClass().getSimpleName();
         }
+    }
+
+    /** Passes a horizontal swipe from our full-bleed overlay smoothly through to Vivo's SuperCard carousel. */
+    private void relayCarouselSwipe(boolean swipeRight, float rawY, int screenW, int screenH) {
+        removeButton();
+        if (screenW <= 0 || screenH <= 0) {
+            schedule(false);
+            return;
+        }
+        float y = Math.max(screenH * 0.35f, Math.min(screenH * 0.85f, rawY));
+        float x1 = swipeRight ? (screenW * 0.22f) : (screenW * 0.78f);
+        float x2 = swipeRight ? (screenW * 0.80f) : (screenW * 0.20f);
+        main.removeCallbacks(scan);
+        main.postDelayed(() -> {
+            try {
+                Path p = new Path();
+                p.moveTo(x1, y);
+                p.lineTo(x2, y);
+                GestureDescription g = new GestureDescription.Builder()
+                        .addStroke(new GestureDescription.StrokeDescription(p, 0L, 160L))
+                        .build();
+                service.dispatchGesture(g, null, null);
+            } catch (Throwable ignored) {}
+        }, 25L);
+        main.postDelayed(scan, 280);
+        main.postDelayed(scan, 560);
     }
 
     private void performAppLaunch(String targetPkg, int retry) {
