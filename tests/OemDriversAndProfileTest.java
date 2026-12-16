@@ -1314,6 +1314,36 @@ public final class OemDriversAndProfileTest {
                         5000L, 0L, "com.vivo.ai.copilot.VoiceWakeupDialog"),
                 "Explicit VoiceWakeup class IS treated as Hi Jovi DSP wakeup");
 
+        // --- 10q. v6.9.5 OriginOS Autostart & Associated Startup hardening (Full + Lite) ---
+        check(com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isToggleInSingleRowContainer(
+                        390, 770, 420, 480, 560, 645, 2800),
+                "Single-row container accepts vertically centered Switch on tall 3-line Russian OriginOS row");
+        check(!com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isToggleInSingleRowContainer(
+                        0, 2200, 420, 480, 560, 645, 2800),
+                "Single-row container guard rejects full-screen container (>35% height)");
+        check(!com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isToggleInSingleRowContainer(
+                        390, 770, 650, 710, 410, 490, 2800),
+                "Single-row container guard rejects switch far above the row label");
+        check(com.kaiserdev.geminitrigger.AutoStartAutomationEngine.matchesAutostartLabel("Автозапуск, отключено")
+                        && com.kaiserdev.geminitrigger.AutoStartAutomationEngine.matchesAutostartLabel("Автозапуск, вкл.")
+                        && !com.kaiserdev.geminitrigger.AutoStartAutomationEngine.matchesAutostartLabel("Отключить автозапуск"),
+                "Autostart matcher handles TalkBack state suffix while rejecting negative disable verbs");
+        check(com.kaiserdev.geminitrigger.AutoStartAutomationEngine.matchesAssociatedStartupLabel("Связанный запуск, отключено")
+                        && com.kaiserdev.geminitrigger.AutoStartAutomationEngine.matchesAssociatedStartupLabel("Косвенный запуск"),
+                "Associated startup matcher handles TalkBack state suffix and Vivo RU variants");
+        check(com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isTransientOverlayPackage("com.vivo.frameworkui")
+                        && com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isTransientOverlayPackage("com.vivo.island")
+                        && com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isTransientOverlayPackage("com.android.systemui")
+                        && !com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isTransientOverlayPackage("com.bbk.launcher2"),
+                "Transient Vivo overlay packages never abort Autostart batch while launcher navigation still aborts");
+        check(com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isAllowedPackage("com.android.permissioncontroller")
+                        && com.kaiserdev.geminitrigger.AutoStartAutomationEngine.isAllowedPackage("com.iqoo.powersaving"),
+                "PermissionController and iQOO PowerSaving are allowed during Autostart batch");
+        check(com.kaiserdev.geminitrigger.AutoStartAutomationEngine.matchesConfirmButtonText("Всё равно разрешить", true)
+                        && com.kaiserdev.geminitrigger.AutoStartAutomationEngine.matchesConfirmButtonText("Всё равно выключить", false)
+                        && !com.kaiserdev.geminitrigger.AutoStartAutomationEngine.matchesConfirmButtonText("Отмена", true),
+                "Confirm button matcher recognizes Vivo RU enable/disable dialog actions and rejects Cancel");
+
         System.out.println("ALL " + passed + " ASSERTIONS PASSED!");
     }
 }

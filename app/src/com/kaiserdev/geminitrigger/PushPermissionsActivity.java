@@ -1209,6 +1209,12 @@ public final class PushPermissionsActivity extends Activity {
                 L10n.translateTree(tvStatusBanner);
                 updateBottomButtons();
                 scanApps(false);
+                // Vivo PermissionManager can flush bg_start_up_apps asynchronously; perform one quiet follow-up audit.
+                mainHandler.postDelayed(() -> {
+                    if (!busy && !isFinishing() && !isDestroyed()) {
+                        scanApps(false);
+                    }
+                }, 1100L);
             }
         });
     }
