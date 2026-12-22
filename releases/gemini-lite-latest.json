@@ -1,0 +1,92 @@
+{
+  "versionCode": 126,
+  "versionName": "6.12.1-lite-by-kaiser",
+  "shortVersion": "6.12.1",
+  "apkUrl": "https://kaistudio.ru/dl/KaiAssist_Lite_v6.12.1.apk",
+  "apkSizeBytes": 953095,
+  "sha256": "d25bf7898c71604c988cf13e1b004a980953f8cb58f8aa4cdc3ff7767161dc82",
+  "releasedAt": "2026-12-22",
+  "studioNews": {
+    "revision": 2026122202,
+    "items": [
+      {
+        "date": "2026-12-22",
+        "action": "guide",
+        "ru": [
+          "KaiAssist 6.12.0 — бесплатно и без телеметрии",
+          "Все функции Full и Lite теперь полностью бесплатны и открыты для всех. Телеметрии нет вообще нигде — приложение работает полностью локально и ничего никуда не передаёт. Если захочется поддержать проект, нажмите на сердечко вверху экрана."
+        ],
+        "en": [
+          "KaiAssist 6.12.0 — 100% free & zero telemetry",
+          "All features in Full and Lite are now completely free for everyone. There is zero telemetry anywhere — the app runs locally on your device and transmits nothing about you. Optional support is always available via the heart icon."
+        ]
+      },
+      {
+        "date": "2026-12-22",
+        "action": "guide",
+        "ru": [
+          "KaiGuard следит за службой жестов",
+          "Откройте «Система → Работа в фоне → KaiGuard» и включите «Следить за отключением». Если доступ пропадёт, вы получите одно тихое уведомление, которое откроет спецвозможности Android. Решение о повторном включении остаётся за вами."
+        ],
+        "en": [
+          "KaiGuard watches the gesture service",
+          "Open System → Background activity → KaiGuard and enable Watch for switch changes. A single silent notification takes you to Android Accessibility if access is lost. You decide whether to turn it back on."
+        ]
+      },
+      {
+        "date": "2026-12-22",
+        "action": "gestures",
+        "ru": [
+          "Голосовой ввод в Gemini",
+          "Для голосового ввода выберите «Gemini с микрофоном» на удержание. Если окно открывается с задержкой, в разделе «Жесты → Настройка перехвата» можно подобрать паузы в миллисекундах или вернуть режим «Авто»."
+        ],
+        "en": [
+          "Voice input in Gemini",
+          "Choose Gemini with microphone for the long press to start voice input. Adjust the timing in milliseconds under Gestures → Assistant timing or switch back to Auto."
+        ]
+      },
+      {
+        "date": "2026-12-22",
+        "action": "gestures",
+        "ru": [
+          "Двойное нажатие в ColorOS",
+          "Если вместо поиска экран гаснет, откройте «Двойное нажатие кнопки питания» и проверьте кошелёк. Восстановление из прошивки доступно через Shizuku. Подробные шаги есть в разделе «Помощь» в гайде."
+        ],
+        "en": [
+          "Double press on ColorOS",
+          "If the screen turns off instead of opening search, open Double press power button and check Wallet. Shizuku can restore built-in components. See Help in the guide for details."
+        ]
+      },
+      {
+        "date": "2026-12-22",
+        "action": "badges",
+        "ru": [
+          "Счётчики и клоны приложений",
+          "На поддерживаемых рабочих столах OriginOS метки движутся вместе с иконками. Для проверки счётчика клона оставьте его уведомление в шторке и удерживайте название приложения в «Счётчики на иконках», чтобы указать точную подпись иконки."
+        ],
+        "en": [
+          "Icon badges and cloned apps",
+          "On supported OriginOS home screens, badges move with their icons as you swipe. To configure a cloned app badge, keep its notification in the shade and long-press the app name under Icon badges to enter its exact home screen label."
+        ]
+      },
+      {
+        "date": "2026-12-22",
+        "action": "none",
+        "ru": [
+          "Добровольная поддержка проекта",
+          "KaiAssist бесплатен и таким останется. Если хотите поддержать разработку, сервер обновлений и домен, нажмите на сердечко вверху приложения. Поддержка всегда добровольна."
+        ],
+        "en": [
+          "Optional project support",
+          "KaiAssist is free and will stay free. If you would like to support development, the update server, and the domain, tap the heart icon at the top of the app. Support is always optional."
+        ]
+      }
+    ]
+  },
+  "changelog": [
+    "Бесконечные столы. Исправили пропуск свайпа с паузой у края. Включить можно в разделе «Жесты» → «Бесконечные столы».",
+    "Убрали затемнение при перелистывании. Теперь переход между крайними столами показывает сам лаунчер OriginOS.",
+    "KaiAssist теперь полностью бесплатен и таким останется. Все функции вашей редакции доступны без ключа и подписки.",
+    "Если хотите помочь с оплатой сервера обновлений и продлением доменов, нажмите на сердечко в приложении. Донаты полностью добровольны. Спасибо всем, кто помогает проекту и делится отзывами!"
+  ]
+}

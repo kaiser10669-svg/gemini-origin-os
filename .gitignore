@@ -1,0 +1,47 @@
+# Gradle / Build
+.gradle/
+build/
+*.class
+*.dex
+obj/
+bin/
+__pycache__/
+*.pyc
+tools/__pycache__/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# OS & Debloat Backups
+Thumbs.db
+.DS_Store
+*.log
+installer/backups/
+build_temp/
+
+# Built APK release binaries & local R8 mapping files (NEVER push private mappings to public repo!)
+releases/*.apk
+releases/*.idsig
+releases/mapping_*.txt
+installer/*.apk
+server_kaistudio/dl/*.apk
+server_kaistudio/dl/*.idsig
+server_kaistudio/dl/mapping_*.txt
+
+# Private Server Internals, Keys, DBs & Large Models (NEVER commit!)
+server_private/
+server_kaistudio/PRIVATE_KEEP_SECRET/
+server_kaistudio/api/
+server_kaistudio/tools/
+server_kaistudio/dl/gemini-serve.php
+server_kaistudio/dl/*.onnx
+server_kaistudio/dl/kws/*.onnx
+*.pem
+*.jks
+*.keystore
+*.p12
+*release.properties
+*.sqlite
+*.sqlite3

@@ -1,0 +1,482 @@
+package com.kaiserdev.geminitrigger;
+
+import android.app.Activity;
+import android.app.KeyguardManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import com.kaiserdev.geminitrigger.drivers.OemDriverRegistry;
+import com.kaiserdev.geminitrigger.drivers.OemSettingsHelper;
+import java.io.PrintWriter;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class TriggerActivity extends Activity {
+
+    private static final ExecutorService SETTINGS_EXECUTOR = Executors.newSingleThreadExecutor();
+    private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
+    private static volatile long lastRoleRestoreMs = 0L;
+
+    private static volatile String lastLaunchState = "not_requested";
+    private static volatile boolean lastLaunchLocked = false;
+    private boolean launched = false;
+    private boolean pausedAfterLaunch = false;
+    private long lockscreenSessionStartMs = 0L;
+    private final Runnable lockscreenHoldWatcher = new Runnable() {
+        @Override
+        public void run() {
+            if (isFinishing() || isDestroyed()) {
+                return;
+            }
+            KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+            boolean stillLocked = km != null && km.isKeyguardLocked();
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
+            boolean screenOn = pm == null || pm.isInteractive();
+            long elapsed = android.os.SystemClock.elapsedRealtime() - lockscreenSessionStartMs;
+            boolean geminiActive = GeminiPowerService.isGoogleVoiceOrFloatyActiveNow();
+            if (!stillLocked || !screenOn || elapsed >= 45_000L || (!geminiActive && elapsed >= 1400L
+                    && !GeminiPowerService.waitingForLockedVoice())) {
+                finish();
+                overridePendingTransition(0, 0);
+                return;
+            }
+            MAIN_HANDLER.postDelayed(this, 450L);
+        }
+    };
+
+    public static void ensureSystemSettingsIfPermitted(final Context context) {
+        if (context == null) {
+            return;
+        }
+        final Context appCtx = context.getApplicationContext() != null
+                ? context.getApplicationContext()
+                : context;
+        if (!GeminiPowerService.isMasterEnabled(appCtx)) {
+            return;
+        }
+        SETTINGS_EXECUTOR.execute(new Runnable() {
+            @Override
+            public void run() {
+                applySystemSettingsSync(appCtx);
+            }
+        });
+    }
+
+    /**
+     * Temporarily restores neutral stock power-button / wakeup flags when Master Switch is paused,
+     * delegated to the active isolated OEM driver without touching foreign ROM keys.
+     */
+    public static void pauseSystemSettingsIfPermitted(final Context context) {
+        if (context == null) {
+            return;
+        }
+        final Context appCtx = context.getApplicationContext() != null
+                ? context.getApplicationContext()
+                : context;
+        SETTINGS_EXECUTOR.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if (appCtx.checkCallingOrSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
+                            != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        return;
+                    }
+                    OemDriverRegistry.getActiveDriver(appCtx).pausePowerKeySettings(appCtx);
+                } catch (Throwable ignored) {
+                }
+            }
+        });
+    }
+
+    private static void applySystemSettingsSync(Context context) {
+        try {
+            boolean canWriteSys = false;
+            try {
+                canWriteSys = Settings.System.canWrite(context);
+            } catch (Throwable ignored) {
+            }
+            // Isolated per-OEM restoration (Google VIS + allowlisted ROM power-key keys ONLY)
+            OemDriverRegistry.getActiveDriver(context).restoreVoiceInteractionAndPowerSettings(context, canWriteSys);
+            if (VoiceAssistInvoker.isGoogleVoiceInteractionActive(context)) {
+                String prevErr = VoiceAssistInvoker.getLastError();
+                if ("vis_not_google".equals(prevErr) || "vis_restore_rejected".equals(prevErr)) {
+                    VoiceAssistInvoker.setLastError("ok");
+                }
+            }
+            // A missing binding during boot or a package replacement is normal.
+            // Never toggle accessibility settings in response to lifecycle events.
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static void launchGeminiOverlay(Context context) {
+        launchGeminiOverlay(context, VoiceAssistInvoker.DEFAULT_INVOCATION_TYPE, VoiceAssistInvoker.DEFAULT_FLAGS);
+    }
+
+    public static void launchGeminiOverlay(Context context, int invocationType, int flags) {
+        launchGeminiOverlay(context, invocationType, flags, 0L);
+    }
+
+    static void launchCheckedVoice(Context context, long ticket) {
+        launchGeminiOverlay(context, VoiceAssistInvoker.DEFAULT_INVOCATION_TYPE,
+                VoiceAssistInvoker.DEFAULT_FLAGS, ticket);
+    }
+
+    private static void launchGeminiOverlay(Context context, int invocationType, int flags, long ticket) {
+        KeyguardManager km = (KeyguardManager) context.getSystemService(Context.KEYGUARD_SERVICE);
+        boolean isLocked = km != null && km.isKeyguardLocked();
+        lastLaunchLocked = isLocked;
+
+        // When screen is locked and called from background service, use TriggerActivity to wake & occlude keyguard
+        // Prefer active AccessibilityService context for Android 14-17 BAL exemption!
+        if (isLocked && !(context instanceof Activity)) {
+            GeminiPowerService.performHaptic(context);
+            Context launchCtx = (GeminiPowerService.instance != null) ? GeminiPowerService.instance : context;
+            try {
+                Intent bridge = new Intent(launchCtx, TriggerActivity.class);
+                bridge.putExtra("inv_type", invocationType);
+                bridge.putExtra("vis_flags", flags);
+                bridge.putExtra("already_haptic", true);
+                if (ticket != 0L) bridge.putExtra("power_voice_ticket", ticket);
+                bridge.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                launchCtx.startActivity(bridge);
+                lastLaunchState = "bridge_started";
+                return;
+            } catch (Throwable ignored) {
+            }
+        }
+
+        // Dispatch VoiceInteraction Binder IPC FIRST before Vibrator IPC for zero-millisecond launch latency!
+        launchGeminiIntentOnly(context, isLocked, invocationType, flags, ticket);
+        GeminiPowerService.notifyGeminiSessionStarted(ticket, isLocked);
+        GeminiPowerService.performHaptic(context);
+        LocalUsagePrefs.recordTriggerAsync(context);
+    }
+
+    public static void launchGeminiIntentOnly(Context context, boolean isLocked) {
+        launchGeminiIntentOnly(context, isLocked, VoiceAssistInvoker.DEFAULT_INVOCATION_TYPE, VoiceAssistInvoker.DEFAULT_FLAGS);
+    }
+
+    private static void tryRestoreAssistantRoleViaShizukuAsync(Context context) {
+        try {
+            if (!ShizukuHelper.hasPermission()) {
+                return;
+            }
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (lastRoleRestoreMs != 0L && (now - lastRoleRestoreMs) < 60_000L) {
+                return;
+            }
+            lastRoleRestoreMs = now;
+            final Context appCtx = context != null && context.getApplicationContext() != null
+                    ? context.getApplicationContext()
+                    : context;
+            SETTINGS_EXECUTOR.execute(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (ChatGptPowerSession.isChatGptService(appCtx)) return;
+                        String gsaVis = "com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService";
+                        ShizukuHelper.exec(appCtx, "cmd role add-role-holder --user 0 android.app.role.ASSISTANT com.google.android.googlequicksearchbox");
+                        ShizukuHelper.exec(appCtx, "settings put secure voice_interaction_service " + gsaVis);
+                        ShizukuHelper.exec(appCtx, "settings put secure assistant " + gsaVis);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static boolean restoreGoogleAssistantSettingsIfPermitted(Context context) {
+        if (context == null) {
+            return false;
+        }
+        try {
+            if (context.checkCallingOrSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                return false;
+            }
+            OemSettingsHelper.restoreBaseGoogleVis(context.getContentResolver());
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static void launchGeminiIntentOnly(final Context context, final boolean isLocked, final int invocationType, final int flags) {
+        launchGeminiIntentOnly(context, isLocked, invocationType, flags, 0L);
+    }
+
+    private static void launchGeminiIntentOnly(final Context context, final boolean isLocked,
+                                               final int invocationType, final int flags, final long ticket) {
+        // 0. Guard against OEM reset of voice_interaction_service back to Jovi/Breeno (prevents infinite loop!)
+        boolean googleVisActive = VoiceAssistInvoker.isGoogleVoiceInteractionActive(context);
+        if (!googleVisActive && !ChatGptPowerSession.isChatGptService(context)) {
+            boolean restored = restoreGoogleAssistantSettingsIfPermitted(context);
+            if (restored) {
+                googleVisActive = VoiceAssistInvoker.isGoogleVoiceInteractionActive(context);
+            }
+            if (!googleVisActive) {
+                VoiceAssistInvoker.setLastError(restored ? "vis_restore_rejected" : "vis_not_google");
+                tryRestoreAssistantRoleViaShizukuAsync(context);
+            }
+        }
+        if (googleVisActive) {
+            String prevErr = VoiceAssistInvoker.getLastError();
+            if ("vis_not_google".equals(prevErr) || "vis_restore_rejected".equals(prevErr)) {
+                VoiceAssistInvoker.setLastError("ok");
+            }
+        }
+
+        // 1. PRIMARY (Google App 17.80+ / Android 11-17): Native VoiceInteractionManagerService session!
+        if (googleVisActive) {
+            try {
+                if (VoiceAssistInvoker.invokeGeminiOverlay(context, isLocked, invocationType, flags)) {
+                    lastLaunchState = "vis_session_started";
+                    return;
+                }
+                // Cold-start retry after OEM sleep/Athena freeze: thaw Google and retry non-blockingly!
+                final Context appCtx = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+                VoiceAssistInvoker.warmForVoice(appCtx);
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    lastLaunchState = "vis_retry_scheduled";
+                    MAIN_HANDLER.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (ticket != 0L && !GeminiPowerService.allowDelayedGoogleRequest(ticket, isLocked)) return;
+                            if (VoiceAssistInvoker.invokeGeminiOverlay(appCtx, isLocked, invocationType,
+                                    ticket == 0L ? flags : PowerVoiceRetry.FLAGS)) {
+                                lastLaunchState = "vis_session_started_retry";
+                            } else {
+                                launchGeminiFallbacks(appCtx, isLocked);
+                            }
+                        }
+                    }, 95L);
+                    return;
+                }
+                try {
+                    Thread.sleep(90L);
+                } catch (InterruptedException ignored) {
+                }
+                if (VoiceAssistInvoker.invokeGeminiOverlay(appCtx, isLocked, invocationType, flags)) {
+                    lastLaunchState = "vis_session_started_retry";
+                    return;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
+        launchGeminiFallbacks(context, isLocked);
+    }
+
+    private static void launchGeminiFallbacks(Context context, boolean isLocked) {
+        String visErr = VoiceAssistInvoker.getLastError();
+
+        // 1b. Google Pixel / stock AOSP with WRITE_SECURE_SETTINGS where VIMS rejects 3rd-party showSessionFromSession
+        boolean isPixel = "google".equalsIgnoreCase(android.os.Build.BRAND)
+                || "google".equalsIgnoreCase(android.os.Build.MANUFACTURER);
+        boolean hasWriteSecure = false;
+        try {
+            hasWriteSecure = context.checkCallingOrSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        } catch (Throwable ignored) {
+        }
+        if (isPixel && hasWriteSecure && "returned_false".equals(visErr)) {
+            try {
+                Intent assist = new Intent(Intent.ACTION_ASSIST);
+                assist.setPackage("com.google.android.googlequicksearchbox");
+                assist.putExtra(Intent.EXTRA_ASSIST_PACKAGE, context.getPackageName());
+                Bundle assistCtx = new Bundle();
+                assistCtx.putBoolean("secure", isLocked);
+                assist.putExtra(Intent.EXTRA_ASSIST_CONTEXT, assistCtx);
+                assist.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                context.startActivity(assist);
+                lastLaunchState = "pixel_assist_intent";
+                return;
+            } catch (Throwable ignored) {
+            }
+        }
+
+        // 2. FALLBACK 1: Shizuku KEYCODE_ASSIST (219) if Shizuku permission is granted and Google is active VIS
+        try {
+            if (ShizukuHelper.hasPermission() && VoiceAssistInvoker.isGoogleVoiceInteractionActive(context)) {
+                SETTINGS_EXECUTOR.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (VoiceAssistInvoker.isGoogleVoiceInteractionActive(context)) {
+                            ShizukuHelper.exec("input keyevent 219");
+                        }
+                    }
+                });
+                lastLaunchState = "shizuku_assist_key";
+                return;
+            }
+        } catch (Throwable ignored) {
+        }
+
+        // 3. FALLBACK 2: Direct Google App VOICE_COMMAND / ASSIST (works even when VIS was reset or Google App 17.80+ dropped HandsFreeActivity)
+        try {
+            Intent voiceCmd = new Intent(Intent.ACTION_VOICE_COMMAND);
+            voiceCmd.setPackage("com.google.android.googlequicksearchbox");
+            voiceCmd.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            context.startActivity(voiceCmd);
+            lastLaunchState = "gsa_voice_command";
+            return;
+        } catch (Throwable ignored) {
+        }
+
+        // 4. FALLBACK 3: Legacy HandsFreeActivity (older Google App versions < 17.80)
+        try {
+            Intent intent = new Intent("android.speech.action.VOICE_SEARCH_HANDS_FREE");
+            intent.setComponent(new ComponentName(
+                    "com.google.android.googlequicksearchbox",
+                    "com.google.android.voicesearch.handsfree.HandsFreeActivity"
+            ));
+            intent.putExtra("android.speech.extra.SECURE", isLocked);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            context.startActivity(intent);
+            lastLaunchState = "hands_free_started";
+            return;
+        } catch (Throwable ignored) {
+        }
+
+        // 5. FALLBACK 4: Standalone Gemini app
+        try {
+            Intent fallback = new Intent(Intent.ACTION_MAIN);
+            fallback.setComponent(new ComponentName(
+                    "com.google.android.apps.bard",
+                    "com.google.android.apps.bard.shellapp.BardEntryPointActivity"
+            ));
+            fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            context.startActivity(fallback);
+            lastLaunchState = "bard_fallback_started";
+        } catch (Throwable ignored) {
+            lastLaunchState = "all_failed";
+        }
+    }
+
+    public static String getLastLaunchState() {
+        return lastLaunchState;
+    }
+
+    public static void dumpState(PrintWriter writer) {
+        writer.println("lastLaunchState=" + lastLaunchState);
+        writer.println("lastLaunchLocked=" + lastLaunchLocked);
+        writer.println("visLastError=" + VoiceAssistInvoker.getLastError());
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+        boolean isLocked = km != null && km.isKeyguardLocked();
+        Intent in = getIntent();
+        final boolean fromVoiceTile = in != null && in.getBooleanExtra("from_voice_tile", false);
+        final int invType = in != null
+                ? in.getIntExtra("inv_type", VoiceAssistInvoker.DEFAULT_INVOCATION_TYPE)
+                : VoiceAssistInvoker.DEFAULT_INVOCATION_TYPE;
+        final int flags = in != null
+                ? in.getIntExtra("vis_flags", VoiceAssistInvoker.DEFAULT_FLAGS)
+                : VoiceAssistInvoker.DEFAULT_FLAGS;
+
+        // FAST PATH (Unlocked): Finish immediately before creating a Surface (prevents 1s AssistStructure transition stall!)
+        if (!isLocked) {
+            launched = true;
+            finish();
+            overridePendingTransition(0, 0);
+            final Context appCtx = getApplicationContext();
+            MAIN_HANDLER.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (fromVoiceTile) {
+                        GeminiPowerService.launchVoiceShortcut(appCtx, "tile_voice");
+                    } else {
+                        launchGeminiOverlay(appCtx, invType, flags);
+                    }
+                }
+            }, 50L);
+            return;
+        }
+
+        // LOCKED PATH: Wake screen and show over keyguard
+        setShowWhenLocked(true);
+        setTurnScreenOn(true);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        MAIN_HANDLER.removeCallbacks(lockscreenHoldWatcher);
+        launched = false;
+        pausedAfterLaunch = false;
+    }
+
+    @Override
+    protected void onPostResume() {
+        super.onPostResume();
+        if (isFinishing()) {
+            return;
+        }
+        if (launched) {
+            if (pausedAfterLaunch) {
+                MAIN_HANDLER.removeCallbacks(lockscreenHoldWatcher);
+                finish();
+                overridePendingTransition(0, 0);
+            }
+            return;
+        }
+        launched = true;
+        pausedAfterLaunch = false;
+        lockscreenSessionStartMs = android.os.SystemClock.elapsedRealtime();
+        Intent in = getIntent();
+        final int invType = in != null
+                ? in.getIntExtra("inv_type", VoiceAssistInvoker.DEFAULT_INVOCATION_TYPE)
+                : VoiceAssistInvoker.DEFAULT_INVOCATION_TYPE;
+        final int flags = in != null
+                ? in.getIntExtra("vis_flags", VoiceAssistInvoker.DEFAULT_FLAGS)
+                : VoiceAssistInvoker.DEFAULT_FLAGS;
+
+        final boolean alreadyHaptic = in != null && in.getBooleanExtra("already_haptic", false);
+        if (!alreadyHaptic) {
+            GeminiPowerService.performHaptic(this);
+        }
+        lastLaunchLocked = true;
+        long ticket = in == null ? 0L : in.getLongExtra("power_voice_ticket", 0L);
+        GeminiPowerService.notifyGeminiSessionStarted(ticket, true);
+        launchGeminiIntentOnly(this, true, invType, flags, ticket);
+        long lockscreenFinishMs = OemDriverRegistry.getActiveConfig(this).lockscreenTimeoutMs;
+        MAIN_HANDLER.removeCallbacks(lockscreenHoldWatcher);
+        MAIN_HANDLER.postDelayed(lockscreenHoldWatcher, Math.max(lockscreenFinishMs, 1400L));
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        Intent intent = getIntent();
+        if (launched && intent != null) {
+            GeminiPowerService.onVoiceBridgePaused(intent.getLongExtra("power_voice_ticket", 0L));
+        }
+        if (launched && !isFinishing()) {
+            pausedAfterLaunch = true;
+            KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+            boolean stillLocked = km != null && km.isKeyguardLocked();
+            if (!stillLocked) {
+                MAIN_HANDLER.removeCallbacks(lockscreenHoldWatcher);
+                finish();
+                overridePendingTransition(0, 0);
+            }
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        MAIN_HANDLER.removeCallbacks(lockscreenHoldWatcher);
+        super.onDestroy();
+    }
+}

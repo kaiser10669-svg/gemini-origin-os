@@ -1,0 +1,43 @@
+{
+  "schema": 2,
+  "suiteName": "KAI Studio Smart AI Eraser Pro Suite",
+  "totalSizeBytes": 115457050,
+  "models": [
+    {
+      "id": "lama_pro",
+      "name": "LaMa FFC Pro Inpainter (2025)",
+      "file": "kaiser_lama_pro_2025.onnx",
+      "url": "https://kaistudio.ru/dl/kaiser_lama_pro_2025.onnx",
+      "sizeBytes": 92591623,
+      "sha256": "7df918ac3921d3daf0aae1d219776cf0dc4e4935f035af81841b40adcf74fdf2",
+      "license": "Apache-2.0 (Samsung AI / OpenCV Zoo)"
+    },
+    {
+      "id": "slimsam_enc",
+      "name": "SlimSAM-77 Smart Object Encoder (INT8)",
+      "file": "kaiser_slimsam_enc_q.onnx",
+      "url": "https://kaistudio.ru/dl/kaiser_slimsam_enc_q.onnx",
+      "sizeBytes": 8882165,
+      "sha256": "cce23c7b2e5d4f330932738fb67ba518e04b0d99ccdd1cccd22a7da4e01f2971",
+      "license": "Apache-2.0 (SlimSAM)"
+    },
+    {
+      "id": "slimsam_dec",
+      "name": "SlimSAM-77 Prompt & Mask Decoder (INT8)",
+      "file": "kaiser_slimsam_dec_q.onnx",
+      "url": "https://kaistudio.ru/dl/kaiser_slimsam_dec_q.onnx",
+      "sizeBytes": 4903810,
+      "sha256": "cb90b279f549d2cab7fd6e20c38522438c65d84bdcca3d2a764cff7d857fdce2",
+      "license": "Apache-2.0 (SlimSAM)"
+    },
+    {
+      "id": "yolox_people",
+      "name": "YOLOX-s Passers-by Detector (INT8)",
+      "file": "kaiser_yolox_people_int8.onnx",
+      "url": "https://kaistudio.ru/dl/kaiser_yolox_people_int8.onnx",
+      "sizeBytes": 9079452,
+      "sha256": "01a3b0f400b30bc1e45230e991b2e499ab42622485a330021947333fbaf03935",
+      "license": "Apache-2.0 (YOLOX / OpenCV Zoo)"
+    }
+  ]
+}

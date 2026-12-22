@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Public pages only. Regenerate and verify the QR when changing the DonationAlerts address. -->
+    <string name="author_support_url" translatable="false">https://pay.cloudtips.ru/p/3865c42d</string>
+    <string name="author_support_donationalerts_url" translatable="false">https://www.donationalerts.com/r/kaistudio</string>
+    <string name="author_support_title">Поблагодарить автора</string>
+    <string name="author_support_summary">CloudTips и DonationAlerts</string>
+    <string name="author_support_modal_title">Спасибо, что вы с нами</string>
+    <string name="author_support_body">KaiAssist бесплатен и таким останется. По вашим просьбам мы добавили способ поддержать проект из других стран.</string>
+    <string name="author_support_terms">Поддержка добровольна и не влияет на доступ к функциям. Спасибо за каждую идею и каждый отзыв!</string>
+    <string name="author_support_cloud_methods">СБП или банковская карта</string>
+    <string name="author_support_donationalerts_methods">Для карт зарубежных банков</string>
+    <string name="author_support_scan">Доступность оплаты зависит от страны и банка.</string>
+    <string name="author_support_qr_description">QR-код страницы KaiStudio на DonationAlerts</string>
+    <string name="author_support_telegram">Написать в Telegram @kaiStudi</string>
+    <string name="author_support_browser_missing">Для страницы благодарности нужен браузер. Установите или включите браузер и попробуйте снова.</string>
+</resources>

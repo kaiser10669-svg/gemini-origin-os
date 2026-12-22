@@ -1,0 +1,22 @@
+aurora_phone|Телефон|com.android.contacts com.google.android.dialer
+aurora_camera|Камера|com.android.camera com.android.camera2 com.google.android.GoogleCamera
+aurora_gallery|Галерея|com.vivo.gallery com.google.android.apps.photos
+aurora_browser|Браузер|com.vivo.browser com.android.chrome
+aurora_music|Музыка|com.android.bbkmusic com.google.android.apps.youtube.music
+aurora_weather|Погода|com.vivo.weather
+aurora_messages|Сообщения|com.android.mms com.google.android.apps.messaging
+aurora_clock|Часы|com.android.BBKClock com.google.android.deskclock
+aurora_files|Файлы|com.android.filemanager com.google.android.documentsui com.google.android.apps.nbu.files
+aurora_settings|Настройки|com.android.settings
+aurora_calendar|Календарь|com.bbk.calendar com.google.android.calendar
+aurora_calculator|Калькулятор|com.android.bbkcalculator com.google.android.calculator
+aurora_contacts|Контакты|com.android.contacts com.google.android.contacts
+aurora_voice|Диктофон|com.android.bbksoundrecorder
+aurora_store|Магазин|com.bbk.appstore com.android.vending
+aurora_theme|Темы|com.bbk.theme
+aurora_chat|ChatGPT|com.openai.chatgpt
+aurora_mail|Почта|com.vivo.email com.google.android.gm
+aurora_video|Видео|com.google.android.youtube
+aurora_maps|Карты|com.google.android.apps.maps
+aurora_kai|KaiAssist|com.kaiserdev.geminitrigger
+aurora_search|Поиск|com.kaiserdev.geminitrigger com.google.android.googlequicksearchbox

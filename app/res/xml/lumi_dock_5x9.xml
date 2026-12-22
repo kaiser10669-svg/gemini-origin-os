@@ -1,0 +1,7 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="310dp" android:minHeight="62dp"
+    android:minResizeWidth="250dp" android:minResizeHeight="54dp"
+    android:targetCellWidth="5" android:targetCellHeight="1"
+    android:updatePeriodMillis="0" android:resizeMode="horizontal|vertical"
+    android:initialLayout="@layout/lumi_dock_5x9" android:previewLayout="@layout/lumi_dock_5x9"
+    android:widgetCategory="home_screen" />

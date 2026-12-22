@@ -1,0 +1,56 @@
+#version 450
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=0,std430) readonly buffer Source { uint data[]; };
+layout(binding=1,std430) writeonly buffer Output { uint tile[]; };
+float mask(ivec2 d) {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy)+d;
+    if(any(lessThan(p,ivec2(0)))||any(greaterThan(p,ivec2(255)))) return 0.;
+    uint k=uint(p.x+p.y*256);
+    return dot(unpackUnorm4x8(data[gl_GlobalInvocationID.z*65537+1+k]),vec4(.25));
+}
+float sq(float a){return a*a;}
+float gauss(float d,float w){return exp(-sq(d/w));}
+float squircle(vec2 p) {
+    vec2 v=abs(p); vec2 q=v*v;
+    return pow(dot(q*q,v),.2);
+}
+void main() {
+    uint i=gl_GlobalInvocationID.z, j=gl_GlobalInvocationID.x+256*gl_GlobalInvocationID.y;
+    vec2 p=(vec2(gl_GlobalInvocationID.xy)+.5-128.)/126.;
+    float r=squircle(p);
+    float edge=1.-smoothstep(.995,1.005,r);
+    if(edge==0.){tile[i*65536+j]=0;return;}
+    // Fresnel reflections from two long soft lights along the edge of a thin lens.
+    vec2 n=normalize(sign(p)*p*p*p*p+vec2(.0001));
+    float l=dot(n,normalize(vec2(-.52,-.83)));
+    float s=pow(abs(l),4.);
+    float caustic=gauss(r-.962,.022)*(.25+.75*s);
+    float hair=gauss(r-.989,.009)*(.49+.51*abs(l));
+    float dip=gauss(r-.912,.049);
+    float spec=gauss(length((p+vec2(.43,1.68))*vec2(.59,1.))-.85,.17);
+    float bend=gauss(length((p-vec2(.44,2.1))*vec2(.48,1.))-1.28,.19);
+    float y=dot(p,vec2(.34,.81));
+    vec3 glass=mix(vec3(.60,.74,.92),vec3(.118,.198,.32),smoothstep(-1.3,.52,y));
+    glass=mix(glass,vec3(.62,.80,.98),.45*smoothstep(.22,1.,y));
+    glass+=vec3(.19,.16,.13)*spec+vec3(.15,.16,.24)*bend;
+    glass*=1.-.44*dip;
+    float alpha=.46+.14*abs(y)+.12*dip+.18*spec;
+    float glitter=clamp(hair+.67*caustic+.28*gauss(r-.949,.04)*smoothstep(.3,.9,l),0.,1.);
+    glass=mix(glass,vec3(.98,1.,1.),glitter);
+    alpha=mix(alpha,1.,glitter);
+    // White opal relief. Keep a distinct contact shadow even over pale wallpaper.
+    float soft=0.,contact=0.;
+    for(int y=-3;y<=3;y++) for(int x=-3;x<=3;x++) {
+        soft+=mask(ivec2(x*3,y*3-6));
+        contact+=mask(ivec2(x,y-3));
+    }
+    float shade=clamp((.55*soft+.30*contact)/49.,0.,1.);
+    glass=mix(glass,vec3(.022,.058,.13),shade);
+    alpha+=shade*(1.-alpha);
+    float bevel=mask(ivec2(1,2))-mask(ivec2(-1,-2));
+    float symbol=mask(ivec2(0));
+    vec3 opal=mix(vec3(1.),vec3(.817,.893,.997),smoothstep(-.4,.85,y));
+    opal+=vec3(.135,.119,.1)*bevel+.083*gauss(y+.22,.26);
+    vec3 col=mix(glass,opal,symbol);
+    tile[i*65536+j]=packUnorm4x8(vec4(clamp(col,0.,1.),edge*mix(alpha,.995,symbol)));
+}

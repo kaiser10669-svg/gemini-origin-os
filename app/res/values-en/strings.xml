@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">KaiAssist</string>
+    <string name="cts_name">Screen Search</string>
+    <string name="tile_name">Voice AI</string>
+    <string name="cts_tile_name">Screen Search</string>
+    <string name="master_tile_name">KaiAssist · Pause</string>
+    <string name="dns_tile_name">Private DNS</string>
+    <string name="ask_screen_tile_name">Ask Screen</string>
+    <string name="caffeine_tile_name">Caffeine</string>
+    <string name="mobile_net_tile_name">3G / 4G Network</string>
+    <string name="process_text_label">Ask AI</string>
+    <string name="share_label">Send to AI</string>
+    <string name="eraser_label">AI Studio · Eraser</string>
+    <string name="eraser_edit_label">AI Studio (Offline)</string>
+    <string name="a11y_name">KaiAssist · Gesture Service</string>
+    <string name="a11y_desc">Intercepts the power button (0.5 s) to launch your chosen AI assistant (Google Gemini, ChatGPT, Perplexity, Yandex Alice), provides 3 ways to trigger Circle to Search (double power press, double back tap, bottom bar hold), double hold for the power menu, and Vivo VTouch hook. Independent utility by KAI Studio (kaistudio.ru).</string>
+    <string name="widget_label">KaiAssist · Hub 4×1</string>
+    <string name="widget_desc">Glass quick-launch bar for Voice AI, Screen Search, AI Studio, and Master Pause switch.</string>
+    <string name="kbd_sub_ru">Russian (ЙЦУКЕН)</string>
+    <string name="kbd_sub_en">English (QWERTY)</string>
+</resources>

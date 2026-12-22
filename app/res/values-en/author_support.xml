@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="author_support_title">Thank the author</string>
+    <string name="author_support_summary">CloudTips and DonationAlerts</string>
+    <string name="author_support_modal_title">Thank you for being here</string>
+    <string name="author_support_body">KaiAssist is free and will stay free. At your request, we added an option to support the project from abroad.</string>
+    <string name="author_support_terms">Support is optional and does not affect access to features. Thanks for your ideas and feedback!</string>
+    <string name="author_support_cloud_methods">SBP or bank card</string>
+    <string name="author_support_donationalerts_methods">For cards issued outside Russia</string>
+    <string name="author_support_scan">Payment availability depends on your country and bank.</string>
+    <string name="author_support_qr_description">QR code for KaiStudio on DonationAlerts</string>
+    <string name="author_support_telegram">Message in Telegram @kaiStudi</string>
+    <string name="author_support_browser_missing">A browser is needed to open the page. Install or enable a browser and try again.</string>
+</resources>

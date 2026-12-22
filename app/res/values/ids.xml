@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item type="id" name="tag_l10n_last" />
+    <item type="id" name="tag_l10n_attached" />
+    <item type="id" name="tag_l10n_skip" />
+</resources>
