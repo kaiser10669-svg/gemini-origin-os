@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <integer name="current_release_items">1</integer>
+    <string-array name="release_notes">
+        <item>В разделе «Система» рядом с версией KaiAssist теперь указана редакция Full или Lite. Если обновление не загружается, подсказка поможет проверить соединение.</item>
+    </string-array>
+</resources>

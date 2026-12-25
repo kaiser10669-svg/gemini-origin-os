@@ -85,7 +85,7 @@ public class TriggerActivity extends Activity {
                             != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                         return;
                     }
-                    OemDriverRegistry.getActiveDriver(appCtx).pausePowerKeySettings(appCtx);
+                    if (RestoreScope.power(appCtx)) OemDriverRegistry.getActiveDriver(appCtx).pausePowerKeySettings(appCtx);
                 } catch (Throwable ignored) {
                 }
             }
@@ -178,7 +178,7 @@ public class TriggerActivity extends Activity {
                 @Override
                 public void run() {
                     try {
-                        if (ChatGptPowerSession.isChatGptService(appCtx)) return;
+                        if (!RestoreScope.google(appCtx) || ChatGptPowerSession.isChatGptService(appCtx)) return;
                         String gsaVis = "com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService";
                         ShizukuHelper.exec(appCtx, "cmd role add-role-holder --user 0 android.app.role.ASSISTANT com.google.android.googlequicksearchbox");
                         ShizukuHelper.exec(appCtx, "settings put secure voice_interaction_service " + gsaVis);
@@ -215,7 +215,7 @@ public class TriggerActivity extends Activity {
                                                final int invocationType, final int flags, final long ticket) {
         // 0. Guard against OEM reset of voice_interaction_service back to Jovi/Breeno (prevents infinite loop!)
         boolean googleVisActive = VoiceAssistInvoker.isGoogleVoiceInteractionActive(context);
-        if (!googleVisActive && !ChatGptPowerSession.isChatGptService(context)) {
+        if (!googleVisActive && RestoreScope.google(context) && !ChatGptPowerSession.isChatGptService(context)) {
             boolean restored = restoreGoogleAssistantSettingsIfPermitted(context);
             if (restored) {
                 googleVisActive = VoiceAssistInvoker.isGoogleVoiceInteractionActive(context);

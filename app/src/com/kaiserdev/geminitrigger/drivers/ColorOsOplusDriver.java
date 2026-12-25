@@ -484,7 +484,8 @@ public final class ColorOsOplusDriver implements OemInterceptionDriver {
     public void restoreVoiceInteractionAndPowerSettings(Context ctx, boolean includeSystemSettings) {
         if (ctx == null) return;
         ContentResolver cr = ctx.getContentResolver();
-        OemSettingsHelper.restoreBaseGoogleVis(cr);
+        if (com.kaiserdev.geminitrigger.RestoreScope.google(ctx)) OemSettingsHelper.restoreBaseGoogleVis(cr);
+        if (!com.kaiserdev.geminitrigger.RestoreScope.power(ctx)) return;
         OemSettingsHelper.putGlobalInt(cr, "power_button_long_press", 5);
         OemSettingsHelper.putSecureInt(cr, "long_press_power_key", 1);
         OemSettingsHelper.putSecureInt(cr, "key_long_press_power_enable", 1);

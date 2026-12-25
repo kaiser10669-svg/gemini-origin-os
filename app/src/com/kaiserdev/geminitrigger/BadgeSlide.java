@@ -8,7 +8,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Track one OriginOS workspace page during a gesture. Never read or dispatch touches. */
+/** Follow the launcher page or a moving icon. Never read or dispatch touches. */
 final class BadgeSlide {
     interface Listener {
         void position(float x);
@@ -22,6 +22,8 @@ final class BadgeSlide {
     private boolean running;
     private AccessibilityNodeInfo anchor;
     private final Rect home = new Rect();
+    private AccessibilityNodeInfo icon;
+    private final Rect iconHome = new Rect();
     private int width;
 
     BadgeSlide(Listener listener) {
@@ -35,25 +37,34 @@ final class BadgeSlide {
         running = false;
         if (anchor != null) anchor.recycle();
         anchor = null;
+        if (icon != null) icon.recycle();
+        icon = null;
     }
 
-    void bind(AccessibilityNodeInfo page, Rect bounds, int screenWidth) {
+    void bind(AccessibilityNodeInfo page, Rect bounds, AccessibilityNodeInfo app, Rect appBounds, int screenWidth) {
         reset();
-        if (page == null) return;
-        anchor = AccessibilityNodeInfo.obtain(page);
-        home.set(bounds);
+        if (page != null) {
+            anchor = AccessibilityNodeInfo.obtain(page);
+            home.set(bounds);
+        }
+        if (app != null) {
+            icon = AccessibilityNodeInfo.obtain(app);
+            iconHome.set(appBounds);
+        }
         width = screenWidth;
     }
 
     boolean start() {
-        if (anchor == null) return false;
+        if ((anchor == null && icon == null) || width <= 0) return false;
         if (running) return true;
         running = true;
         int token = ++generation;
-        AccessibilityNodeInfo page = AccessibilityNodeInfo.obtain(anchor);
+        AccessibilityNodeInfo page = anchor == null ? null : AccessibilityNodeInfo.obtain(anchor);
+        AccessibilityNodeInfo app = icon == null ? null : AccessibilityNodeInfo.obtain(icon);
+        Rect appStart = new Rect(iconHome);
         Rect initial = new Rect(home);
         int display = width;
-        WORKER.execute(() -> track(page, initial, display, token));
+        WORKER.execute(() -> track(page, initial, app, appStart, display, token));
         return true;
     }
 
@@ -79,6 +90,7 @@ final class BadgeSlide {
         private long changedAt;
         private float velocity;
         private float drawn;
+        private boolean moved;
 
         Motion(long start) { changedAt = start; }
 
@@ -88,6 +100,7 @@ final class BadgeSlide {
                 if (dt >= 35L) { velocity = 0f; drawn = x; }
                 return drawn;
             }
+            moved = true;
             int dx = x - last;
             changedAt = now;
             last = x;
@@ -107,25 +120,62 @@ final class BadgeSlide {
 
         boolean settled(long now, int width) {
             int snap = Math.round(last / (float) width);
-            return now - changedAt >= (last == 0 ? 190L : 80L)
+            // A slow drag may start well after ACTION_OUTSIDE. Once the grid
+            // has actually moved, a cancelled swipe can settle like any other.
+            return now - changedAt >= (moved ? 80L : 480L)
                     && Math.abs(last - snap * width) <= 4 + Math.abs(snap) * 2;
         }
     }
 
-    private void track(AccessibilityNodeInfo page, Rect start, int w, int token) {
+    static final int UNKNOWN = Integer.MIN_VALUE;
+
+    // A clipped edge is fine. A collapsed icon, recycled row or vertical
+    // transform cannot supply a reliable horizontal translation.
+    static int iconOffset(int left, int right, int top, int bottom, int baseLeft, int baseRight,
+                          int baseTop, int baseBottom, int width) {
+        if (right == left || baseRight <= baseLeft || !safeGeometry(top, bottom, baseTop, baseBottom,
+                left, right, baseLeft, baseRight, width)) return UNKNOWN;
+        return displacement(left, right, baseLeft, baseRight);
+    }
+
+    private static int sampleIcon(AccessibilityNodeInfo app, Rect base, Rect out, int w) {
+        if (app == null || !app.refresh()) return UNKNOWN;
+        app.getBoundsInScreen(out);
+        return iconOffset(out.left, out.right, out.top, out.bottom,
+                base.left, base.right, base.top, base.bottom, w);
+    }
+
+    private void track(AccessibilityNodeInfo page, Rect start, AccessibilityNodeInfo app,
+                       Rect appStart, int w, int token) {
         long began = SystemClock.uptimeMillis();
         Rect bounds = new Rect();
         Motion motion = new Motion(began);
         float drawn = 0;
         boolean valid = false;
+        boolean pageMoved = false, iconMoved = false;
         try {
             while (token == generation) {
+                long sampledAt = SystemClock.uptimeMillis();
+                if (sampledAt - began >= 2500L) break;
+                int x = UNKNOWN;
+                if (page != null && page.refresh()) {
+                    page.getBoundsInScreen(bounds);
+                    if (!safeGeometry(bounds.top, bounds.bottom, start.top, start.bottom,
+                            bounds.left, bounds.right, start.left, start.right, w)) break;
+                    x = displacement(bounds.left, bounds.right, start.left, start.right);
+                    pageMoved |= x != 0;
+                }
+                // Some launchers expose a stationary container while translating
+                // its children. Stop polling the extra node once the page moves.
+                if (!pageMoved && app != null) {
+                    int dx = sampleIcon(app, appStart, bounds, w);
+                    if (dx != UNKNOWN) {
+                        x = dx;
+                        iconMoved |= dx != 0;
+                    } else if (iconMoved) break; // do not jump back to a frozen container
+                }
+                if (x == UNKNOWN) break;
                 long t = SystemClock.uptimeMillis();
-                if (t - began >= 2500L || !page.refresh()) break;
-                page.getBoundsInScreen(bounds);
-                if (!safeGeometry(bounds.top, bounds.bottom, start.top, start.bottom,
-                        bounds.left, bounds.right, start.left, start.right, w)) break;
-                int x = displacement(bounds.left, bounds.right, start.left, start.right);
                 float px = motion.next(x, t, w);
                 if (px != drawn) {
                     drawn = px;
@@ -137,12 +187,14 @@ final class BadgeSlide {
                     valid = true;
                     break;
                 }
-                SystemClock.sleep(Math.max(2L, 10L - (SystemClock.uptimeMillis() - t)));
+                int interval = !pageMoved && !iconMoved && t - began > 120L ? 24 : 10;
+                SystemClock.sleep(Math.max(2L, interval - (SystemClock.uptimeMillis() - sampledAt)));
             }
         } catch (RuntimeException detached) {
             // The window can disappear between two samples.
         } finally {
-            page.recycle();
+            if (page != null) page.recycle();
+            if (app != null) app.recycle();
             boolean settled = valid;
             main.post(() -> {
                 if (token != generation) return;

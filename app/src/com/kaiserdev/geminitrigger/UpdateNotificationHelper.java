@@ -187,7 +187,7 @@ public final class UpdateNotificationHelper {
     }
 
     public static boolean shouldAutoOpenInAppPopup(Context context, long remoteCode) {
-        if (context == null || remoteCode <= 0L) {
+        if (!AppUpdateManager.isAutoCheckEnabled(context) || remoteCode <= 0L) {
             return false;
         }
         if (AppUpdateManager.isVersionSkipped(context, remoteCode)) {
@@ -248,7 +248,7 @@ public final class UpdateNotificationHelper {
                     .setContentText(L10n.tr("Как только выйдет новая версия KaiAssist, вы сразу получите такое уведомление."))
                     .setStyle(new Notification.BigTextStyle().bigText(
                             L10n.tr("Фоновая проверка включена (JobScheduler каждые 30 мин + при разблокировке экрана). "
-                                    + "Как только на kaistudio.ru выйдет обновление, телефон сам сообщит вам об этом.")))
+                                    + "Телефон сообщит, когда выйдет обновление.")))
                     .setContentIntent(pi)
                     .setAutoCancel(true)
                     .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -393,8 +393,27 @@ public final class UpdateNotificationHelper {
         });
     }
 
+    static void cancelScheduledChecks(Context context) {
+        cancelUpdateNotification(context);
+        try {
+            JobScheduler jobs = (JobScheduler) context.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+            if (jobs != null) jobs.cancel(UpdateCheckJobService.JOB_ID);
+        } catch (RuntimeException ignored) {}
+        try {
+            PendingIntent pending = PendingIntent.getBroadcast(context, 38109,
+                    new Intent(context, UpdateAlarmReceiver.class),
+                    PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+            if (pending != null) {
+                AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+                if (alarms != null) alarms.cancel(pending);
+                pending.cancel();
+            }
+        } catch (RuntimeException ignored) {}
+    }
+
     public static void schedulePeriodicAlarm(Context context) {
-        if (context == null) {
+        if (!AppUpdateManager.isAutoCheckEnabled(context)) {
+            if (context != null) cancelScheduledChecks(context);
             return;
         }
         Context appCtx = context.getApplicationContext();
@@ -436,9 +455,7 @@ public final class UpdateNotificationHelper {
 
     /** Arms the next Doze-friendly non-wakeup alarm (never wakes CPU/modem from overnight Deep Doze). */
     public static void scheduleNextAlarm(Context context, long delayMs) {
-        if (context == null) {
-            return;
-        }
+        if (!AppUpdateManager.isAutoCheckEnabled(context)) return;
         Context appCtx = context.getApplicationContext();
         try {
             AlarmManager am = (AlarmManager) appCtx.getSystemService(Context.ALARM_SERVICE);

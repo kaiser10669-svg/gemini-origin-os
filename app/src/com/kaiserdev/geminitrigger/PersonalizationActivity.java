@@ -23,7 +23,7 @@ import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
 /** A launcher can open the pack preview. External intents never select files or pin shortcuts. */
 public final class PersonalizationActivity extends Activity {
-    private static final int FONT = 1, IMAGE = 2, KBD_IMAGE = 3;
+    private static final int FONT = 1, IMAGE = 2;
     private static final int INK = 0xfff3f6ff, MUTED = 0xffb5c3de, ACCENT = 0xffa7dfff;
     private static final String VIVO_THEME = "com.bbk.theme", VIVO_HOME = "com.bbk.launcher2";
     private final ArrayList<Integer> icons = new ArrayList<>();
@@ -39,13 +39,12 @@ public final class PersonalizationActivity extends Activity {
     private boolean tuningOpen;
     private boolean shortcutOpen;
     private boolean launcherOpen;
-    private boolean kbdTuningOpen;
     private TextView transfer;
     private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
     static final String EXTRA_PAGE = "studio_page";
     static final String EXTRA_ANIME_PACK = "studio_anime";
-    static final int WALLPAPER = 0, ICONS = 1, LAYOUT = 2, KEYBOARD = 3, FONTS = 4;
-    private static final String[] TAB_NAMES = {"Обои","Значки","Экран","Клава","Шрифты"};
+    static final int WALLPAPER = 0, ICONS = 1, LAYOUT = 2, FONTS = 3;
+    private static final String[] TAB_NAMES = {"Обои","Значки","Экран","Шрифты"};
     private final TextView[] tabs = new TextView[TAB_NAMES.length];
     private android.content.SharedPreferences prefs;
     private StudioStyle style, exportedStyle;
@@ -104,7 +103,7 @@ public final class PersonalizationActivity extends Activity {
             }
         }
         if (state != null) {
-            page = state.getInt("page");
+            page = Math.max(WALLPAPER, Math.min(FONTS, state.getInt("page")));
             target = state.getParcelable("target");
             title = state.getString("title", "");
             finishMode = state.getInt("finish");
@@ -113,7 +112,6 @@ public final class PersonalizationActivity extends Activity {
             tuningOpen = state.getBoolean("tuningOpen", false);
             shortcutOpen = state.getBoolean("shortcutOpen", false);
             launcherOpen = state.getBoolean("launcherOpen", false);
-            kbdTuningOpen = state.getBoolean("kbdTuningOpen", false);
             shape = state.getInt("shape");
             if (state.getBoolean("changed")) markChanged();
         }
@@ -173,7 +171,6 @@ public final class PersonalizationActivity extends Activity {
         out.putBoolean("tuningOpen",tuningOpen);
         out.putBoolean("shortcutOpen",shortcutOpen);
         out.putBoolean("launcherOpen",launcherOpen);
-        out.putBoolean("kbdTuningOpen",kbdTuningOpen);
         out.putInt("shape",shape);
         out.putBoolean("changed", changed);
     }
@@ -249,7 +246,6 @@ public final class PersonalizationActivity extends Activity {
         if (page == WALLPAPER) showWallpaper();
         else if (page == ICONS) showIcons();
         else if (page == LAYOUT) showLayout();
-        else if (page == KEYBOARD) showKeyboard();
         else showFonts();
         scroll.scrollTo(0,0);
     }
@@ -706,7 +702,7 @@ public final class PersonalizationActivity extends Activity {
                 return;
             }
             updateCatalog();
-            if ((page == ICONS || page == LAYOUT || page == KEYBOARD) && !loading) refreshControls();
+            if ((page == ICONS || page == LAYOUT) && !loading) refreshControls();
         }
     };
 
@@ -719,23 +715,8 @@ public final class PersonalizationActivity extends Activity {
             pendingIconCacheRefresh = false;
             refreshOriginOsIconPackCache(false);
         }
-        if (pack.progress() >= 0 || page == ICONS || page == LAYOUT || page == KEYBOARD || pack.ready(this) || pack.installed(this)) {
+        if (pack.progress() >= 0 || page == ICONS || page == LAYOUT || pack.ready(this) || pack.installed(this)) {
             packState.run();
-        }
-    }
-
-    private boolean lastKbdEnabled, lastKbdSelected;
-
-    @Override public void onWindowFocusChanged(boolean hasFocus) {
-        super.onWindowFocusChanged(hasFocus);
-        if (hasFocus && page == KEYBOARD && !loading) {
-            boolean en = KaiKeyboardPrefs.isEnabled(this);
-            boolean sel = KaiKeyboardPrefs.isSelected(this);
-            if (en != lastKbdEnabled || sel != lastKbdSelected) {
-                lastKbdEnabled = en;
-                lastKbdSelected = sel;
-                refreshControls();
-            }
         }
     }
 
@@ -1393,144 +1374,6 @@ public final class PersonalizationActivity extends Activity {
         }
     }
 
-    private void showKeyboard() {
-        boolean enabled = KaiKeyboardPrefs.isEnabled(this);
-        boolean selected = KaiKeyboardPrefs.isSelected(this);
-        lastKbdEnabled = enabled;
-        lastKbdSelected = selected;
-        int curTheme = KaiKeyboardPrefs.theme(this);
-        int curHeight = KaiKeyboardPrefs.heightMode(this);
-        int curMascot = KaiKeyboardPrefs.mascotMode(this);
-        boolean numRow = KaiKeyboardPrefs.numberRow(this);
-        boolean haptic = KaiKeyboardPrefs.haptic(this);
-
-        // Card 1: Activation + Test Playground
-        LinearLayout setup = card();
-        setup.addView(label("KaiКлавиатура", 18, INK, true));
-        String statusText = selected
-                ? "✓ Активна и выбрана по умолчанию — можно печатать везде!"
-                : (enabled
-                ? "Включена в системе. Нажмите «2. Выбрать клавиатуру» ниже."
-                : "Русский ЙЦУКЕН + English QWERTY, эмодзи, каомодзи, курсор по пробелу и аниме-темы.");
-        TextView statusView = label(statusText, 13, selected ? 0xff7ef2b6 : MUTED, selected);
-        add(setup, statusView, 6);
-
-        LinearLayout stepRow = row();
-        stepRow.addView(action(enabled ? "✓ 1. Включена" : "1. Включить   ↗", !enabled,
-                () -> open(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))), weight());
-        stepRow.addView(new View(this), dp(8), 1);
-        stepRow.addView(action(selected ? "✓ 2. Выбрана" : "2. Выбрать", enabled && !selected, () -> {
-            android.view.inputmethod.InputMethodManager imm =
-                    (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-            if (imm != null) imm.showInputMethodPicker();
-        }), weight());
-        add(setup, stepRow, 12);
-
-        EditText sandbox = new EditText(this);
-        sandbox.setHint("Нажмите сюда, чтобы проверить KaiКлавиатуру…");
-        sandbox.setHintTextColor(MUTED);
-        sandbox.setTextColor(INK);
-        sandbox.setTextSize(14);
-        sandbox.setPadding(dp(12), dp(10), dp(12), dp(10));
-        sandbox.setBackground(surface(0x660b1120, 14));
-        sandbox.setSingleLine(false);
-        sandbox.setMaxLines(2);
-        add(setup, sandbox, 10);
-
-        // Live Interactive Keyboard Preview!
-        LinearLayout kbdCard = card();
-        kbdCard.addView(label("Оформление клавиатуры", 18, INK, true));
-        FrameLayout previewWrap = new FrameLayout(this);
-        previewWrap.setBackground(surface(0xff090e1a, 16));
-        previewWrap.setClipToOutline(true);
-        previewWrap.setPadding(dp(2), dp(2), dp(2), dp(2));
-        KaiKeyboardView livePreview = new KaiKeyboardView(this, true);
-        livePreview.setListener(new KaiKeyboardView.Listener() {
-            @Override public void onText(String text) {
-                sandbox.append(text);
-            }
-            @Override public void onBackspace() {
-                int len = sandbox.getText().length();
-                if (len > 0) sandbox.getText().delete(len - 1, len);
-            }
-            @Override public void onEnter() { sandbox.append("\n"); }
-            @Override public void onMoveCursor(int delta) {}
-            @Override public void onPaste() {}
-            @Override public void onOpenSettings() {}
-            @Override public void onShowImePicker() {}
-            @Override public void onHide() {}
-        });
-        previewWrap.addView(livePreview, MATCH_PARENT, WRAP_CONTENT);
-        add(kbdCard, previewWrap, 12);
-
-        // 6 Themes (2 rows of 3)
-        add(kbdCard, label("Тема", 12, MUTED, true), 12);
-        add(kbdCard, options(new String[]{"Liquid Glass", "Аниме", "Сакура"}, curTheme < 3 ? curTheme : -1, idx -> {
-            KaiKeyboardPrefs.setTheme(this, idx);
-            refreshControls();
-        }), 6);
-        add(kbdCard, options(new String[]{"Меха", "Шиноби", "Своё фото"}, curTheme >= 3 ? curTheme - 3 : -1, idx -> {
-            int next = idx + 3;
-            KaiKeyboardPrefs.setTheme(this, next);
-            if (next == KaiKeyboardPrefs.THEME_PHOTO && !KaiKeyboardPrefs.hasCustomPhoto(this)) {
-                pick(KBD_IMAGE);
-            } else {
-                refreshControls();
-            }
-        }), 6);
-
-        if (curTheme == KaiKeyboardPrefs.THEME_PHOTO || KaiKeyboardPrefs.hasCustomPhoto(this)) {
-            button(kbdCard, KaiKeyboardPrefs.hasCustomPhoto(this) ? "Сменить фото фона из галереи" : "Поставить своё фото на фон",
-                    curTheme == KaiKeyboardPrefs.THEME_PHOTO, () -> pick(KBD_IMAGE));
-        }
-
-        TextView kbdTuneBtn = action(kbdTuningOpen ? "Герой, высота и параметры  ▴" : "Герой, высота и параметры  ▾", false, () -> {
-            kbdTuningOpen = !kbdTuningOpen;
-            refreshControls();
-        });
-        kbdTuneBtn.setTextSize(13);
-        add(kbdCard, kbdTuneBtn, 10);
-
-        if (kbdTuningOpen) {
-            LinearLayout kbdTune = stack();
-            kbdTune.setPadding(dp(10), dp(10), dp(10), dp(10));
-            kbdTune.setBackground(surface(0x660b1120, 16));
-
-            // 10 Hero / Mascot Watermarks (2 rows of 5)
-            kbdTune.addView(label("Герой на фоне клавиатуры", 12, MUTED, true));
-            add(kbdTune, options(new String[]{"Авто", "Кошечка", "Кицунэ", "Зайка", "Ведьма"},
-                    curMascot < 5 ? curMascot : -1, idx -> {
-                        KaiKeyboardPrefs.setMascotMode(this, idx);
-                        refreshControls();
-                    }), 6);
-            add(kbdTune, options(new String[]{"Меха", "Пират", "Шиноби", "Самурай", "Нет"},
-                    curMascot >= 5 ? curMascot - 5 : -1, idx -> {
-                        KaiKeyboardPrefs.setMascotMode(this, idx + 5);
-                        refreshControls();
-                    }), 6);
-
-            // Height, Number Row, Haptic
-            add(kbdTune, label("Высота клавиш", 12, MUTED, true), 12);
-            add(kbdTune, options(KaiKeyboardPrefs.HEIGHT_NAMES, curHeight, idx -> {
-                KaiKeyboardPrefs.setHeightMode(this, idx);
-                refreshControls();
-            }), 6);
-
-            add(kbdTune, options(new String[]{"Цифровой ряд: вкл", "Без цифр"}, numRow ? 0 : 1, idx -> {
-                KaiKeyboardPrefs.setNumberRow(this, idx == 0);
-                refreshControls();
-            }), 8);
-
-            add(kbdTune, options(new String[]{"Вибрация: вкл", "Без вибрации"}, haptic ? 0 : 1, idx -> {
-                KaiKeyboardPrefs.setHaptic(this, idx == 0);
-                refreshControls();
-            }), 6);
-
-            note(kbdTune, "Фишки: свайп по пробелу двигает курсор · удержание «е» = «ё», «ь» = «ъ» · удержание 🌐 открывает выбор клавиатуры · кнопка 🎨 меняет тему прямо во время печати.");
-            add(kbdCard, kbdTune, 8);
-        }
-    }
-
     private void showFonts() {
         LinearLayout app = card();
         app.addView(label("Шрифт KaiAssist",18,INK,true));
@@ -1616,27 +1459,9 @@ public final class PersonalizationActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request,result,data);
-        if ((request != FONT && request != IMAGE && request != KBD_IMAGE) || result != RESULT_OK || data == null || loading) return;
+        if ((request != FONT && request != IMAGE) || result != RESULT_OK || data == null || loading) return;
         Uri uri = data.getData();
         if (uri == null || !"content".equals(uri.getScheme())) { tell("Не удалось открыть файл"); return; }
-        if (request == KBD_IMAGE) {
-            loading = true;
-            new Thread(() -> {
-                boolean ok = KaiKeyboardPrefs.saveCustomPhoto(this, uri);
-                runOnUiThread(() -> {
-                    loading = false;
-                    if (isDestroyed() || isFinishing()) return;
-                    if (ok) {
-                        KaiKeyboardPrefs.setTheme(this, KaiKeyboardPrefs.THEME_PHOTO);
-                        render();
-                        tell("Фото установлено на фон клавиатуры");
-                    } else {
-                        tell("Выберите другую картинку");
-                    }
-                });
-            }, "KaiKbdPhoto").start();
-            return;
-        }
         loading = true;
         body.setVisibility(View.GONE);
         ProgressBar spinner = new ProgressBar(this);

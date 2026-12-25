@@ -12,6 +12,5 @@
     <string name="author_support_donationalerts_methods">Для карт зарубежных банков</string>
     <string name="author_support_scan">Доступность оплаты зависит от страны и банка.</string>
     <string name="author_support_qr_description">QR-код страницы KaiStudio на DonationAlerts</string>
-    <string name="author_support_telegram">Написать в Telegram @kaiStudi</string>
     <string name="author_support_browser_missing">Для страницы благодарности нужен браузер. Установите или включите браузер и попробуйте снова.</string>
 </resources>

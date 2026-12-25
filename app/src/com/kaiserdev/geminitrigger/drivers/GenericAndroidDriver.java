@@ -192,7 +192,8 @@ public final class GenericAndroidDriver implements OemInterceptionDriver {
     public void restoreVoiceInteractionAndPowerSettings(Context ctx, boolean includeSystemSettings) {
         if (ctx == null) return;
         ContentResolver cr = ctx.getContentResolver();
-        OemSettingsHelper.restoreBaseGoogleVis(cr);
+        if (com.kaiserdev.geminitrigger.RestoreScope.google(ctx)) OemSettingsHelper.restoreBaseGoogleVis(cr);
+        if (!com.kaiserdev.geminitrigger.RestoreScope.power(ctx)) return;
         OemSettingsHelper.putGlobalInt(cr, "power_button_long_press", 5);
     }
 

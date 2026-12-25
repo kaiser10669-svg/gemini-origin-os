@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <integer name="current_release_items">1</integer>
+    <string-array name="release_notes">
+        <item>В Lite встроенной клавиатуры и раньше не было. Менять способ ввода не нужно. Обновили подсказки и справку.</item>
+    </string-array>
+</resources>

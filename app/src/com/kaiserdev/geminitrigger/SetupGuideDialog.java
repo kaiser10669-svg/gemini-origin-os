@@ -462,7 +462,7 @@ public final class SetupGuideDialog {
                 "Системные права",
                 step3Ok ? "Настроено" : (d.hasWriteSecure ? "Проверьте Google" : "Нет доступа"),
                 step3Ok ? EliteUiComponents.COL_LED_GREEN : (d.hasWriteSecure ? EliteUiComponents.COL_ACCENT : EliteUiComponents.COL_LED_AMBER),
-                "Автонастройка выдаёт право WRITE_SECURE_SETTINGS и сохраняет выбранную службу ChatGPT. Действие кнопки питания выбирается отдельно в KaiAssist.",
+                "Отметьте нужные действия в настройке Shizuku. Подключение само по себе ничего не применяет.",
                 s3Btns
         ));
 
@@ -635,8 +635,9 @@ public final class SetupGuideDialog {
         } else {
             status = "Есть доступ";
             ctaLabel = "Настроить";
-            detail = "KaiAssist включит службу жестов, настроит системные права и вызов ассистента.";
+            detail = "Выберите, какие права и действия настроить. Снятая галочка не отзывает ранее выданное разрешение.";
         }
+        ctaLabel = "Выбрать действия";
         boolean primaryCta = !done;
         LinearLayout btnRow = createBtnRow(activity, dp);
         btnRow.addView(createSmallPill(activity, dp, ctaLabel, primaryCta, new View.OnClickListener() {
@@ -658,7 +659,7 @@ public final class SetupGuideDialog {
                 }
             }));
         }
-        return createStepCard(activity, dp, "1", "Автонастройка Shizuku", status,
+        return createStepCard(activity, dp, "1", "Настройка Shizuku", status,
                 done ? EliteUiComponents.COL_LED_GREEN : EliteUiComponents.COL_LED_AMBER, detail, btnRow);
     }
 
@@ -806,8 +807,10 @@ public final class SetupGuideDialog {
 
         col.addView(createGuideNoteCard(activity, dp, "Не приходят уведомления мессенджеров и банков",
                 "Откройте «Пуши и права» на Главной, отметьте нужные приложения и нажмите «Разблокировать» (через Shizuku или кнопкой «ADB» / скриптом Fix_Push_Notifications.bat на ПК). Дополнительно включите фирменный тумблер по кнопке «Автозапуск» внутри экрана."));
-        col.addView(createGuideNoteCard(activity, dp, "Как поставить аниме-значки на весь рабочий стол и KaiКлавиатуру?",
-                "На Главной откройте «Студия стиля». Во вкладке «Значки → Аниме» установите встроенный офлайн-набор и выберите его в «Значках OriginOS → Стиль». Во вкладке «Клава» включите и выберите системную KaiКлавиатуру в два нажатия."));
+        if (!BuildFlavor.IS_LITE) {
+            col.addView(createGuideNoteCard(activity, dp, "Как поставить аниме-значки на весь рабочий стол?",
+                    "Откройте «Студию стиля» и выберите «Значки → Аниме». Установите встроенный набор и выберите его в «Значках OriginOS → Стиль»."));
+        }
         col.addView(createGuideNoteCard(activity, dp, "Как переключить язык приложения на английский?",
                 "Откройте вкладку «Система» → «Язык и о приложении» → «Language / Язык» и выберите Русский (по умолчанию) или English."));
         col.addView(createGuideNoteCard(activity, dp, "Как вызвать ChatGPT вместо Gemini?",

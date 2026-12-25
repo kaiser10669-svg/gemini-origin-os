@@ -1,5 +1,6 @@
 package com.kaiserdev.geminitrigger.drivers.profile;
 
+import com.kaiserdev.geminitrigger.UpdateConsent;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Handler;
@@ -282,6 +283,10 @@ public final class RemoteProfileManager {
     public static void syncIfDueAsync(final Context context, final boolean forceManual, final SyncCallback callback) {
         if (context == null) return;
         final Context appCtx = context.getApplicationContext();
+        if (!UpdateConsent.permits(appCtx, forceManual)) {
+            postCallback(callback, false, null, "Сетевые обновления выключены");
+            return;
+        }
         EXEC.execute(new Runnable() {
             @Override
             public void run() {
@@ -319,11 +324,17 @@ public final class RemoteProfileManager {
                     conn.setReadTimeout(READ_TIMEOUT_MS);
                     conn.setUseCaches(false);
                     conn.setRequestProperty("Accept", "application/json");
+                    // The platform default can include model and build information.
+                    conn.setRequestProperty("User-Agent", "KaiAssist-Profiles/1");
                     String etag = sp.getString(KEY_ETAG, "");
                     if (!etag.isEmpty() && getCacheFile(appCtx).exists()) {
                         conn.setRequestProperty("If-None-Match", etag);
                     }
 
+                    if (!UpdateConsent.begin(appCtx, conn, forceManual)) {
+                        postCallback(callback, false, null, "Сетевые обновления выключены");
+                        return;
+                    }
                     int code = conn.getResponseCode();
                     if (code == HttpURLConnection.HTTP_NOT_MODIFIED && !etag.isEmpty()
                             && getCacheFile(appCtx).isFile()) {
@@ -348,6 +359,10 @@ public final class RemoteProfileManager {
                         return;
                     }
 
+                    if (!UpdateConsent.current(conn)) {
+                        postCallback(callback, false, null, "Сетевые обновления выключены");
+                        return;
+                    }
                     // Strict validation BEFORE touching cache
                     ProfileMerger.parseAndValidateRoot(body);
 
@@ -370,6 +385,7 @@ public final class RemoteProfileManager {
                 } finally {
                     if (conn != null) {
                         try {
+                            UpdateConsent.end(conn);
                             conn.disconnect();
                         } catch (Throwable ignored) {
                         }

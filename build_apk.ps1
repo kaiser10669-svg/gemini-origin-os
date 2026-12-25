@@ -63,13 +63,18 @@ $effectiveResDir = "$repoRoot\app\res"
 $effectiveAssetsDir = "$repoRoot\app\assets"
 $effectiveManifest = $manifestPath
 if ($Lite) {
-    Write-Host "0. Staging Lite resources, assets & manifest (stripping ONNX / AI Studio / Style Studio / Keyboard / Videos)..."
+    Write-Host "0. Staging Lite resources, assets & manifest (stripping ONNX / AI Studio / Style Studio / Videos)..."
     $effectiveResDir = "$outDir\lite_res"
     $effectiveAssetsDir = "$outDir\lite_assets"
     Copy-Item -Recurse -Force "$repoRoot\app\res" $effectiveResDir
     Copy-Item -Recurse -Force "$repoRoot\app\assets" $effectiveAssetsDir
 
-    # Remove heavy non-Lite packs, videos, icon-pack PNGs/WebPs, widgets, keyboard XML
+    # Some releases have different migration advice in Full and Lite.
+    $liteNotes = "$repoRoot\app\lite-notes\$shortVer.xml"
+    if (Test-Path -LiteralPath $liteNotes) {
+        Copy-Item -LiteralPath $liteNotes -Destination "$effectiveResDir\values\release_notes.xml" -Force
+    }
+    # Remove heavy non-Lite packs, videos, icon-pack PNGs/WebPs, widgets
     if (Test-Path "$effectiveAssetsDir\packs") { Remove-Item -Recurse -Force "$effectiveAssetsDir\packs" }
     foreach ($rmGlob in @(
         "$effectiveResDir\font\manrope_*.ttf",
@@ -96,8 +101,7 @@ if ($Lite) {
         "$effectiveResDir\layout\lumi_*.xml",
         "$effectiveResDir\xml\lumi_*.xml",
         "$effectiveResDir\xml\appfilter.xml",
-        "$effectiveResDir\xml\drawable.xml",
-        "$effectiveResDir\xml\kai_keyboard_method.xml"
+        "$effectiveResDir\xml\drawable.xml"
     )) {
         Get-Item -Path $rmGlob -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
     }
@@ -122,7 +126,6 @@ if ($Lite) {
     $liteMan = [regex]::Replace($liteMan, '(?s)<activity\s+android:name="\.AiEraserActivity".*?</activity>', '')
     $liteMan = [regex]::Replace($liteMan, '(?s)<service\s+android:name="\.ModelDownloadService"[^>]*/>', '')
     $liteMan = [regex]::Replace($liteMan, '(?s)<service\s+android:name="\.WakeWordService"[^>]*/>', '')
-    $liteMan = [regex]::Replace($liteMan, '(?s)<service\s+android:name="\.KaiKeyboardService".*?</service>', '')
     $liteMan = [regex]::Replace($liteMan, '(?s)<service\s+android:name="\.DnsToggleTileService".*?</service>', '')
     $liteMan = [regex]::Replace($liteMan, '(?s)<service\s+android:name="\.CaffeineTileService".*?</service>', '')
     $liteMan = [regex]::Replace($liteMan, '(?s)<receiver\s+android:name="\.GlassHome[^"]*".*?</receiver>', '')
@@ -308,7 +311,7 @@ public class PersonalizationActivity extends android.app.Activity {
     public static final int WALLPAPER = 0;
     public static final int ICONS = 1;
     public static final int LAYOUT = 2;
-    public static final int KEYBOARD = 3;
+    public static final int FONTS = 3;
 }
 '@ | Set-Content -Path "$liteSrc\PersonalizationActivity.java" -Encoding ASCII
     @'
@@ -347,7 +350,6 @@ public final class LocalCrashLog {
         'StudioMedia.java', 'StudioPreview.java', 'StudioStyle.java',
         'AnimeChibiPack.java', 'ExternalIconPack.java', 'IconPack.java',
         'IconRecipe.java', 'GlassHome.java', 'HomeGrid.java',
-        'KaiKeyboardPrefs.java', 'KaiKeyboardService.java', 'KaiKeyboardView.java',
         'CustomWakeWordEngine.java', 'WakeWordService.java'
     )
     $repoJava = @(Get-ChildItem -Path "$repoRoot\app\src" -Recurse -Filter "*.java" | Where-Object { $liteExclude -notcontains $_.Name } | Select-Object -ExpandProperty FullName)
@@ -487,7 +489,7 @@ if (Test-Path "$outDir\mapping.txt") {
 $apkBytes = (Get-Item $apkRelease).Length
 $apkMb = [math]::Round($apkBytes / 1MB, 2)
 $apkSha256 = (Get-FileHash -Path $apkRelease -Algorithm SHA256).Hash.ToLowerInvariant()
-$releaseNotes = [xml](Get-Content -LiteralPath "$repoRoot\app\res\values\release_notes.xml" -Raw -Encoding UTF8)
+$releaseNotes = [xml](Get-Content -LiteralPath "$effectiveResDir\values\release_notes.xml" -Raw -Encoding UTF8)
 # Send only this release's entries, even if an archive is appended to the resource.
 $noteCount = [int]$releaseNotes.SelectSingleNode("/resources/integer[@name='current_release_items']").InnerText
 $noteItems = $releaseNotes.SelectNodes("/resources/string-array[@name='release_notes']/item")

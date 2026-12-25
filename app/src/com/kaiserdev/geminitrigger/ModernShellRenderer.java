@@ -1163,7 +1163,7 @@ public final class ModernShellRenderer {
         titleCol.addView(tvTitle);
 
         TextView tvSub = new TextView(activity);
-        tvSub.setText("73 аниме-значка · Клавиатура · Ультра S");
+        tvSub.setText("73 аниме-значка · Шрифты · Ультра S");
         AppTypography.applyBody(tvSub);
         tvSub.setTextColor(EliteUiComponents.COL_SECONDARY);
         tvSub.setSingleLine(true);
@@ -1253,16 +1253,16 @@ public final class ModernShellRenderer {
         }
         drawer.addView(previewTray);
 
-        // 4 Quick-Jump Deep-Link Pills: Аниме 73 | Клава | Экран | Обои
+        // 4 Quick-Jump Deep-Link Pills: Аниме 73 | Шрифты | Экран | Обои
         LinearLayout navRow = new LinearLayout(activity);
         navRow.setOrientation(LinearLayout.HORIZONTAL);
         navRow.setLayoutParams(new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dpInt(dp, 36)));
 
-        String[] labels = new String[]{"Аниме 73", "Клава", "Экран", "Обои"};
+        String[] labels = new String[]{"Аниме 73", "Шрифты", "Экран", "Обои"};
         int[] pages = new int[]{
                 PersonalizationActivity.ICONS,
-                PersonalizationActivity.KEYBOARD,
+                PersonalizationActivity.FONTS,
                 PersonalizationActivity.LAYOUT,
                 PersonalizationActivity.WALLPAPER
         };

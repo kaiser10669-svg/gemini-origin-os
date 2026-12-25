@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; form-action 'none'; base-uri 'none'">
+  <title>KaiAssist 6.12.6 — бесплатная локальная утилита без телеметрии · KAI Studio</title>
+  <meta name="description" content="KaiAssist 6.12.6 для Android (Full и Lite): Бесплатно, без телеметрии. Управление доступом и выборочная настройка Shizuku. Размеры APK, SHA-256 и отпечаток сертификата KAI Studio.">
+  <link rel="canonical" href="https://kaistudio.ru/products/kaiassist.html">
+  <link rel="icon" href="/favicon.ico">
+  <link rel="stylesheet" href="/guide/kaiassist/handbook-1217.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="/">KAI STUDIO</a>
+  <a href="/guide/kaiassist/">Руководство KaiAssist →</a>
+</header>
+<main>
+  <div class="intro">
+    <div class="eyebrow">Выпуск от 24 декабря 2026 г. · Android 11+ · Бесплатно · Без регистрации</div>
+    <h1>KaiAssist 6.12.6</h1>
+    <p class="lead">Независимая полностью бесплатная утилита KAI Studio для настройки жестов, голосового запуска, уведомлений, Суперкармана и локальных AI-инструментов на OriginOS и ColorOS.</p>
+    <p>Обе редакции полностью бесплатны, используют пакет <code>com.kaiserdev.geminitrigger</code> и код версии 131. Выберите нужную редакцию — файл загружается только по нажатию на ссылку.</p>
+    <p><strong>Точки в цвет иконок.</strong> Откройте «Главная → Счётчики на иконках → Вид счётчиков → Точка». Пример появится сразу. Выключите «В цвет иконки», если предпочитаете красные точки.</p>
+    <p><strong>Управление доступом.</strong> В разделе «Система → Приватность и разрешения» можно проверить доступ и узнать, как его отозвать. В настройке Shizuku вы сами выбираете действия и подтверждаете список. <a href="/guide/kaiassist/#permissions">Как это работает</a></p>
+    <aside><strong>Перед обновлением Full.</strong> В 6.12.2 убрали встроенную клавиатуру KaiAssist. Если вы ею пользуетесь, сначала выберите другую клавиатуру в настройках Android и проверьте, что можете набрать текст. В Lite менять способ ввода не нужно.</aside>
+    <p>С версии 6.12.5 KaiAssist проверяет обновления, получает новости и профили совместимости только с вашего разрешения. Выбор можно изменить в разделе «Система → Приватность и разрешения → Обновления и профили». В этих запросах нет ID установки, статистики и журнала жестов. <a href="/legal/gemini/privacy">Подробнее о сетевых запросах</a>.</p>
+    <aside><strong>Все функции бесплатны навсегда.</strong> Если приложение оказалось полезным и вы хотите поддержать развитие проекта, оплату сервера обновлений и домена — в приложении доступна кнопка добровольной благодарности (иконка сердечка в шапке приложения). Поддержка всегда добровольна и не влияет на функциональность.</aside>
+    <a href="/guide/kaiassist/#permissions">Какие разрешения могут потребоваться</a>
+  </div>
+  <div class="pair">
+    <section class="version">
+      <span class="eyebrow">15 996 705 байт · arm64-v8a</span>
+      <h2>Full</h2>
+      <p>Жесты, круговой переход рабочих столов, уведомления и счётчики, Суперкарман, KaiGuard, голосовой запуск «Привет Кай» со своей фразой, Студия стиля и локальная AI-Фотостудия.</p>
+      <span class="meta">SHA-256 файла</span>
+      <code class="sum">5c39f4e8309bd424bab2ee5a1fd13ac3ecb4489f5c92cb82ba0cc2faf2f1ddfe</code>
+      <a class="apk" download href="/dl/Gemini_by_kaiser_v6.12.6.apk">Скачать Full · APK 16,0 МБ</a>
+    </section>
+    <section class="version">
+      <span class="eyebrow">969 479 байт · Android</span>
+      <h2>Lite</h2>
+      <p>Жесты, круговой переход рабочих столов, уведомления, счётчики на иконках, Суперкарман, KaiGuard и запуск Hi Jovi на совместимых устройствах. Компактная сборка без модулей фото и оформления.</p>
+      <span class="meta">SHA-256 файла</span>
+      <code class="sum">7613b52ceaaf9ec35652844cb48169639ef40b7f55ba768a4feaf88c148878b0</code>
+      <a class="apk" download href="/dl/KaiAssist_Lite_v6.12.6.apk">Скачать Lite · APK 969 КБ</a>
+    </section>
+  </div>
+  <article>
+    <h2>Как проверить файл</h2>
+    <p>Имя файла Full начинается с <code>Gemini_by_kaiser</code> по историческим причинам. Издатель обеих редакций — KAI Studio. Приложение не является продуктом Google или производителя телефона.</p>
+    <p>Сравните SHA-256 загруженного файла со значением для своей редакции. Для проверки подписи через Android SDK Build Tools используйте <code>apksigner verify --print-certs</code> с путём к APK. Отпечаток SHA-256 сертификата для обеих редакций 6.12.6 одинаковый:</p>
+    <code class="sum">f891954c8527fc324d21ce02f67dbd2d9a5a64eeb4d0c49d53d41153b0d81d07</code>
+    <p>При расхождении значений или предупреждении защиты остановите установку. Совпадение контрольной суммы означает, что файл соответствует опубликованной сборке. Подпись проверяйте отдельно.</p>
+    <p class="links"><a href="/legal/gemini/privacy">Конфиденциальность</a><a href="/legal/gemini/terms">Условия</a><a href="https://github.com/kaiser10669-svg/gemini-origin-os" rel="noreferrer">Репозиторий проекта на GitHub</a></p>
+  </article>
+</main>
+<footer><span>KAI Studio · Поддержка</span><a href="mailto:kai.studio@yandex.ru">kai.studio@yandex.ru</a></footer>
+</body>
+</html>

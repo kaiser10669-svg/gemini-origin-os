@@ -96,6 +96,9 @@ public final class IconBadgesActivity extends Activity {
     private LinearLayout stylePanel;
     private LinearLayout styleChipsRow;
     private View showZeroRow;
+    private View dotColorRow;
+    private LinearLayout dotPreview;
+    private String previewKey = "";
 
     private final IconBadgeEngine.CountChangeListener countListener = new IconBadgeEngine.CountChangeListener() {
         @Override
@@ -251,7 +254,7 @@ public final class IconBadgesActivity extends Activity {
         mTexts.addView(mTitle);
 
         masterSubText = new TextView(this);
-        masterSubText.setText("Показывает цифры на иконках рабочего стола (0% в простое)");
+        masterSubText.setText("Показывает цифры или точки на иконках рабочего стола");
         masterSubText.setTextColor(COL_SUB);
         masterSubText.setTextSize(12.5f);
         LinearLayout.LayoutParams msLp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
@@ -436,6 +439,7 @@ public final class IconBadgesActivity extends Activity {
             public void onClick(View v) {
                 styleExpanded = !styleExpanded;
                 stylePanel.setVisibility(styleExpanded ? View.VISIBLE : View.GONE);
+                refreshDotPreview();
                 styleHeaderBtn.setText(styleExpanded ? "Вид счётчиков  ▴" : "Вид счётчиков  ▾");
             }
         });
@@ -457,6 +461,19 @@ public final class IconBadgesActivity extends Activity {
                     sw.setOnCheckedChangeListener((button, checked) -> IconBadgeEngine.setShowZero(this, checked));
                 });
         stylePanel.addView(showZeroRow);
+        dotColorRow = makeSwitchRow("В цвет иконки",
+                "Подбираем мягкий оттенок для каждого приложения. Выключите, чтобы вернуть красную точку.",
+                sw -> {
+                    sw.setChecked(IconBadgeEngine.useIconColor(this));
+                    sw.setOnCheckedChangeListener((button, checked) -> IconBadgeEngine.setUseIconColor(this, checked));
+                });
+        stylePanel.addView(dotColorRow);
+        dotPreview = new LinearLayout(this);
+        dotPreview.setOrientation(LinearLayout.HORIZONTAL);
+        dotPreview.setGravity(Gravity.CENTER);
+        dotPreview.setPadding(0, dp(9), 0, 0);
+        dotPreview.setContentDescription(L10n.tr("Пример точек на иконках"));
+        stylePanel.addView(dotPreview);
         styleCard.addView(stylePanel);
 
         // ==================== CARD 4: PER-APP PICKER (2 CLEAN TABS) ====================
@@ -727,7 +744,7 @@ public final class IconBadgesActivity extends Activity {
                     masterSubText.setText("Включите службу жестов KaiAssist для отображения на рабочем столе");
                     masterSubText.setTextColor(COL_AMBER);
                 } else {
-                    masterSubText.setText("Показывает цифры на иконках рабочего стола (0% в простое)");
+                    masterSubText.setText("Показывает цифры или точки на иконках рабочего стола");
                     masterSubText.setTextColor(COL_SUB);
                 }
             }
@@ -743,7 +760,9 @@ public final class IconBadgesActivity extends Activity {
         styleChipsRow.removeAllViews();
         int cur = IconBadgeEngine.getBadgeStyle(this);
         showZeroRow.setVisibility(cur == IconBadgeEngine.STYLE_NUMBER ? View.VISIBLE : View.GONE);
-        String[] labels = new String[]{"Цифры (1, 5, 99+)", "Красная точка"};
+        dotColorRow.setVisibility(cur == IconBadgeEngine.STYLE_DOT ? View.VISIBLE : View.GONE);
+        refreshDotPreview();
+        String[] labels = new String[]{"Цифры (1, 5, 99+)", "Точка"};
         for (int i = 0; i < labels.length; i++) {
             final int styleVal = i;
             boolean sel = (cur == styleVal);
@@ -762,6 +781,49 @@ public final class IconBadgesActivity extends Activity {
                 }
             });
             styleChipsRow.addView(chip);
+        }
+    }
+
+    private void refreshDotPreview() {
+        if (dotPreview == null || !styleExpanded) return;
+        if (IconBadgeEngine.getBadgeStyle(this) != IconBadgeEngine.STYLE_DOT) {
+            dotPreview.setVisibility(View.GONE);
+            return;
+        }
+        boolean colored = IconBadgeEngine.useIconColor(this);
+        Set<String> selected = IconBadgeEngine.getEnabledPackages(this);
+        List<AppRowData> examples = new ArrayList<>();
+        StringBuilder key = new StringBuilder(colored ? "icon" : "red");
+        for (int pass = 0; pass <= 1 && examples.size() < 4; pass++) {
+            for (AppRowData app : allApps) {
+                if (app.icon == null || app.icon.getConstantState() == null
+                        || selected.contains(app.pkg) != (pass == 0)) continue;
+                examples.add(app);
+                key.append('|').append(app.pkg);
+                if (examples.size() == 4) break;
+            }
+        }
+        dotPreview.setVisibility(examples.isEmpty() ? View.GONE : View.VISIBLE);
+        if (key.toString().equals(previewKey)) return;
+        previewKey = key.toString();
+        dotPreview.removeAllViews();
+        for (AppRowData app : examples) {
+            ImageView image = new ImageView(this) {
+                final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                final BadgeDotColors.Tint tint = colored ? BadgeDotColors.request(this, app.pkg) : null;
+                @Override protected void onDraw(android.graphics.Canvas canvas) {
+                    super.onDraw(canvas);
+                    float side = getWidth() - getPaddingLeft() - getPaddingRight();
+                    float inset = side * BadgeDotPalette.INSET;
+                    paint.setColor(tint == null ? COL_CORAL : tint.color);
+                    canvas.drawCircle(getWidth() - getPaddingRight() - inset, getPaddingTop() + inset,
+                            side * (colored ? BadgeDotPalette.RADIUS : .11f), paint);
+                }
+            };
+            image.setImageDrawable(app.icon.getConstantState().newDrawable(getResources()).mutate());
+            image.setPadding(dp(7), dp(7), dp(7), dp(7));
+            image.setContentDescription(app.label);
+            dotPreview.addView(image, new LinearLayout.LayoutParams(dp(54), dp(54)));
         }
     }
 
@@ -815,6 +877,7 @@ public final class IconBadgesActivity extends Activity {
                     public void run() {
                         allApps.clear();
                         allApps.addAll(loaded);
+                        refreshDotPreview();
                         renderAppsList();
                     }
                 });

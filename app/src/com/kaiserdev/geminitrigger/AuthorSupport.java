@@ -244,28 +244,6 @@ final class AuthorSupport {
         title.setPadding(0, 0, 0, px(dp, 10));
         addChoices(activity, card, dp, text);
 
-        TextView tg = new TextView(activity);
-        AppTypography.applyButtonLabel(tg, 12.8f);
-        tg.setText(text.getString(R.string.author_support_telegram));
-        tg.setGravity(Gravity.CENTER);
-        tg.setTextColor(EliteUiComponents.COL_PLATINUM);
-        tg.setPadding(px(dp, 16), px(dp, 11), px(dp, 16), px(dp, 11));
-        tg.setBackground(new EliteUiComponents.MachinedGlassDrawable(
-                dp, 28f, EliteUiComponents.COL_WELL, EliteUiComponents.COL_WELL,
-                0x24FFFFFF, 0x1AFFFFFF, 0x14FFFFFF
-        ));
-        tg.setClickable(true);
-        EliteUiComponents.attachPressPhysics(tg, 0.97f);
-        LinearLayout.LayoutParams tgLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        tgLp.topMargin = px(dp, 8);
-        tg.setOnClickListener(v -> {
-            HapticEngine.playClick(activity, v);
-            dialog.dismiss();
-            InfoModalsHelper.openTelegramChannel(activity);
-        });
-        card.addView(tg, tgLp);
-
         TextView close = new TextView(activity);
         close.setText("Закрыть");
         close.setTextSize(12.5f);

@@ -42,14 +42,33 @@ public final class HomeBadgeOverlayController {
         void onSlideFinished();
     }
 
+    // Resolve the package and count together, including aliases and renamed clones.
+    static final class BadgeSource {
+        final int count;
+        final String dotPackage;
+        BadgeSource(int count, String dotPackage) {
+            this.count = count;
+            this.dotPackage = dotPackage;
+        }
+    }
+
     public static final class BadgeItem {
         public final float cx;
         public final float cy;
         public final String text;
         public final boolean dotOnly;
+        final String dotPackage;
+        final float dotRadius;
+        private BadgeDotColors.Tint tint;
         private boolean onPage;
 
         public BadgeItem(float cx, float cy, String text, boolean dotOnly) {
+            this(cx, cy, text, dotOnly, null, 0f);
+        }
+
+        private BadgeItem(float cx, float cy, String text, boolean dotOnly, String dotPackage, float dotRadius) {
+            this.dotPackage = dotPackage;
+            this.dotRadius = dotRadius;
             this.cx = cx;
             this.cy = cy;
             this.text = text;
@@ -80,6 +99,8 @@ public final class HomeBadgeOverlayController {
     private static final int NO_PAGE = Integer.MIN_VALUE;
     private final Rect pageBounds = new Rect();
     private AccessibilityNodeInfo scannedPage;
+    private AccessibilityNodeInfo scannedIcon;
+    private final Rect iconBounds = new Rect();
     private boolean partialWorkspace;
     private final List<BadgeItem> neighbors = new ArrayList<>();
     private boolean preservingSlide;
@@ -107,6 +128,8 @@ public final class HomeBadgeOverlayController {
     private void clearScannedPage() {
         if (scannedPage != null) scannedPage.recycle();
         scannedPage = null;
+        if (scannedIcon != null) scannedIcon.recycle();
+        scannedIcon = null;
         neighbors.clear();
     }
 
@@ -127,6 +150,7 @@ public final class HomeBadgeOverlayController {
         return "attached=" + attached + ",probe=" + probeAttached + ",suppressed=" + visuallySuppressed
                 + ",matched=" + lastMatchedBadges + ",native=" + nativeBadgeCount
                 + ",adjacent=" + (overlayView == null ? 0 : overlayView.adjacent.size())
+                + ",page=" + (scannedPage != null) + ",icon=" + (scannedIcon != null)
                 + ",tracking=" + slide.running() + ",offset=" + (overlayView == null ? 0 : (int) overlayView.slideX)
                 + ",nodes=" + lastScannedNodes + ",maxD=" + lastMaxDepth;
     }
@@ -247,7 +271,9 @@ public final class HomeBadgeOverlayController {
         }
 
         // A missing entry hides the badge. An explicit zero requests a neutral label.
-        Map<String, Integer> labelToCount = new HashMap<String, Integer>();
+        int style = IconBadgeEngine.getBadgeStyle(service);
+        boolean colored = style == IconBadgeEngine.STYLE_DOT && IconBadgeEngine.useIconColor(service);
+        Map<String, BadgeSource> labels = new HashMap<>();
         for (Map.Entry<String, Integer> e : activeCounts.entrySet()) {
             String pkg = e.getKey();
             int count = e.getValue();
@@ -255,6 +281,7 @@ public final class HomeBadgeOverlayController {
             int profileSep = pkg.indexOf('@');
             boolean clone = profileSep > 0;
             if (clone) pkg = pkg.substring(0, profileSep);
+            BadgeSource source = new BadgeSource(count, colored ? pkg : null);
             Map<String, Integer> aliases = new HashMap<>();
             putMax(aliases, getAppLabelNormalized(pkg), count);
             addCommonAliases(pkg, count, aliases);
@@ -262,15 +289,15 @@ public final class HomeBadgeOverlayController {
             if (!custom.isEmpty() && !aliases.containsKey(custom)) {
                 // Reserve this label even when the clone has no notifications.
                 // The description may still contain the original app's name.
-                if (!isCloneLabel(custom)) labelToCount.put(CUSTOM_PREFIX + custom, 1);
+                if (!isCloneLabel(custom)) labels.put(CUSTOM_PREFIX + custom, source);
                 String plain = stripCloneMark(custom);
-                if (clone && !plain.isEmpty()) putMax(labelToCount, CLONE_PREFIX + plain, count);
+                if (clone && !plain.isEmpty()) putSource(labels, CLONE_PREFIX + plain, source);
             }
             for (String name : aliases.keySet()) {
-                putMax(labelToCount, (clone ? CLONE_PREFIX : "") + name, count);
+                putSource(labels, (clone ? CLONE_PREFIX : "") + name, source);
             }
         }
-        if (labelToCount.isEmpty()) {
+        if (labels.isEmpty()) {
             hideAndDetach();
             return false;
         }
@@ -288,7 +315,6 @@ public final class HomeBadgeOverlayController {
             }
         }
 
-        int style = IconBadgeEngine.getBadgeStyle(service);
         List<BadgeItem> items = new ArrayList<BadgeItem>();
         Set<String> placedKeys = new HashSet<String>();
         Rect tmpRect = new Rect();
@@ -299,16 +325,16 @@ public final class HomeBadgeOverlayController {
         nativeBadgeCount = 0;
         checkNativeBadges = originOs && IconBadgeEngine.isSystemNotificationBadgingEnabled(service);
         clearScannedPage();
-        collectMatchingIcons(root, labelToCount, style, screenW, screenH, tmpRect, items, placedKeys, 0, false, false, NO_PAGE);
+        collectMatchingIcons(root, labels, style, screenW, screenH, tmpRect, items, placedKeys, 0, false, false, NO_PAGE, false, false);
         lastMatchedBadges = overviewVisible ? 0 : items.size();
 
         if (overviewVisible) {
             hideAndDetach();
             return false;
         }
-        if (partialWorkspace && scannedPage == null) {
-            // A second swipe started during the scan. Never freeze workspace
-            // icons as dock icons at their intermediate, clipped positions.
+        if ((partialWorkspace && scannedPage == null) || !stillOnScannedPage(screenW)) {
+            // A swipe can start while we are reading the grid. Keep the last
+            // coherent pair of pages rather than mixing two coordinate spaces.
             if (!startPageMotion()) hideVisualTemporarily();
             return false;
         }
@@ -323,12 +349,13 @@ public final class HomeBadgeOverlayController {
                 && !areBadgePositionsStable(overlayView.items, items, 2f * density);
         // A late scroll event can arrive after the final position was already
         // committed. Keep that identical, focused grid visible during the recheck.
-        boolean sameVisibleGrid = scannedPage != null && !moved && !visuallySuppressed
+        boolean anchored = scannedPage != null || scannedIcon != null;
+        boolean sameVisibleGrid = anchored && !moved && !visuallySuppressed
                 && attached && overlayView != null && overlayView.getVisibility() == View.VISIBLE
                 && overlayView.slideX == 0f;
         // A settled track already confirmed a stationary page across successive
         // samples. Rebind immediately so the next touch has the new anchor.
-        boolean landed = preservingSlide && scannedPage != null && attached && !visuallySuppressed;
+        boolean landed = preservingSlide && anchored && attached && !visuallySuppressed;
         boolean gateByStability = !landed && ((requireStableLayout && !sameVisibleGrid) || visuallySuppressed || moved);
         if (gateByStability) {
             long now = SystemClock.uptimeMillis();
@@ -360,7 +387,7 @@ public final class HomeBadgeOverlayController {
         pendingCandidateCaptureMs = 0L;
         visuallySuppressed = false;
         preservingSlide = false;
-        slide.bind(scannedPage, pageBounds, screenW);
+        slide.bind(scannedPage, pageBounds, scannedIcon, iconBounds, screenW);
         ensureAttached();
         ensureTouchProbeAttached();
         if (overlayView != null) {
@@ -369,6 +396,7 @@ public final class HomeBadgeOverlayController {
             }
             overlayView.setItems(items);
             overlayView.adjacent = new ArrayList<>(neighbors);
+            overlayView.prepareColors(overlayView.adjacent);
         }
         return true;
     }
@@ -443,16 +471,46 @@ public final class HomeBadgeOverlayController {
         return NO_PAGE;
     }
 
+    private boolean stillOnScannedPage(int width) {
+        if (scannedPage == null) return true;
+        if (!scannedPage.refresh()) return false;
+        Rect now = new Rect();
+        scannedPage.getBoundsInScreen(now);
+        return samePageFrame(pageBounds.left, pageBounds.right, now.left, now.right, width)
+                && Math.abs(now.top - pageBounds.top) <= 4 && Math.abs(now.bottom - pageBounds.bottom) <= 4;
+    }
+
+    static boolean samePageFrame(int left, int right, int newLeft, int newRight, int width) {
+        return width > 0 && Math.abs(left - newLeft) <= 4 && Math.abs(right - newRight) <= 4
+                && Math.abs(newLeft + newRight - width) <= 10;
+    }
+
+    static boolean dockContainer(String id) {
+        String name = localId(id);
+        return name.contains("hotseat") || name.contains("hot_seat")
+                || name.equals("dock") || name.startsWith("dock_") || name.equals("dockbar");
+    }
+
+    // Some launcher trees flatten the page between the workspace and the icons.
+    // In a tree without IDs only use the upper grid, never guess about the dock.
+    static boolean scrollingIcon(boolean dock, boolean inWorkspace, boolean onPage,
+                                 int centerY, int screenW, int screenH) {
+        if (dock) return false;
+        if (inWorkspace || onPage) return true;
+        return screenH > screenW && centerY < screenH * .83f;
+    }
+
     private void collectMatchingIcons(
             AccessibilityNodeInfo node,
-            Map<String, Integer> labelToCount,
+            Map<String, BadgeSource> labels,
             int style,
             int screenW,
             int screenH,
             Rect tmpRect,
             List<BadgeItem> out,
             Set<String> placedKeys,
-            int depth, boolean parentClone, boolean workspaceChild, int pageShift) {
+            int depth, boolean parentClone, boolean workspaceChild, int pageShift,
+            boolean inWorkspace, boolean dock) {
         if (node == null || depth > 22 || overviewVisible) return;
         lastScannedNodes++;
         if (depth > lastMaxDepth) lastMaxDepth = depth;
@@ -490,7 +548,8 @@ public final class HomeBadgeOverlayController {
         CharSequence txt = node.getText();
         CharSequence desc = node.getContentDescription();
         String id = node.getViewIdResourceName();
-        boolean workspace = originOs && id != null && id.endsWith(":id/workspace");
+        boolean workspace = id != null && id.endsWith(":id/workspace");
+        dock |= id != null && dockContainer(id);
         if (node.isVisibleToUser()) {
             node.getBoundsInScreen(tmpRect);
             boolean large = tmpRect.width() > screenW / 3 && tmpRect.height() > screenH / 4;
@@ -504,11 +563,20 @@ public final class HomeBadgeOverlayController {
         }
         if (out.size() >= 24 && !adjacent && depth > 4 && !workspace) return;
         boolean isClone = parentClone || isCloneLabel(txt) || isCloneLabel(desc)
-                || isCloneLabel(node.getStateDescription()) || isCustomClone(txt, desc, labelToCount);
-        Integer matchedCount = matchLabel(txt, labelToCount, isClone);
-        if (matchedCount == null) matchedCount = matchLabel(desc, labelToCount, isClone);
+                || isCloneLabel(node.getStateDescription()) || isCustomClone(txt, desc, labels);
+        BadgeSource source = matchLabel(txt, labels, isClone);
+        if (source == null) source = matchLabel(desc, labels, isClone);
 
-        if (adjacent && matchedCount != null && neighbors.size() < 96) {
+        // Android caches each child independently. After a cancelled drag a
+        // neighbor can still have its mid-swipe screen X even when the page is
+        // centered again. Refresh only matched grid icons, then check the page
+        // once before committing. Never bind a recycled icon to the old label.
+        if (source != null && !dock && (inWorkspace || originOs)) {
+            if (!node.refresh() || !android.text.TextUtils.equals(txt, node.getText())
+                    || !android.text.TextUtils.equals(desc, node.getContentDescription())) return;
+        }
+
+        if (adjacent && source != null && neighbors.size() < 96) {
             // Accessibility clips off-screen coordinates. Only use the icon's original
             // size and its unclipped edge, never guess coordinates from the grid.
             node.getBoundsInScreen(tmpRect);
@@ -521,13 +589,12 @@ public final class HomeBadgeOverlayController {
                     && left >= pageShift - 8 && left + w <= pageShift + screenW + 8
                     && !(checkNativeBadges && hasNativeBadge(desc, node.getStateDescription()))
                     && placedKeys.add("p" + left / 20 + ":" + tmpRect.top / 20)) {
-                BadgeItem b = placeBadge(left - pageShift + w / 2, tmpRect.top, w, screenW,
-                        density, originOs, matchedCount, style);
-                neighbors.add(new BadgeItem(b.cx + pageShift, b.cy, b.text, b.dotOnly));
+                neighbors.add(placeBadge(left - pageShift + w / 2, tmpRect.top, w, screenW,
+                        density, originOs, source, style, pageShift));
                 return;
             }
         }
-        if (!adjacent && out.size() < 24 && matchedCount != null && node.isVisibleToUser()) {
+        if (!adjacent && out.size() < 24 && source != null && node.isVisibleToUser()) {
             node.getBoundsInScreen(tmpRect);
             int minIconPx = Math.round(32f * density);
             int maxIconPx = Math.round(165f * density);
@@ -564,8 +631,20 @@ public final class HomeBadgeOverlayController {
                         return;
                     }
                     BadgeItem item = placeBadge(tmpRect.centerX(), tmpRect.top, w, screenW, density,
-                            originOs, matchedCount, style);
-                    item.onPage = pageShift == 0;
+                            originOs, source, style, 0);
+                    item.onPage = scrollingIcon(dock, inWorkspace, pageShift == 0,
+                            tmpRect.centerY(), screenW, screenH);
+                    // Keep the node's own bounds, even if the badge was placed
+                    // using a larger parent around a short text label.
+                    if (item.onPage && (scannedIcon == null || Math.abs(tmpRect.centerX() - screenW / 2)
+                            < Math.abs(iconBounds.centerX() - screenW / 2))) {
+                        node.getBoundsInScreen(tmpRect);
+                        if (!tmpRect.isEmpty() && tmpRect.left >= 0 && tmpRect.right <= screenW) {
+                            if (scannedIcon != null) scannedIcon.recycle();
+                            scannedIcon = AccessibilityNodeInfo.obtain(node);
+                            iconBounds.set(tmpRect);
+                        }
+                    }
                     out.add(item);
                     return; // Don't duplicate badge on inner child TextViews of the same icon
                 }
@@ -577,7 +656,8 @@ public final class HomeBadgeOverlayController {
             AccessibilityNodeInfo child = node.getChild(i);
             if (child == null) continue;
             try {
-                collectMatchingIcons(child, labelToCount, style, screenW, screenH, tmpRect, out, placedKeys, depth + 1, isClone, workspace, pageShift);
+                collectMatchingIcons(child, labels, style, screenW, screenH, tmpRect, out, placedKeys, depth + 1,
+                        isClone, originOs && workspace, pageShift, inWorkspace || workspace, dock);
             } finally {
                 child.recycle();
             }
@@ -586,7 +666,7 @@ public final class HomeBadgeOverlayController {
 
     static final String CLONE_PREFIX = "@clone:";
     static final String CUSTOM_PREFIX = "@custom:";
-    static boolean isCustomClone(CharSequence label, CharSequence desc, Map<String, Integer> map) {
+    static boolean isCustomClone(CharSequence label, CharSequence desc, Map<String, ?> map) {
         return (label != null && map.containsKey(CUSTOM_PREFIX + IconBadgeEngine.normalizeIconLabel(label)))
                 || (desc != null && map.containsKey(CUSTOM_PREFIX + IconBadgeEngine.normalizeIconLabel(desc)));
     }
@@ -608,12 +688,12 @@ public final class HomeBadgeOverlayController {
         return CLONE_TRIM.matcher(CLONE_MARK.matcher(norm).replaceAll("")).replaceAll("");
     }
 
-    static Integer matchLabel(CharSequence raw, Map<String, Integer> map, boolean clone) {
+    static <T> T matchLabel(CharSequence raw, Map<String, T> map, boolean clone) {
         String norm = IconBadgeEngine.normalizeIconLabel(raw);
         if (norm.isEmpty() || norm.length() > 150) return null;
         if (clone) norm = stripCloneMark(norm);
         String prefix = clone ? CLONE_PREFIX : "";
-        Integer direct = map.get(prefix + norm);
+        T direct = map.get(prefix + norm);
         if (direct != null) return direct;
         int sep = norm.indexOf(',');
         if (sep < 0) sep = norm.indexOf('，');
@@ -636,6 +716,11 @@ public final class HomeBadgeOverlayController {
         if (labelCache.size() > 128) labelCache.clear();
         labelCache.put(pkg, label);
         return label;
+    }
+
+    static void putSource(Map<String, BadgeSource> labels, String key, BadgeSource source) {
+        BadgeSource prev = labels.get(key);
+        if (prev == null || source.count > prev.count) labels.put(key, source);
     }
 
     private static void putMax(Map<String, Integer> map, String key, int count) {
@@ -699,16 +784,31 @@ public final class HomeBadgeOverlayController {
 
     static BadgeItem placeBadge(int centerX, int top, int width, int screenW, float dp,
                                 boolean originOs, int count, int style) {
+        return placeBadge(centerX, top, width, screenW, dp, originOs, new BadgeSource(count, null), style, 0);
+    }
+
+    static BadgeItem placeBadge(int centerX, int top, int width, int screenW, float dp,
+                                boolean originOs, BadgeSource source, int style, int pageShift) {
+        int count = source.count;
         // The native right edge is fixed: the one-digit circle sits ~7px
         // farther right than the two-digit pill on a 490dpi OriginOS 7 grid.
         float iconSide = Math.min(width, Math.round((originOs ? 50f : 62f) * dp));
+        if (style == IconBadgeEngine.STYLE_DOT && source.dotPackage != null && count > 0) {
+            float radius = iconSide * BadgeDotPalette.RADIUS;
+            // Circular masks have an empty corner. Pull the dot in a little on
+            // other launchers so it overlaps the glyph rather than floating off it.
+            float inset = iconSide * (originOs ? BadgeDotPalette.INSET : .10f);
+            float x = Math.min(screenW - radius, centerX + .5f * iconSide - inset);
+            float y = Math.max(24f * dp, top + (originOs ? 9f : 5f) * dp + inset);
+            return new BadgeItem(x + pageShift, y, "", true, source.dotPackage, radius);
+        }
         boolean single = style == IconBadgeEngine.STYLE_NUMBER && count > 0 && count < 10;
         float offset = originOs ? iconSide * (single ? 0.41f : 0.365f) : iconSide * 0.5f - 3f * dp;
         float cx = Math.min(screenW - 14f * dp, centerX + offset);
         float cy = Math.max(24f * dp, top + (originOs ? (count > 0 ? 12f : 13f) * dp
                 : Math.round(4f * dp) + 5f * dp));
         String text = count == 0 ? "0" : IconBadgeEngine.formatBadgeText(count, style);
-        return new BadgeItem(cx, cy, text, style == IconBadgeEngine.STYLE_DOT);
+        return new BadgeItem(cx + pageShift, cy, text, style == IconBadgeEngine.STYLE_DOT);
     }
 
     private void ensureAttached() {
@@ -802,6 +902,7 @@ public final class HomeBadgeOverlayController {
         private final float dp;
         private final boolean originOs;
         private final float baselineOffset;
+        private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -842,10 +943,17 @@ public final class HomeBadgeOverlayController {
             invalidate();
         }
 
+        void prepareColors(List<BadgeItem> badges) {
+            for (BadgeItem b : badges) {
+                if (b.dotPackage != null) b.tint = BadgeDotColors.request(this, b.dotPackage);
+            }
+        }
+
         void setItems(List<BadgeItem> next) {
             adjacent = Collections.emptyList();
             slideX = 0f;
             List<BadgeItem> safeNext = next != null ? next : Collections.<BadgeItem>emptyList();
+            prepareColors(safeNext);
             this.items = safeNext;
             invalidate();
         }
@@ -859,6 +967,14 @@ public final class HomeBadgeOverlayController {
                 BadgeItem b = i < count ? items.get(i) : adjacent.get(i - count);
                 float x = b.cx + (i >= count || b.onPage ? slideX : 0f);
                 if (x < -32f * dp || x > getWidth() + 32f * dp) continue;
+                if (b.tint != null) {
+                    // Defer the first frame until the icon is ready. No flash of the legacy red dot.
+                    if (b.tint.color != 0) {
+                        dotPaint.setColor(b.tint.color);
+                        canvas.drawCircle(x, b.cy, b.dotRadius, dotPaint);
+                    }
+                    continue;
+                }
                 bgPaint.setColor("0".equals(b.text) ? 0xFF606977 : (originOs ? 0xFFFF2D00 : 0xFFFF3B30));
                 if (b.dotOnly || b.text == null || b.text.isEmpty()) {
                     float r = 5.5f * dp;

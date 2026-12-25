@@ -239,6 +239,41 @@ public final class ProfileBadgesTest {
         expect(HomeBadgeOverlayController.canTrackGrid(false,false,true),false);
         expect(HomeBadgeOverlayController.canTrackGrid(false,true,false),false);
         expect(HomeBadgeOverlayController.areBadgePositionsStable(List.of(),List.of(),3f),true);
+        // A new swipe during layout collection invalidates the entire snapshot.
+        expect(HomeBadgeOverlayController.samePageFrame(44, 1216, 43, 1215, 1260), true);
+        expect(HomeBadgeOverlayController.samePageFrame(44, 1216, 0, 1024, 1260), false);
+        expect(HomeBadgeOverlayController.samePageFrame(44, 1216, 236, 1260, 1260), false);
+        expect(HomeBadgeOverlayController.samePageFrame(44, 1216, 244, 1016, 1260), false);
+        // Flattened grids must not turn a moving badge into a fixed dock item.
+        expect(HomeBadgeOverlayController.scrollingIcon(false, false, false, 781, 582, 1280), true);
+        expect(HomeBadgeOverlayController.scrollingIcon(false, false, false, 1196, 582, 1280), false);
+        expect(HomeBadgeOverlayController.scrollingIcon(false, true, false, 1080, 582, 1280), true);
+        expect(HomeBadgeOverlayController.scrollingIcon(false, false, false, 480, 1280, 582), false);
+        expect(HomeBadgeOverlayController.dockContainer("com.bbk.launcher2:id/hotseat"), true);
+        expect(HomeBadgeOverlayController.dockContainer("com.example:id/dock_container"), true);
+        expect(HomeBadgeOverlayController.dockContainer("com.example:id/workspace"), false);
+        expect(HomeBadgeOverlayController.scrollingIcon(true, true, true, 780, 582, 1280), false);
+        expect(BadgeSlide.iconOffset(0, 35, 738, 824, 182, 268, 738, 824, 582), -233);
+        expect(BadgeSlide.iconOffset(540, 582, 738, 824, 182, 268, 738, 824, 582), 358);
+        expect(BadgeSlide.iconOffset(0, 0, 738, 824, 182, 268, 738, 824, 582), BadgeSlide.UNKNOWN);
+        expect(BadgeSlide.iconOffset(183, 269, 724, 810, 182, 268, 738, 824, 582), BadgeSlide.UNKNOWN);
+        // MAX on a 582 px recording: pause, slow pull, hold midway, then cancel.
+        BadgeSlide.Motion slow = new BadgeSlide.Motion(0);
+        expect(slow.settled(320, 582), false);
+        int[] shifts = {-3,-17,-34,-46,-55,-65,-76,-87,-100,-106,-134,-136,-136};
+        int stamp = 320;
+        for (int shift : shifts) {
+            int dx = BadgeSlide.iconOffset(182 + shift, 268 + shift, 738, 824, 182, 268, 738, 824, 582);
+            float offset = slow.next(dx, stamp, 582);
+            expect(Math.abs(offset - shift) <= 8f, true);
+            stamp += 33;
+        }
+        expect(slow.settled(1100, 582), false);
+        expect(slow.next(-136, 1100, 582) == -136f, true);
+        expect(slow.next(-33, 1210, 582) > -36f, true);
+        expect(slow.next(0, 1310, 582) == 0f, true);
+        expect(slow.settled(1400, 582), true);
+        expect(new BadgeSlide.Motion(0).settled(500, 582), true);
         BadgeSlide.Motion rapid = new BadgeSlide.Motion(0);
         rapid.next(-1259,200,1260);
         rapid.next(-1499,245,1260);
@@ -259,7 +294,8 @@ public final class ProfileBadgesTest {
         expect(motion.settled(925, 1260), true);
         expect(motion.next(-1259, 925, 1260) == -1259f, true);
         motion.next(0, 1020, 1260);
-        expect(motion.settled(1120, 1260), false);
+        expect(motion.settled(1090, 1260), false);
+        expect(motion.settled(1120, 1260), true);
         expect(motion.settled(1220, 1260), true);
         expect(HomeBadgeOverlayController.areBadgePositionsStable(stableA, stableB, 9f), true);
         List<HomeBadgeOverlayController.BadgeItem> newPush = new ArrayList<>(stableA);

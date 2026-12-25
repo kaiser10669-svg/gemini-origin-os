@@ -43,6 +43,7 @@ public final class IconBadgeEngine {
     private static final String PREFS = "kai_icon_badges_v1";
     private static final String KEY_ENABLED = "badges_enabled";
     private static final String KEY_STYLE = "badges_style"; // 0 = numbers (1, 5, 99+), 1 = dot
+    private static final String KEY_ICON_DOT = "badges_icon_dot";
     private static final String KEY_SHOW_ZERO = "badges_show_zero";
     private static final String KEY_ENABLED_PKGS = "enabled_pkgs";
     private static final String KEY_MUTED_PKGS = "muted_pkgs";
@@ -246,6 +247,15 @@ public final class IconBadgeEngine {
     public static void setBadgeStyle(Context ctx, int style) {
         if (ctx == null) return;
         prefs(ctx).edit().putInt(KEY_STYLE, style == STYLE_DOT ? STYLE_DOT : STYLE_NUMBER).apply();
+        notifyChanged(ctx);
+    }
+
+    static boolean useIconColor(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_ICON_DOT, true);
+    }
+
+    static void setUseIconColor(Context ctx, boolean enabled) {
+        prefs(ctx).edit().putBoolean(KEY_ICON_DOT, enabled).apply();
         notifyChanged(ctx);
     }
 

@@ -30,8 +30,7 @@ public final class OemSettingsHelper {
         putSecureString(cr, "assistant", GSA_VIS);
         putSecureString(cr, "voice_interaction_service", GSA_VIS);
         putSecureString(cr, "voice_recognition_service", GSA_REC);
-        putSecureInt(cr, "assist_structure_enabled", 1);
-        putSecureInt(cr, "assist_screenshot_enabled", 1);
+        // Screen context and screenshot sharing belong to the user's Android privacy settings.
     }
 
     static void putSecureString(ContentResolver cr, String key, String value) {

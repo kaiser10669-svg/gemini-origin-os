@@ -1,24 +1,24 @@
 {
-  "versionCode": 126,
-  "versionName": "6.12.1-lite-by-kaiser",
-  "shortVersion": "6.12.1",
-  "apkUrl": "https://kaistudio.ru/dl/KaiAssist_Lite_v6.12.1.apk",
-  "apkSizeBytes": 953095,
-  "sha256": "d25bf7898c71604c988cf13e1b004a980953f8cb58f8aa4cdc3ff7767161dc82",
-  "releasedAt": "2026-12-22",
+  "versionCode": 131,
+  "versionName": "6.12.6-lite-by-kaiser",
+  "shortVersion": "6.12.6",
+  "apkUrl": "https://kaistudio.ru/dl/KaiAssist_Lite_v6.12.6.apk",
+  "apkSizeBytes": 969479,
+  "sha256": "7613b52ceaaf9ec35652844cb48169639ef40b7f55ba768a4feaf88c148878b0",
+  "releasedAt": "2026-12-24",
   "studioNews": {
-    "revision": 2026122202,
+    "revision": 2026122402,
     "items": [
       {
-        "date": "2026-12-22",
+        "date": "2026-12-24",
         "action": "guide",
         "ru": [
-          "KaiAssist 6.12.0 — бесплатно и без телеметрии",
-          "Все функции Full и Lite теперь полностью бесплатны и открыты для всех. Телеметрии нет вообще нигде — приложение работает полностью локально и ничего никуда не передаёт. Если захочется поддержать проект, нажмите на сердечко вверху экрана."
+          "Доступ под вашим контролем · 6.12.3",
+          "Откройте «Система → Приватность и разрешения». Нажмите на карточку, чтобы проверить или изменить доступ. Для настройки через Shizuku выберите только нужные действия и подтвердите список. Снятая галочка не отзывает ранее выданное разрешение."
         ],
         "en": [
-          "KaiAssist 6.12.0 — 100% free & zero telemetry",
-          "All features in Full and Lite are now completely free for everyone. There is zero telemetry anywhere — the app runs locally on your device and transmits nothing about you. Optional support is always available via the heart icon."
+          "Your permissions in 6.12.3",
+          "Go to System → Privacy and permissions. Tap a card to review or change access. Select only the actions you need in Shizuku setup, then confirm the list. Leaving an action unchecked does not revoke a previous grant."
         ]
       },
       {
@@ -84,9 +84,7 @@
     ]
   },
   "changelog": [
-    "Бесконечные столы. Исправили пропуск свайпа с паузой у края. Включить можно в разделе «Жесты» → «Бесконечные столы».",
-    "Убрали затемнение при перелистывании. Теперь переход между крайними столами показывает сам лаунчер OriginOS.",
-    "KaiAssist теперь полностью бесплатен и таким останется. Все функции вашей редакции доступны без ключа и подписки.",
-    "Если хотите помочь с оплатой сервера обновлений и продлением доменов, нажмите на сердечко в приложении. Донаты полностью добровольны. Спасибо всем, кто помогает проекту и делится отзывами!"
+    "Счётчики на рабочем столе. Исправили зависание точек и цифр при медленном свайпе. Они двигаются вместе с иконками, а метки на нижней панели остаются на месте.",
+    "Исправили смещение меток на соседнем экране, если прервать свайп и сразу перелистнуть снова. Настраивать заново ничего не нужно."
   ]
 }

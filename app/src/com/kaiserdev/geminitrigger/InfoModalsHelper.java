@@ -3,10 +3,10 @@ package com.kaiserdev.geminitrigger;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Intent;
+import android.net.Uri;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
-import android.net.Uri;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
@@ -20,7 +20,7 @@ import android.widget.TextView;
  */
 public final class InfoModalsHelper {
 
-    public static final String TELEGRAM_CHANNEL_URL = "https://t.me/kaiStudi";
+    private static final String TELEGRAM_CHANNEL_URL = "https://t.me/kaiStudi";
 
     private InfoModalsHelper() {
     }
@@ -371,8 +371,13 @@ public final class InfoModalsHelper {
     }
 
     public static void showWhatsNewDialog(final Activity activity) {
+        showWhatsNewDialog(activity, null);
+    }
+
+    static void showWhatsNewDialog(final Activity activity, Runnable onDismiss) {
         final float dp = activity.getResources().getDisplayMetrics().density;
         final Dialog dialog = new Dialog(activity);
+        if (onDismiss != null) dialog.setOnDismissListener(d -> onDismiss.run());
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -440,7 +445,7 @@ public final class InfoModalsHelper {
         help.setGravity(Gravity.CENTER);
         help.setMinHeight(dpInt(dp, 48));
         help.setOnClickListener(v -> activity.startActivity(new Intent(activity, FullGuideActivity.class)
-                .putExtra(FullGuideActivity.EXTRA_ARTICLE, "home-gestures")));
+                .putExtra(FullGuideActivity.EXTRA_ARTICLE, "badges")));
         card.addView(help);
         TextView btnOk = new TextView(activity);
         btnOk.setText("Закрыть");

@@ -176,7 +176,6 @@ Shizuku помогает настроить KaiAssist с телефона. Мо�
 Shizuku разрешит перечисленным приложениям работать в фоне и добавит их в исключения энергосбережения.	Shizuku will allow these apps to run in the background and exempt them from battery optimization.
 TCP & порт 853 пинг	TCP & port 853 ping
 TTF или OTF до 16 МБ. Файл останется на телефоне.	TTF or OTF up to 16 MB. File stays on your phone.
-Telegram-канал KAI Studio	KAI Studio Telegram channel
 Trim Caches и dexopt	Trim Caches and dexopt
 ULTRA 1/4 · БАЗА LaMa FFC...	ULTRA 1/4 · LaMa FFC BASE...
 ULTRA 3/4 · ЗАГРУЗКА UNET...	ULTRA 3/4 · LOADING UNET...
@@ -204,7 +203,6 @@ Wallet не закрылся за	Wallet did not close within
 ] Проверка SHA-256 ·	] SHA-256 check ·
 dp · над полосой	dp · above the bar
 dp от низа	dp from bottom
-t.me/kaiStudi · Обновления, советы OPPO/Vivo и поддержка — вступить ↗	t.me/kaiStudi · Updates, OPPO/Vivo tips and support — join ↗
 ·   Копировать	Copy
 · AI-пакет:	· AI pack:
 · KaiStudio\nРендеринг поверхностей — Vulkan. Для 116 знаков использованы контуры Lucide.	· KaiStudio\nSurface rendering — Vulkan. 116 icons use Lucide paths.
@@ -221,7 +219,6 @@ t.me/kaiStudi · Обновления, советы OPPO/Vivo и поддерж�
 · ОБЪЕКТ НЕ НАЙДЕН	· OBJECT NOT FOUND
 · Прокси:	· Proxy:
 · Профиль v	· Profile v
-· Сервер kaistudio.ru	· Server kaistudio.ru
 · Только просмотр	· View only
 · УМНЫЙ ВЫБОР ГОТОВ	· SMART SELECT READY
 · Фон	· Background
@@ -799,7 +796,6 @@ t.me/kaiStudi · Обновления, советы OPPO/Vivo и поддерж�
 Как прикрепить файл в панели ChatGPT?	How to attach a file in ChatGPT overlay?
 Как продолжить разговор в фоне?	How to keep talking in the background?
 Как только выйдет новая версия KaiAssist, вы сразу получите такое уведомление.	Whenever a new KaiAssist version is released, you will receive a notification like this.
-Как только на kaistudio.ru выйдет обновление, телефон сам сообщит вам об этом.	When an update is released on kaistudio.ru, your phone will notify you automatically.
 Калибровка	Calibration
 Калибровка и действие	Calibration and action
 Калибровка и действие жеста	Gesture calibration and action
@@ -1089,8 +1085,6 @@ t.me/kaiStudi · Обновления, советы OPPO/Vivo и поддерж�
 Нет разрешения Shizuku	No Shizuku permission
 Нет разрешения на уведомления	No notification permission
 Нет связи	No connection
-Нет связи с kaistudio.ru	No connection to kaistudio.ru
-Нет связи с сервером kaistudio.ru:	Cannot reach kaistudio.ru:
 Нет стабильного выхода в интернет	No stable internet connection
 Нет. Для настройки достаточно Shizuku или компьютера с ADB. Разблокировка загрузчика не требуется.	No. Shizuku or a PC with ADB is enough. No bootloader unlock required.
 Нижняя панель   ↗	Bottom dock   ↗
@@ -1125,7 +1119,6 @@ t.me/kaiStudi · Обновления, советы OPPO/Vivo и поддерж�
 Облако	Cloud Drive
 Облако ColorOS (CN)	ColorOS Cloud (CN)
 Облако HeyTap (CN)	HeyTap Cloud (CN)
-Облачный кэш (kaistudio.ru)	Cloud cache (kaistudio.ru)
 Облачный профиль перехвата	Cloud hook profile
 Обнаружены отключённые системные пакеты:	Disabled system packages detected:
 Обновить	Update
@@ -1351,7 +1344,6 @@ KaiAssist может показывать окна поверх других п�
 Подключение	Connecting
 Подключение UserService Shizuku...	Connecting Shizuku UserService...
 Подключение UserService...	Connecting UserService...
-Подключение к kaistudio.ru...	Connecting to kaistudio.ru...
 Подключён	Connected
 Подробнее · kaistudio.ru	Details · kaistudio.ru
 Подсказка для	Tip for
@@ -1555,7 +1547,6 @@ KaiAssist может показывать окна поверх других п�
 Свой DoT	Custom DoT
 Свой файл	Custom file
 Свой ярлык	Custom shortcut
-Связь с kaistudio.ru...	Connecting to kaistudio.ru...
 Свёрнуто	Collapsed
 Сдвиг по горизонтали (X)	Horizontal offset (X)
 Сделай краткую выжимку главного в 3 пунктах:	Summarize the main points in 3 bullets:
@@ -1566,8 +1557,6 @@ KaiAssist может показывать окна поверх других п�
 Сервер Shizuku	Shizuku server
 Сервер Shizuku не подключен или не запущен	Shizuku server is not connected or not running
 Сервер Shizuku работает — предоставьте приложению доступ для очистки.	The Shizuku server is running — grant the app access for cleanup.
-Сервер kaistudio.ru вернул код	Server kaistudio.ru returned code
-Сервер kaistudio.ru вернул пустой ответ (HTTP	Server kaistudio.ru returned an empty response (HTTP
 Сервер отвечает (	Server responded (
 Сервер отвечает, но временно ограничивает частоту запросов (HTTP 429). Попробуйте повторить позже или переключиться между Wi-Fi и мобильной сетью.	Server responded, but is rate-limiting requests (HTTP 429). Try again later or switch between Wi-Fi and mobile data.
 Серверы Google отклонили запрос для текущего региона (код	Google servers declined the request for this region (code
@@ -1587,7 +1576,6 @@ KaiAssist может показывать окна поверх других п�
 Сигнал	Signal
 Сила	Strength
 Синхронизация	Sync
-Синхронизация с kaistudio.ru...	Syncing with kaistudio.ru...
 Система	System
 Система запретила менять состояние:	System denied state change:
 Система не подтвердила восстановление.	System did not confirm restoration.
@@ -2063,8 +2051,6 @@ QR-сканер	QR Scanner
 56 аниме-значков · Ультра S · Обои	56 Anime icons · Ultra S · Wallpapers
 Открыть ›	Open ›
 Аниме 56	Anime 56
-Клава	Keyboard
-73 аниме-значка · Клавиатура · Ультра S	73 Anime icons · Keyboard · Ultra S
 Аниме 73	Anime 73
 Аниме · 73	Anime · 73
 Аниме-герои	Anime Heroes
@@ -2082,35 +2068,13 @@ QR-сканер	QR Scanner
 Набор установлен! Нажмите «Значки OriginOS» → «Стиль» и выберите «Аниме Чиби» или «Аниме Меха и Пираты» — поменяются все иконки рабочего стола.	Pack installed! Tap "OriginOS Icons" → "Style" and pick "Аниме Чиби" or "Аниме Меха и Пираты" to theme your whole home screen.
 Чтобы применить аниме-значки ко всему рабочему столу OriginOS, установите встроенный офлайн-набор ниже (1 МБ), затем выберите его в «Значках OriginOS → Стиль».	To apply anime icons across OriginOS, install the bundled offline pack below (1 MB), then pick it in "OriginOS Icons → Style".
 Установите встроенный офлайн-набор ниже и выберите его в настройках значков вашего лаунчера.	Install the bundled offline pack below and pick it in your launcher's icon settings.
-KaiКлавиатура	KaiKeyboard
-✓ Активна и выбрана по умолчанию — можно печатать везде!	✓ Active and set as default — ready to type everywhere!
-Включена в системе. Нажмите «2. Выбрать клавиатуру» ниже.	Enabled in Android. Tap "2. Select" below.
-Русский ЙЦУКЕН + English QWERTY, эмодзи, каомодзи, курсор по пробелу и аниме-темы.	Russian ЙЦУКЕН + English QWERTY, emoji, kaomoji, spacebar cursor & anime themes.
-1. Включить   ↗	1. Enable   ↗
-✓ 1. Включена	✓ 1. Enabled
-2. Выбрать	2. Select
-✓ 2. Выбрана	✓ 2. Selected
-Нажмите сюда, чтобы проверить KaiКлавиатуру…	Tap here to test KaiKeyboard…
-Оформление клавиатуры	Keyboard appearance
 Шиноби	Shinobi
-Своё фото	My photo
-Сменить фото фона из галереи	Change background photo
-Поставить своё фото на фон	Set custom background photo
-Герой на фоне клавиатуры	Background mascot
 Кошечка	Neko
 Кицунэ	Kitsune
 Зайка	Bunny
-Ведьма	Witch
 Пират	Pirate
 Самурай	Samurai
-Высота клавиш	Key height
 Стандарт	Standard
-Цифровой ряд: вкл	Number row: on
-Без цифр	No numbers
-Вибрация: вкл	Haptics: on
-Без вибрации	No haptics
-Фото установлено на фон клавиатуры	Photo set as keyboard background
-Фишки: свайп по пробелу двигает курсор · удержание «е» = «ё», «ь» = «ъ» · удержание 🌐 открывает выбор клавиатуры · кнопка 🎨 меняет тему прямо во время печати.	Tips: swipe spacebar to move cursor · hold keys for alt chars · hold 🌐 to switch IME · tap 🎨 to cycle themes while typing.
 Новый инструмент «Пуши и права (Анти-сон)» на Главной и в «Ещё»: выбирайте любые приложения с живым аудитом Doze/сети и в 1 клик снимайте ограничения уведомлений, фона, Active Bucket, гибернации, автоотзыва прав, фоновой сети 24/7 и канала Google FCM через Shizuku — либо экспортируйте готовый ADB-скрипт на ПК.	New "Push & Permissions (Anti-Sleep)" tool on Home and More: select any apps with live Doze/network audit and unlock notifications, background, Active Bucket, hibernation, auto-revoke, 24/7 background data & Google FCM in 1 tap via Shizuku — or export a ready PC ADB script.
 Пуши и права (Анти-сон)	Push & Permissions (Anti-Sleep)
 Уведомления, фон и сеть для любых приложений	Notifications, background & network for any apps
@@ -2230,14 +2194,10 @@ Doze-исключение: 	Doze exemption:
 Системные разрешения	System permissions
 Спецвозможности, Google и снятие блока (4)	Accessibility, Google & unblock (4)
 Открыть ▾	Open ▾
-Герой, высота и параметры  ▴	Mascot, height & options  ▴
-Герой, высота и параметры  ▾	Mascot, height & options  ▾
 Настройка через Windows (15 сек)	Windows PC Setup (15 sec)
 1. В сведениях о телефоне нажмите 7 раз на «Версия ПО».\n2. В параметрах разработчика включите «Отладка по USB» (на ColorOS также «Отключение мониторинга разрешений»).\n3. Подключите разблокированный телефон к ПК и подтвердите отладку.\n4. Запустите Setup_Gemini_OriginOS.bat (для полной настройки ИИ и кнопок) или Fix_Push_Notifications.bat (для разблокировки пушей и фона любых приложений).	1. In About Phone, tap "Software version" 7 times.\n2. In Developer Options, enable "USB debugging" (on ColorOS also "Disable permission monitoring").\n3. Connect your unlocked phone via USB and allow debugging.\n4. Run Setup_Gemini_OriginOS.bat (full AI & button setup) or Fix_Push_Notifications.bat (unlock pushes & background for any apps).
 Не приходят уведомления мессенджеров и банков	Missing notifications from messengers & banking apps
 Откройте «Пуши и права» на Главной, отметьте нужные приложения и нажмите «Разблокировать» (через Shizuku или кнопкой «ADB» / скриптом Fix_Push_Notifications.bat на ПК). Дополнительно включите фирменный тумблер по кнопке «Автозапуск» внутри экрана.	Open "Push & Permissions" on Home, check the apps you need and tap "Unlock" (via Shizuku, the "ADB" button, or Fix_Push_Notifications.bat on PC). Also enable OEM Autostart via the button inside that screen.
-Как поставить аниме-значки на весь рабочий стол и KaiКлавиатуру?	How do I apply anime icons across the home screen and enable KaiKeyboard?
-На Главной откройте «Студия стиля». Во вкладке «Значки → Аниме» установите встроенный офлайн-набор и выберите его в «Значках OriginOS → Стиль». Во вкладке «Клава» включите и выберите системную KaiКлавиатуру в два нажатия.	Open "Style Studio" from Home. In "Icons → Anime", install the bundled offline pack and pick it in "OriginOS Icons → Style". In "Keyboard", enable and select KaiKeyboard in two taps.
 Как переключить язык приложения на английский?	How do I switch the app language to English?
 Откройте вкладку «Система» → «Язык и о приложении» → «Language / Язык» и выберите Русский (по умолчанию) или English.	Open "System" → "Language & about" → "Language / Язык" and choose Русский (default) or English.
 Гайд KaiAssist	KaiAssist Guide
@@ -2246,7 +2206,6 @@ Doze-исключение: 	Doze exemption:
 Полный гайд и README (офлайн)	Full Guide & README (offline)
 Офлайн внутри приложения · v	Offline inside app · v
 Сайт ↗	Website ↗
-Поиск по гайду (Shizuku, пуши, клава…)	Search guide (Shizuku, pushes, keyboard…)
 С нуля (0→100)	From 0 (Setup)
 Все функции	All features
 FAQ и README	FAQ & README
@@ -2262,21 +2221,17 @@ FAQ и README	FAQ & README
 2. Кнопка питания и фон прошивки	2. Power button & ROM background
 На удержание питания оставьте 	Keep power hold set to 
  (KaiAssist перехватит его сам), а для Google и KaiAssist включите Автозапуск и Экран блокировки.	 (KaiAssist intercepts it automatically), and enable Autostart & Lock screen for Google and KaiAssist.
-3. Пуши 24/7, Студия стиля и Клава	3. 24/7 Pushes, Style Studio & Keyboard
-Разблокируйте спящие уведомления в «Пуши и права» на Главной и настройте аниме-значки или KaiКлавиатуру в «Студии стиля».	Unlock sleeping notifications in "Push & Permissions" on Home, and customize anime icons or KaiKeyboard in "Style Studio".
 Открыть мастер настройки	Open Setup Wizard
 Полный гайд от А до Я (офлайн)	Full A-to-Z Guide (offline)
 Продолжить к приложению	Continue to app
 В приложение вшиты «Полный гайд от А до Я» и README (работают полностью офлайн с поиском по разделам) — доступны прямо с экрана приветствия, в «Мастере настройки», на Главной и во вкладке «Система».	Built-in offline "Full A-to-Z Guide" & README with instant section search — available right from the Welcome screen, Setup Wizard, Home, and System tab.
 Обновлён стартовый экран приветствия: сразу показывает 3 шага настройки с нуля и открывает пошаговый мастер или полный офлайн-гайд в 1 тап.	Updated onboarding Welcome screen: shows 3 zero-to-100 setup steps immediately and opens the Setup Wizard or full offline guide in 1 tap.
 Разгружены все основные вкладки (Главная, Жесты, Ещё, Система, Пуши и права, Студия стиля): экраны помещаются без прокрутки, дополнительные настройки свёрнуты в аккуратные секции.	Decluttered all main tabs (Home, Gestures, More, System, Push & Permissions, Style Studio): screens fit cleanly without scrolling, secondary options tucked into collapsible sections.
-Студия стиля + KaiКлавиатура + RU/EN: 73 аниме-значка с 2 офлайн APK-паками для «Значки OriginOS → Стиль», 9 пресетов (включая «Ультра S»), собственная системная KaiКлавиатура и переключение языка Русский / English.	Style Studio + KaiKeyboard + RU/EN: 73 anime icons with 2 bundled offline OriginOS packs, 9 presets (including "Ultra S"), standalone offline KaiKeyboard, and instant Russian / English language switch.
 Поблагодарить автора	Thank the author
 Некоммерческий проект · по желанию	Non-commercial project · optional
 KaiAssist · KAI Studio	KaiAssist · KAI Studio
 KaiAssist — некоммерческий проект: все функции открыты сразу, без рекламы и подписок. Если приложение оказалось полезным, можно оставить отзыв в Telegram или поддержать разработку по желанию.	KaiAssist is a non-commercial project: every feature is open for everyone, with no ads and no subscriptions. If the app proved useful, you can leave feedback in Telegram or support development if you wish.
 Перевод полностью добровольный и не открывает дополнительных функций.	Any contribution is purely optional and unlocks no extra features.
-Написать в Telegram @kaiStudi	Message in Telegram @kaiStudi
 Фотостудия AI	AI Photo Studio
 Ластик, прохожие, блюр и замена фона	Eraser, passers-by, blur & background
 Автозапуск OriginOS (1 клик)	OriginOS Autostart (1 click)
@@ -2980,3 +2935,51 @@ KaiAssist теперь полностью бесплатен и таким ос�
 Убрали затемнение при перелистывании. Теперь переход между крайними столами показывает сам лаунчер OriginOS.	Removed the dimming effect. The OriginOS launcher now handles transitions between the first and last pages.
 Если хотите помочь с оплатой сервера обновлений и продлением доменов, нажмите на сердечко в приложении. Донаты полностью добровольны. Спасибо всем, кто помогает проекту и делится отзывами!	To help pay for the update server and domain renewals, tap the heart in the app. Donations are entirely optional. Thank you to everyone who supports the project and shares feedback!
 Анимация лаунчера зависит от версии OriginOS и системных настроек.	The launcher animation depends on your OriginOS version and system settings.
+Перед обновлением Full выберите другую клавиатуру в настройках Android, если пользуетесь клавиатурой KaiAssist. Проверьте, что можете набрать текст.	If you use the KaiAssist keyboard, select a different keyboard in Android settings and check that you can type before updating Full.
+Из Full убрали встроенную клавиатуру. Её настройки и локальная копия фона удаляются при запуске. Оригинал фото остаётся в галерее.	Full no longer includes a keyboard. The app removes its settings and local background copy on startup. The original photo stays in your gallery.
+В «Студии стиля» на месте кнопки клавиатуры теперь «Шрифты». Настройки значков, виджетов и обоев сохранятся.	The Fonts shortcut replaces the keyboard button in Style Studio. Icon, widget and wallpaper settings are preserved.
+В Lite встроенной клавиатуры и раньше не было. Менять способ ввода не нужно. Обновили подсказки и справку.	Lite never included a keyboard. You can keep your current input method. We updated tips and help.
+73 аниме-значка · Шрифты · Ультра S	73 anime icons · Fonts · Ultra S
+Как поставить аниме-значки на весь рабочий стол?	How do I apply anime icons across the home screen?
+Откройте «Студию стиля» и выберите «Значки → Аниме». Установите встроенный набор и выберите его в «Значках OriginOS → Стиль».	Open Style Studio and select Icons → Anime. Install the bundled pack and select it in OriginOS Icons → Style.
+3. Уведомления и оформление	3. Notifications and appearance
+На главной откройте «Пуши и права», чтобы настроить уведомления. В Full выбрать значки и шрифты можно в «Студии стиля».	Open Push & Permissions on Home to configure notifications. In Full, choose icons and fonts in Style Studio.
+Выборочная настройка Shizuku	Selective Shizuku setup
+Приватность и разрешения	Privacy and permissions
+Проверить доступ и изменить его в Android	Review and manage access in Android
+Служба жестов подключена · Выбрать действия	Gesture service connected · Select actions
+Выберите, какие настройки изменить	Choose settings to change
+Выбрать действия	Select actions
+Настройка Shizuku	Shizuku setup
+Система → Приватность и разрешения. Посмотрите, какие права выданы KaiAssist, зачем они нужны и как отключить доступ. Нажмите на карточку, чтобы открыть настройки или инструкцию.	Review app permissions in System → Privacy and permissions. Tap an item to see how to manage it.
+Система → Выборочная настройка Shizuku. Отметьте нужные действия, нажмите «Проверить выбор» и подтвердите список. Подключение Shizuku само по себе ничего не применяет. Ранее выданные права сохраняются.	Choose your actions in System → Selective Shizuku setup. Review and confirm the list. Existing grants are preserved.
+Если вы переходите с Full 6.12.1 или старше и печатаете на клавиатуре KaiAssist, сначала выберите другую в Android и проверьте ввод текста. Начиная с 6.12.2 встроенной клавиатуры нет.	If you use the KaiAssist keyboard in Full 6.12.1 or earlier, switch to another keyboard before upgrading. The built-in keyboard was removed in 6.12.2.
+В разделе «Система» рядом с версией KaiAssist теперь указана редакция Full или Lite. Если обновление не загружается, подсказка поможет проверить соединение.	System now shows your edition, Full or Lite, next to the KaiAssist version. If the update fails to download, a message helps you check the connection.
+Если вы переходите с Full 6.12.1 или более ранней версии и печатаете на клавиатуре KaiAssist, перед установкой выберите другую клавиатуру в Android и проверьте ввод текста.	If you use the KaiAssist keyboard on Full 6.12.1 or earlier, select a different keyboard in Android and test typing before updating.
+Облачный кэш	Cloud cache
+Проверяем обновления…	Checking for updates…
+Ошибка проверки обновлений · HTTP	Update check failed · HTTP
+Подготовка загрузки…	Preparing download…
+Телефон сообщит, когда выйдет обновление.	Your phone will notify you when an update is available.
+Время ожидания истекло.	The request timed out.
+Ошибка защищённого соединения.	Secure connection failed.
+Проверьте подключение к интернету.	Check your internet connection.
+Повторите попытку позже.	Please try again later.
+Точка	Dot
+В цвет иконки	Match icon color
+Подбираем мягкий оттенок для каждого приложения. Выключите, чтобы вернуть красную точку.	Use a soft shade for each app. Turn off to restore red dots.
+Показывает цифры или точки на иконках рабочего стола	Show numbers or dots on home screen icons
+Пример точек на иконках	Preview of dots on icons
+Открыть канал KaiAssist в Telegram	Open the KaiAssist channel in Telegram
+Сетевые обновления выключены	Online updates are off
+Фоновая проверка версий, новостей и профилей	Background checks for versions, news and profiles
+Журнал жестов и ошибки остаются на телефоне. Для OTA, новостей и профилей нужно отдельное согласие. Отказ не мешает работе локальных функций.	Gesture logs and errors stay on your device. OTA, news and profiles require separate permission. Local features work either way.
+Точки в цвет иконок. Откройте «Главная → Счётчики на иконках → Вид счётчиков → Точка». KaiAssist подберёт мягкий оттенок для каждого приложения. Пример виден сразу. Для красных точек выключите «В цвет иконки».	Dots that match your icons. Open Home → Icon badges → Badge style → Dot. Preview a soft shade for each app. Turn off “Match icon color” for red dots.
+Точки в цвет иконок	Dots that match your icons
+Откройте «Главная → Счётчики на иконках → Вид счётчиков → Точка». KaiAssist подберёт мягкий оттенок для каждого приложения. Пример виден сразу. Для красных точек выключите «В цвет иконки».	Open Home → Icon badges → Badge style → Dot. Preview a soft shade for each app. Turn off “Match icon color” for red dots.
+Сетевые обновления по выбору. После установки разрешите OTA, новости и профили совместимости, если они нужны. Изменить решение можно в разделе «Система → Приватность и разрешения → Обновления и профили». Локальные функции работают и при отказе.	Optional online updates. After installing, allow OTA, news and compatibility profiles if needed. Change your choice under System → Privacy and permissions → Updates and profiles. Local features work either way.
+Сетевые обновления по выбору	Optional online updates
+После установки разрешите OTA, новости и профили совместимости, если они нужны. Изменить решение можно в разделе «Система → Приватность и разрешения → Обновления и профили». Локальные функции работают и при отказе.	After installing, allow OTA, news and compatibility profiles if needed. Change your choice under System → Privacy and permissions → Updates and profiles. Local features work either way.
+Канал Telegram. Ссылка снова доступна внизу раздела «Система».	Telegram channel. The link is back at the bottom of System.
+Канал Telegram	Telegram channel
+Ссылка снова доступна внизу раздела «Система».	The link is back at the bottom of System.

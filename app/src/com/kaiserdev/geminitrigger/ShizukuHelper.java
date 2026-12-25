@@ -12,7 +12,6 @@ import android.os.ParcelFileDescriptor;
 import android.provider.Settings;
 import android.util.Log;
 import com.kaiserdev.geminitrigger.drivers.OemDriverRegistry;
-import com.kaiserdev.geminitrigger.drivers.OemInterceptionDriver;
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -508,126 +507,141 @@ public class ShizukuHelper {
         }
     }
 
-    public static void runAutoConfigure(final Context context, final AutoConfigCallback callback) {
-        final Context appCtx = context.getApplicationContext();
-        EXECUTOR.execute(new Runnable() {
-            @Override
-            public void run() {
-                if (!isBinderAlive() || !hasPermission()) {
-                    postComplete(callback, false, "Сначала запустите Shizuku и выдайте разрешение этому приложению.");
-                    return;
-                }
+    private static final java.util.concurrent.atomic.AtomicBoolean configuring =
+            new java.util.concurrent.atomic.AtomicBoolean();
 
-                try {
-                    String pkg = appCtx.getPackageName();
-                    postProgress(callback, "Подключение UserService Shizuku...");
+    static boolean configuring() { return configuring.get(); }
 
-                    // Test privilege channel & grant WRITE_SECURE_SETTINGS
-                    postProgress(callback, "Выдача системного права WRITE_SECURE_SETTINGS...");
-                    ExecResult grantRes = exec(appCtx, "pm grant " + pkg + " android.permission.WRITE_SECURE_SETTINGS");
-                    if (!grantRes.isSuccess()) {
-                        String errLow = (grantRes.stderr != null ? grantRes.stderr : "").toLowerCase();
-                        String hint = "";
-                        if (errLow.contains("securityexception")
-                                || errLow.contains("user")
-                                || errLow.contains("permission")) {
-                            String romLabel = RomProfile.getOsShortLabel(appCtx);
-                            hint = "\n\nПодсказка для " + romLabel
-                                    + ": включите в Меню разработчика пункт «Отключение мониторинга разрешений» (Disable permission monitoring) или запустите Setup_Gemini_OriginOS.bat через ПК.";
+    static void runAutoConfigure(Context context, SetupPlan plan, AutoConfigCallback callback) {
+        final Context app = context.getApplicationContext();
+        if (plan == null || plan.size() == 0 || !configuring.compareAndSet(false, true)) {
+            postComplete(callback, false, L10n.pick("Проверьте выбор или дождитесь завершения настройки.",
+                    "Check your selection or wait for the previous setup to finish."));
+            return;
+        }
+        EXECUTOR.execute(() -> {
+            boolean ok = false;
+            String message;
+            try {
+                if (!app.getSystemService(android.os.UserManager.class).isSystemUser()) {
+                    message = L10n.pick("Для дополнительного профиля измените доступ вручную в Android.",
+                            "Manage permissions manually for a secondary profile.");
+                } else if (!hasPermission()) {
+                    message = L10n.pick("Запустите Shizuku и предоставьте доступ.", "Start Shizuku and grant access.");
+                } else if (plan.needsSecure(hasSecure(app))) {
+                    message = L10n.pick("Для службы нужны расширенные настройки. Её можно включить вручную в Android.",
+                            "Enable secure settings or turn on the service manually in Android.");
+                } else if (!RestoreScope.save(app, plan)) {
+                    message = L10n.pick("Не удалось сохранить выбор.", "Could not save your selection.");
+                } else {
+                    StringBuilder report = new StringBuilder();
+                    int[] failures = {0};
+                    plan.run(step -> {
+                        String name = L10n.pick(step.ru, step.en);
+                        postProgress(callback, name);
+                        String problem;
+                        try {
+                            problem = hasPermission() ? applyStep(app, step, callback)
+                                    : L10n.pick("нет связи с Shizuku", "Shizuku unavailable");
+                        } catch (RuntimeException error) {
+                            problem = L10n.pick("проверьте в Android", "check in Android");
                         }
-                        String detail = !errLow.isEmpty() ? grantRes.stderr : ("Код выхода: " + grantRes.exitCode);
-                        postComplete(callback, false, "Система отклонила выдачу WRITE_SECURE_SETTINGS:\n" + detail + hint);
-                        return;
-                    }
-
-                    exec(appCtx, "pm grant " + pkg + " android.permission.POST_NOTIFICATIONS");
-                    exec(appCtx, "cmd appops set " + pkg + " WRITE_SETTINGS allow");
-                    exec(appCtx, "cmd appops set " + pkg + " SYSTEM_ALERT_WINDOW allow");
-                    exec(appCtx, "cmd appops set " + pkg + " ACCESS_RESTRICTED_SETTINGS allow");
-                    exec(appCtx, "cmd appops set " + pkg + " POST_NOTIFICATION allow");
-                    exec(appCtx, "cmd appops set " + pkg + " RUN_IN_BACKGROUND allow");
-                    exec(appCtx, "cmd appops set " + pkg + " RUN_ANY_IN_BACKGROUND allow");
-                    exec(appCtx, "cmd appops set " + pkg + " START_FOREGROUND allow");
-                    exec(appCtx, "cmd appops set " + pkg + " WAKE_LOCK allow");
-                    exec(appCtx, "cmd appops set " + pkg + " AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore");
-                    exec(appCtx, "cmd appops set " + pkg + " SYSTEM_EXEMPT_FROM_HIBERNATION allow");
-                    exec(appCtx, "cmd app_hibernation set-state " + pkg + " false");
-                    exec(appCtx, "am set-standby-bucket " + pkg + " active");
-
-                    postProgress(callback, "Отключение ограничений энергосбережения (Doze / Athena / PEM)...");
-                    exec(appCtx, "dumpsys deviceidle whitelist +" + pkg);
-                    exec(appCtx, "dumpsys deviceidle whitelist +com.google.android.googlequicksearchbox");
-                    exec(appCtx, "dumpsys deviceidle whitelist +com.google.android.apps.bard");
-                    exec(appCtx, "cmd appops set com.google.android.googlequicksearchbox RUN_IN_BACKGROUND allow");
-                    exec(appCtx, "cmd appops set com.google.android.googlequicksearchbox RUN_ANY_IN_BACKGROUND allow");
-                    exec(appCtx, "am set-standby-bucket com.google.android.googlequicksearchbox active");
-                    exec(appCtx, "am set-standby-bucket com.google.android.apps.bard active");
-
-                    if (!ChatGptPowerSession.isChatGptService(appCtx)) {
-                        postProgress(callback, "Назначение Google / Gemini ассистентом...");
-                        String gsaVis = "com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService";
-                        String gsaRec = "com.google.android.googlequicksearchbox/com.google.android.voicesearch.serviceapi.GoogleRecognitionService";
-                        exec(appCtx, "cmd role add-role-holder --user 0 android.app.role.ASSISTANT com.google.android.googlequicksearchbox");
-                        exec(appCtx, "settings put secure assistant " + gsaVis);
-                        exec(appCtx, "settings put secure voice_interaction_service " + gsaVis);
-                        exec(appCtx, "settings put secure voice_recognition_service " + gsaRec);
-                        exec(appCtx, "settings put secure assist_structure_enabled 1");
-                        exec(appCtx, "settings put secure assist_screenshot_enabled 1");
-                    } else {
-                        postProgress(callback, "Сохранение службы ChatGPT и защита от сна...");
-                        exec(appCtx, "dumpsys deviceidle whitelist +" + ChatGptPowerSession.PACKAGE);
-                        exec(appCtx, "cmd appops set " + ChatGptPowerSession.PACKAGE + " RUN_IN_BACKGROUND allow");
-                        exec(appCtx, "cmd appops set " + ChatGptPowerSession.PACKAGE + " RUN_ANY_IN_BACKGROUND allow");
-                        exec(appCtx, "am set-standby-bucket " + ChatGptPowerSession.PACKAGE + " active");
-                    }
-
-                    postProgress(callback, "Автоактивация службы Спец. возможностей...");
-                    GestureSetupCheck.Trial check = GestureSetupCheck.startAuto(appCtx);
-                    addServiceDuringSetup(appCtx);
-
-                    OemInterceptionDriver activeDrv = OemDriverRegistry.getActiveDriver(appCtx);
-                    String osName = activeDrv.getDisplayRomName(OemDriverRegistry.getFingerprint(appCtx));
-                    postProgress(callback, "Привязка кнопки питания " + osName + "...");
-                    String oemCmd = activeDrv.buildShizukuPowerKeyCommands();
-                    if (oemCmd != null && !oemCmd.isEmpty()) {
-                        exec(appCtx, oemCmd);
-                    }
-
-                    // A transient bind can be followed by a settings rollback within seconds.
-                    // Verify on this worker. Do not retry the setting or hold the main thread.
-                    postProgress(callback, "Проверяем, остаётся ли служба включённой в течение 8 секунд…");
-                    long started = android.os.SystemClock.elapsedRealtime();
-                    for (;;) {
-                        GestureSetupCheck.State sample = GestureSetupCheck.read(appCtx);
-                        long at = android.os.SystemClock.elapsedRealtime();
-                        check.observe(sample, at);
-                        if (check.stable(at) || at - started >= 12_000L) break;
-                        Thread.sleep(250L);
-                    }
-                    mainHandler().post(() -> {
-                        GestureSetupCheck.endAuto();
-                        boolean hasSecure = appCtx.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
-                                == PackageManager.PERMISSION_GRANTED;
-                        GestureSetupCheck.State current = GestureSetupCheck.read(appCtx);
-                        long at = android.os.SystemClock.elapsedRealtime();
-                        check.observe(current, at);
-                        boolean ready = hasSecure && current.ready() && check.stable(at);
-                        GeminiPowerService.setPrefEnabled(appCtx, PREF_SHIZUKU_AUTOCONFIG_DONE, ready);
-                        TriggerActivity.ensureSystemSettingsIfPermitted(appCtx);
-                        if (callback != null) {
-                            callback.onComplete(ready, ready
-                                    ? "Системные права выданы. Служба жестов подключена."
-                                    : !hasSecure ? "Android не подтвердил выдачу WRITE_SECURE_SETTINGS."
-                                    : current.ready() ? "Служба подключилась с задержкой. Проверьте её ещё раз в мастере настройки."
-                                    : GestureSetupCheck.hint(check.result(current)));
-                        }
+                        if (problem != null) failures[0]++;
+                        if (report.length() > 0) report.append('\n');
+                        report.append(problem == null ? "✓ " : "• ").append(name);
+                        if (problem != null) report.append(" — ").append(problem);
                     });
-                } catch (final Throwable t) {
-                    GestureSetupCheck.endAuto();
-                    postComplete(callback, false, "Ошибка авто-настройки: " + t.getMessage());
+                    ok = failures[0] == 0;
+                    message = report.toString();
+                    if (plan.has(SetupPlan.Step.GESTURES)) {
+                        GeminiPowerService.setPrefEnabled(app, PREF_SHIZUKU_AUTOCONFIG_DONE,
+                                hasSecure(app) && GestureSetupCheck.read(app).ready() && ok);
+                    }
+                }
+            } catch (RuntimeException failed) {
+                message = L10n.pick("Проверьте состояние доступа в Android.", "Check permissions in Android.");
+            } finally {
+                configuring.set(false);
+            }
+            postComplete(callback, ok, message);
+        });
+    }
+
+    private static boolean hasSecure(Context app) {
+        return app.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED;
+    }
+
+    // Only the requested action is performed. A failed prerequisite never grants another right.
+    private static String applyStep(Context app, SetupPlan.Step step, AutoConfigCallback cb) {
+        String pkg = app.getPackageName();
+        String denied = L10n.pick("Android не подтвердил, проверьте вручную", "not confirmed by Android, check manually");
+        switch (step) {
+            case SECURE:
+                if (!hasSecure(app)) exec(app, "pm grant " + pkg + " android.permission.WRITE_SECURE_SETTINGS");
+                return hasSecure(app) ? null : denied;
+            case NOTIFY:
+                if (android.os.Build.VERSION.SDK_INT >= 33)
+                    exec(app, "pm grant " + pkg + " android.permission.POST_NOTIFICATIONS");
+                else exec(app, "cmd appops set " + pkg + " POST_NOTIFICATION allow");
+                return app.getSystemService(android.app.NotificationManager.class).areNotificationsEnabled() ? null : denied;
+            case WRITE:
+                exec(app, "cmd appops set " + pkg + " WRITE_SETTINGS allow");
+                return Settings.System.canWrite(app) ? null : denied;
+            case OVERLAY:
+                exec(app, "cmd appops set " + pkg + " SYSTEM_ALERT_WINDOW allow");
+                return OverlayPermission.granted(app) ? null : denied;
+            case BATTERY:
+                exec(app, "dumpsys deviceidle whitelist +" + pkg);
+                return app.getSystemService(android.os.PowerManager.class).isIgnoringBatteryOptimizations(pkg) ? null : denied;
+            case GESTURES:
+                if (!hasSecure(app)) return L10n.pick("включите в спецвозможностях", "enable in Accessibility");
+                return verifyGestureSetup(app, cb);
+            case POWER:
+                String cmd = OemDriverRegistry.getActiveDriver(app).buildShizukuPowerKeyCommands();
+                if (cmd == null || cmd.trim().isEmpty()) return L10n.pick("не поддерживается", "not supported");
+                if (!exec(app, cmd).isSuccess()) return denied;
+                return Settings.Global.getInt(app.getContentResolver(), "power_button_long_press", -1) == 5
+                        ? null : denied;
+            case GOOGLE:
+                if (ChatGptPowerSession.isChatGptService(app))
+                    return L10n.pick("оставлена служба ChatGPT", "kept the ChatGPT service");
+                String google = "com.google.android.googlequicksearchbox";
+                try { app.getPackageManager().getApplicationInfo(google, 0); }
+                catch (PackageManager.NameNotFoundException missing) {
+                    return L10n.pick("Google не установлен", "Google is not installed");
+                }
+                String vis = google + "/com.google.android.voiceinteraction.GsaVoiceInteractionService";
+                String rec = google + "/com.google.android.voicesearch.serviceapi.GoogleRecognitionService";
+                int user = 0; // Setup above is restricted to the Android system user.
+                if (!exec(app, "cmd role add-role-holder --user " + user + " android.app.role.ASSISTANT " + google).isSuccess()
+                        || !exec(app, "settings --user " + user + " put secure assistant " + vis).isSuccess()
+                        || !exec(app, "settings --user " + user + " put secure voice_interaction_service " + vis).isSuccess()
+                        || !exec(app, "settings --user " + user + " put secure voice_recognition_service " + rec).isSuccess())
+                    return denied;
+                return VoiceAssistInvoker.isGoogleVoiceInteractionActive(app) ? null : denied;
+            default: throw new IllegalArgumentException("Invalid action");
+        }
+    }
+
+    private static String verifyGestureSetup(Context app, AutoConfigCallback cb) {
+        GestureSetupCheck.Trial check = GestureSetupCheck.startAuto(app);
+        try {
+            addServiceDuringSetup(app);
+            postProgress(cb, L10n.pick("Проверяем подключение службы в течение 8 секунд…",
+                    "Checking the service connection for 8 seconds…"));
+            long start = android.os.SystemClock.elapsedRealtime();
+            for (;;) {
+                GestureSetupCheck.State sample = GestureSetupCheck.read(app);
+                long now = android.os.SystemClock.elapsedRealtime();
+                check.observe(sample, now);
+                if (sample.ready() && check.stable(now)) return null;
+                if (now - start >= 12_000L) return GestureSetupCheck.hint(check.result(sample));
+                try { Thread.sleep(250L); } catch (InterruptedException stopped) {
+                    Thread.currentThread().interrupt();
+                    return L10n.pick("проверка прервана", "check interrupted");
                 }
             }
-        });
+        } finally { GestureSetupCheck.endAuto(); }
     }
 
     private static void postProgress(final AutoConfigCallback callback, final String message) {

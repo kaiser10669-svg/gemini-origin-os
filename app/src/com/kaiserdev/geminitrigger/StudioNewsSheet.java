@@ -207,12 +207,6 @@ final class StudioNewsSheet {
             add(feed, more, 19);
             for (int i = 1; i < issue.stories.size(); i++) add(feed, row(issue.stories.get(i)), 9);
         }
-        TextView channel = text(en ? "KAI Studio on Telegram  ↗" : "KAI Studio в Telegram  ↗",
-                13, BLUE, AppTypography.semiBold(host));
-        channel.setMinHeight(px(48));
-        channel.setGravity(Gravity.CENTER);
-        button(channel, () -> open(StudioNews.Action.telegram));
-        add(feed, channel, 6);
         scroll.addView(feed);
         LinearLayout.LayoutParams body = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1);
         body.topMargin = px(15);
@@ -318,7 +312,6 @@ final class StudioNewsSheet {
             case gestures: return en ? "Open gestures  →" : "Перейти к жестам  →";
             case badges: return en ? "Customize badges  →" : "Настроить счётчики  →";
             case guide: return en ? "Open the guide  →" : "Открыть гайд  →";
-            case telegram: return en ? "Open Telegram  ↗" : "Открыть Telegram  ↗";
             default: return "";
         }
     }

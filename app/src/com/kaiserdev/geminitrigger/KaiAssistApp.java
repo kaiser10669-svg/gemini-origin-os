@@ -28,7 +28,7 @@ public final class KaiAssistApp extends Application {
         L10n.init(this);
         KaiGuard.resume(this);
         LocalCrashLog.installCrashHandler(this);
-        LocalUsagePrefs.retireOnlineDiagnostics(this);
+        LocalUsagePrefs.retireLegacyData(this);
         initialized = true;
     }
 

@@ -85,10 +85,10 @@ public final class AppUpdateManager {
 
     public static boolean isAutoCheckEnabled(Context context) {
         try {
-            return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            return UpdateConsent.allowed(context) && context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                     .getBoolean(PREF_AUTO_CHECK, true);
         } catch (Throwable ignored) {
-            return true;
+            return false;
         }
     }
 
@@ -98,6 +98,8 @@ public final class AppUpdateManager {
                     .edit()
                     .putBoolean(PREF_AUTO_CHECK, enabled)
                     .apply();
+            if (enabled) UpdateNotificationHelper.schedulePeriodicAlarm(context);
+            else UpdateNotificationHelper.cancelScheduledChecks(context);
         } catch (Throwable ignored) {
         }
     }
@@ -141,7 +143,7 @@ public final class AppUpdateManager {
     }
 
     public static boolean isBackgroundCheckDue(Context context) {
-        if (context == null) return false;
+        if (!isAutoCheckEnabled(context)) return false;
         try {
             SharedPreferences sp = context.getApplicationContext()
                     .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
@@ -185,6 +187,7 @@ public final class AppUpdateManager {
     }
 
     public static UpdateInfo getCachedUpdate(Context context) {
+        if (!UpdateConsent.allowed(context)) return null;
         SharedPreferences sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         long remoteCode = sp.getLong(KEY_CACHED_CODE, 0L);
         String apkUrl = sp.getString(KEY_CACHED_URL, "");
@@ -218,16 +221,12 @@ public final class AppUpdateManager {
         EXECUTOR.execute(new Runnable() {
             @Override
             public void run() {
-                if (!forceManual && !LocalUsagePrefs.isLegalAccepted(appCtx)) {
+                if (!UpdateConsent.permits(appCtx, forceManual)) {
                     postCheck(callback, false, null, null);
                     return;
                 }
                 SharedPreferences sp = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
                 if (!forceManual) {
-                    if (!sp.getBoolean(PREF_AUTO_CHECK, true)) {
-                        postCheck(callback, true, getCachedUpdate(appCtx), null);
-                        return;
-                    }
                     long lastTs = sp.getLong(KEY_LAST_CHECK_TS, 0L);
                     long now = System.currentTimeMillis();
                     long minInterval = "ui".equals(checkSource) ? UI_CHECK_INTERVAL_MS : AUTO_CHECK_INTERVAL_MS;
@@ -256,9 +255,13 @@ public final class AppUpdateManager {
                     conn.setRequestProperty("Pragma", "no-cache");
                     conn.setRequestProperty("User-Agent", UPDATE_USER_AGENT);
 
+                    if (!UpdateConsent.begin(appCtx, conn, forceManual)) {
+                        postCheck(callback, false, null, null);
+                        return;
+                    }
                     int code = conn.getResponseCode();
                     if (code != 200) {
-                        postCheck(callback, false, null, "Сервер kaistudio.ru вернул код " + code);
+                        postCheck(callback, false, null, "Ошибка проверки обновлений · HTTP " + code);
                         return;
                     }
 
@@ -306,6 +309,10 @@ public final class AppUpdateManager {
 
                     long currCode = getCurrentVersionCode(appCtx);
                     // A bulletin can change between APK releases. Reuse this response only.
+                    if (!UpdateConsent.current(conn)) {
+                        postCheck(callback, false, null, null);
+                        return;
+                    }
                     StudioNews.accept(appCtx, json.optJSONObject("studioNews"));
                     sp.edit()
                             .putLong(KEY_LAST_CHECK_TS, System.currentTimeMillis())
@@ -340,9 +347,10 @@ public final class AppUpdateManager {
 
                     postCheck(callback, true, info, null);
                 } catch (Throwable t) {
-                    postCheck(callback, false, null, formatNetworkError(appCtx, t, "Нет связи с kaistudio.ru"));
+                    postCheck(callback, false, null, formatNetworkError(appCtx, t, "Не удалось проверить обновления"));
                 } finally {
                     if (conn != null) {
+                        UpdateConsent.end(conn);
                         conn.disconnect();
                     }
                 }
@@ -355,6 +363,10 @@ public final class AppUpdateManager {
         EXECUTOR.execute(new Runnable() {
             @Override
             public void run() {
+                if (!UpdateConsent.allowed(appCtx)) {
+                    postDownloadComplete(callback, false, "Сетевые обновления выключены");
+                    return;
+                }
                 if (info == null || TextUtils.isEmpty(info.apkUrl)
                         || !info.apkUrl.startsWith(ALLOWED_APK_PREFIX)
                         || TextUtils.isEmpty(info.sha256) || info.sha256.length() != 64) {
@@ -371,7 +383,7 @@ public final class AppUpdateManager {
                         tmpFile.delete();
                     }
 
-                    postDownloadProgress(callback, 0, 0L, info.apkSizeBytes, "Подключение к kaistudio.ru...");
+                    postDownloadProgress(callback, 0, 0L, info.apkSizeBytes, "Подготовка загрузки…");
                     URL url = new URL(info.apkUrl);
                     conn = (HttpURLConnection) url.openConnection();
                     conn.setRequestMethod("GET");
@@ -380,6 +392,10 @@ public final class AppUpdateManager {
                     conn.setUseCaches(false);
                     conn.setRequestProperty("User-Agent", UPDATE_USER_AGENT);
 
+                    if (!UpdateConsent.begin(appCtx, conn, true)) {
+                        postDownloadComplete(callback, false, "Сетевые обновления выключены");
+                        return;
+                    }
                     int code = conn.getResponseCode();
                     if (code != 200) {
                         postDownloadComplete(callback, false, "Не удалось скачать APK (HTTP " + code + ")");
@@ -400,6 +416,7 @@ public final class AppUpdateManager {
                          FileOutputStream fos = new FileOutputStream(tmpFile)) {
                         int read;
                         while ((read = is.read(buf)) != -1) {
+                            if (!UpdateConsent.current(conn)) throw new java.io.InterruptedIOException();
                             fos.write(buf, 0, read);
                             sha.update(buf, 0, read);
                             downloaded += read;
@@ -427,6 +444,7 @@ public final class AppUpdateManager {
                         return;
                     }
 
+                    if (!UpdateConsent.current(conn)) throw new java.io.InterruptedIOException();
                     if (finalFile.exists()) {
                         finalFile.delete();
                     }
@@ -444,6 +462,7 @@ public final class AppUpdateManager {
                     postDownloadComplete(callback, false, formatNetworkError(appCtx, t, "Ошибка загрузки"));
                 } finally {
                     if (conn != null) {
+                        UpdateConsent.end(conn);
                         conn.disconnect();
                     }
                 }
@@ -479,10 +498,11 @@ public final class AppUpdateManager {
             } catch (Throwable ignored) {
             }
         }
-        String detail = (t != null && t.getMessage() != null && !t.getMessage().trim().isEmpty())
-                ? t.getMessage().trim()
-                : (t != null ? t.getClass().getSimpleName() : "network_error");
-        return prefix + ": " + detail;
+        // A raw connection exception can include a URL, IP address or certificate details.
+        if (t instanceof java.net.SocketTimeoutException) return prefix + ". Время ожидания истекло.";
+        if (t instanceof javax.net.ssl.SSLException) return prefix + ". Ошибка защищённого соединения.";
+        if (dnsOrConnectError) return prefix + ". Проверьте подключение к интернету.";
+        return prefix + ". Повторите попытку позже.";
     }
 
     public static boolean canInstallPackages(Context context) {
@@ -504,6 +524,7 @@ public final class AppUpdateManager {
     }
 
     public static boolean launchPackageInstaller(Activity activity) {
+        if (!UpdateConsent.allowed(activity)) return false;
         File apk = UpdateFileProvider.getUpdateFile(activity);
         if (!apk.exists() || apk.length() <= 0L) {
             return false;

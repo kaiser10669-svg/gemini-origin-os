@@ -1,16 +1,16 @@
 {
-  "revision": 2026122202,
+  "revision": 2026122402,
   "items": [
     {
-      "date": "2026-12-22",
+      "date": "2026-12-24",
       "action": "guide",
       "ru": [
-        "KaiAssist 6.12.0 — бесплатно и без телеметрии",
-        "Все функции Full и Lite теперь полностью бесплатны и открыты для всех. Телеметрии нет вообще нигде — приложение работает полностью локально и ничего никуда не передаёт. Если захочется поддержать проект, нажмите на сердечко вверху экрана."
+        "Доступ под вашим контролем · 6.12.3",
+        "Откройте «Система → Приватность и разрешения». Нажмите на карточку, чтобы проверить или изменить доступ. Для настройки через Shizuku выберите только нужные действия и подтвердите список. Снятая галочка не отзывает ранее выданное разрешение."
       ],
       "en": [
-        "KaiAssist 6.12.0 — 100% free & zero telemetry",
-        "All features in Full and Lite are now completely free for everyone. There is zero telemetry anywhere — the app runs locally on your device and transmits nothing about you. Optional support is always available via the heart icon."
+        "Your permissions in 6.12.3",
+        "Go to System → Privacy and permissions. Tap a card to review or change access. Select only the actions you need in Shizuku setup, then confirm the list. Leaving an action unchecked does not revoke a previous grant."
       ]
     },
     {

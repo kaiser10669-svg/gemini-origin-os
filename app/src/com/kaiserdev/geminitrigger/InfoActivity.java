@@ -190,13 +190,13 @@ public class InfoActivity extends Activity {
     private volatile boolean walletCheckInFlight = false;
     private volatile boolean labSnapshotInFlight = false;
     private TextView tvUpdateTitle;
+    private static final String OTA_EDITION = BuildFlavor.IS_LITE ? "Lite" : "Full";
     private TextView tvUpdateSub;
+    private EliteUiComponents.PrecisionSwitchView autoUpdatesSwitch;
     private StudioNewsSheet.Entry newsEntry;
     private TextView tvNotifStateSub;
     private AppUpdateManager.UpdateInfo latestUpdateInfo;
     private Dialog activeUpdateDialog;
-    private boolean awaitingShizukuReturn = false;
-    private boolean pendingAutoConfigAfterGrant = false;
     private final Handler binderRetryHandler = new Handler(Looper.getMainLooper());
 
     private int currentTab = 0;
@@ -227,7 +227,6 @@ public class InfoActivity extends Activity {
                     }
                     updateStatusIndicators();
                     SetupGuideDialog.refreshIfShowing();
-                    handleBinderReadyIfAwaiting();
                 }
             });
         }
@@ -257,40 +256,12 @@ public class InfoActivity extends Activity {
                     if (isFinishing() || isDestroyed()) {
                         return;
                     }
-                    awaitingShizukuReturn = false;
                     updateStatusIndicators();
                     SetupGuideDialog.refreshIfShowing();
-                    if (grantResult == PackageManager.PERMISSION_GRANTED) {
-                        boolean shouldAutoRun = pendingAutoConfigAfterGrant
-                                || requestCode == ShizukuHelper.SHIZUKU_REQ_CODE;
-                        pendingAutoConfigAfterGrant = false;
-                        L10n.makeToast(InfoActivity.this,
-                                shouldAutoRun ? "Доступ Shizuku получен — запуск автонастройки..." : "Доступ Shizuku предоставлен",
-                                Toast.LENGTH_SHORT).show();
-                        if (shouldAutoRun) {
-                            handleShizukuAutoConfig();
-                        }
-                    } else {
-                        pendingAutoConfigAfterGrant = false;
-                        L10n.makeToast(InfoActivity.this, "Доступ Shizuku отклонён пользователем", Toast.LENGTH_SHORT).show();
-                    }
                 }
             });
         }
     };
-
-    private void handleBinderReadyIfAwaiting() {
-        if (!awaitingShizukuReturn || !ShizukuHelper.isBinderAlive()) {
-            return;
-        }
-        awaitingShizukuReturn = false;
-        if (!ShizukuHelper.hasPermission()) {
-            pendingAutoConfigAfterGrant = true;
-            ShizukuHelper.requestPermission(ShizukuHelper.SHIZUKU_REQ_CODE);
-        } else {
-            handleShizukuAutoConfig();
-        }
-    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -475,13 +446,14 @@ public class InfoActivity extends Activity {
                 } catch (Throwable ignored) {}
             });
             if (LocalUsagePrefs.isLegalAccepted(InfoActivity.this)) {
-                if (Build.VERSION.SDK_INT >= 33 && !UpdateNotificationHelper.hasRuntimeNotificationPermission(InfoActivity.this)) {
+                if (AppUpdateManager.isAutoCheckEnabled(InfoActivity.this) && Build.VERSION.SDK_INT >= 33 && !UpdateNotificationHelper.hasRuntimeNotificationPermission(InfoActivity.this)) {
                     try {
                         requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, REQ_POST_NOTIFICATIONS);
                     } catch (Throwable ignored) {
                     }
                 }
-                AppUpdateManager.UpdateInfo cached = AppUpdateManager.getCachedUpdate(InfoActivity.this);
+                AppUpdateManager.UpdateInfo cached = AppUpdateManager.isAutoCheckEnabled(InfoActivity.this)
+                        ? AppUpdateManager.getCachedUpdate(InfoActivity.this) : null;
                 if (cached != null) {
                     latestUpdateInfo = cached;
                     applyUpdateUi(cached, false, false);
@@ -520,7 +492,7 @@ public class InfoActivity extends Activity {
                 @Override
                 public void run() {
                     if (!isFinishing() && !isDestroyed()) {
-                        InfoModalsHelper.showWhatsNewDialog(InfoActivity.this);
+                        InfoModalsHelper.showWhatsNewDialog(InfoActivity.this, InfoActivity.this::offerUpdateConsent);
                     }
                 }
             }, 260L);
@@ -533,7 +505,14 @@ public class InfoActivity extends Activity {
                     }
                 }
             }, 220L);
+        } else if (UpdateConsent.undecided(this)) {
+            anchor.postDelayed(this::offerUpdateConsent, 300L);
         }
+    }
+
+    private void offerUpdateConsent() {
+        if (isFinishing() || isDestroyed() || !UpdateConsent.undecided(this)) return;
+        UpdateConsent.ask(this, () -> checkUpdatesAndApplyUi(false));
     }
 
     private View getTabPageColumn(int tabIndex) {
@@ -3409,6 +3388,11 @@ public class InfoActivity extends Activity {
         shizukuActionSlot = new LinearLayout(this);
         shizukuActionSlot.setOrientation(LinearLayout.VERTICAL);
         shizukuSheet.addView(shizukuActionSlot);
+        shizukuSheet.addView(createRowDivider(0));
+        shizukuSheet.addView(ModernShellRenderer.createChromaticSheetNavRow(
+                this, dp, EliteUiComponents.ICON_LOCK_SHIELD, EliteUiComponents.PAL_SAPPHIRE,
+                "Приватность и разрешения", "Проверить доступ и изменить его в Android",
+                false, v -> PrivacyActivity.open(this, false)));
         page.addView(shizukuSheet);
 
         tvSystemGuideSub = new TextView(this);
@@ -3609,20 +3593,6 @@ public class InfoActivity extends Activity {
         updateSheet.addView(createUpdateNotifCheckRow());
         updateSheet.addView(createRowDivider(dpInt(64)));
         updateSheet.addView(createSheetNavRow(
-                EliteUiComponents.ICON_OTA_LIVE,
-                "Telegram-канал KAI Studio",
-                "t.me/kaiStudi · Обновления, советы OPPO/Vivo и поддержка — вступить ↗",
-                true,
-                new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        HapticEngine.playClick(InfoActivity.this, v);
-                        InfoModalsHelper.openTelegramChannel(InfoActivity.this);
-                    }
-                }
-        ));
-        updateSheet.addView(createRowDivider(dpInt(64)));
-        updateSheet.addView(createSheetNavRow(
                 EliteUiComponents.ICON_INFO_STUDIO,
                 "Что нового в v" + shortCurVer,
                 "Список изменений релиза",
@@ -3785,17 +3755,7 @@ public class InfoActivity extends Activity {
         tvCol.setLineSpacing(dpInt(2), 1f);
         tvCol.setGravity(Gravity.CENTER);
         colophon.addView(tvCol);
-
-        LinearLayout linkBar = new LinearLayout(this);
-        linkBar.setOrientation(LinearLayout.HORIZONTAL);
-        linkBar.setGravity(Gravity.CENTER);
-        linkBar.setPadding(0, dpInt(8), 0, 0);
-        linkBar.addView(createMinimalLink("kaistudio.ru", "https://kaistudio.ru/projects#gemini-originos"));
-        linkBar.addView(createDotSeparator());
-        linkBar.addView(createMinimalLink("GitHub", "https://github.com/kaiser10669-svg/gemini-origin-os"));
-        linkBar.addView(createDotSeparator());
-        linkBar.addView(createMinimalLink("YouTube", "https://youtube.com/@KaiserReichDragon"));
-        colophon.addView(linkBar);
+        colophon.addView(createTelegramLink());
 
         page.addView(colophon);
         sv.addView(page);
@@ -3891,13 +3851,18 @@ public class InfoActivity extends Activity {
         shizukuActionSlot = new LinearLayout(this);
         shizukuActionSlot.setOrientation(LinearLayout.VERTICAL);
         heroSys.addView(shizukuActionSlot);
+        heroSys.addView(createRowDivider(0));
+        heroSys.addView(ModernShellRenderer.createChromaticSheetNavRow(
+                this, dp, EliteUiComponents.ICON_LOCK_SHIELD, EliteUiComponents.PAL_SAPPHIRE,
+                "Приватность и разрешения", "Проверить доступ и изменить его в Android",
+                false, v -> PrivacyActivity.open(this, false)));
         page.addView(heroSys);
 
 
         LinearLayout maintenanceSheet = createMachinedSheet();
         LinearLayout otaRow = ModernShellRenderer.createChromaticSheetNavRow(
                 this, dp, EliteUiComponents.ICON_DOWNLOAD_UPDATE, EliteUiComponents.PAL_INDIGO,
-                "Обновления OTA", "Версия " + shortCurVer, true, new View.OnClickListener() {
+                "Обновления OTA", "Версия " + shortCurVer + " · " + OTA_EDITION, true, new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         HapticEngine.playClick(InfoActivity.this, v);
                         if (latestUpdateInfo != null && latestUpdateInfo.updateAvailable) {
@@ -3909,6 +3874,7 @@ public class InfoActivity extends Activity {
                 });
         tvUpdateTitle = findTitleTextView(otaRow);
         tvUpdateSub = findSubtitleTextView(otaRow);
+        refreshUpdateChoice();
         maintenanceSheet.addView(otaRow);
         maintenanceSheet.addView(ModernShellRenderer.createChromaticSheetNavRow(
                 this, dp, EliteUiComponents.ICON_EXPORT, EliteUiComponents.PAL_LIME,
@@ -4152,19 +4118,7 @@ public class InfoActivity extends Activity {
         tvCol.setLineSpacing(dpInt(2), 1f);
         tvCol.setGravity(Gravity.CENTER);
         colophon.addView(tvCol);
-
-        LinearLayout linkBar = new LinearLayout(this);
-        linkBar.setOrientation(LinearLayout.HORIZONTAL);
-        linkBar.setGravity(Gravity.CENTER);
-        linkBar.setPadding(0, dpInt(8), 0, 0);
-        linkBar.addView(createMinimalLink("Telegram", InfoModalsHelper.TELEGRAM_CHANNEL_URL));
-        linkBar.addView(createDotSeparator());
-        linkBar.addView(createMinimalLink("kaistudio.ru", "https://kaistudio.ru/projects#gemini-originos"));
-        linkBar.addView(createDotSeparator());
-        linkBar.addView(createMinimalLink("GitHub", "https://github.com/kaiser10669-svg/gemini-origin-os"));
-        linkBar.addView(createDotSeparator());
-        linkBar.addView(createMinimalLink("YouTube", "https://youtube.com/@KaiserReichDragon"));
-        colophon.addView(linkBar);
+        colophon.addView(createTelegramLink());
 
         page.addView(colophon);
         sv.addView(page);
@@ -4803,31 +4757,20 @@ public class InfoActivity extends Activity {
         return d;
     }
 
-    private TextView createMinimalLink(String label, final String url) {
-        TextView tv = new TextView(this);
-        tv.setText(label);
-        tv.setTextSize(11.5f);
-        tv.setTextColor(EliteUiComponents.COL_SECONDARY);
-        tv.setPadding(dpInt(8), dpInt(4), dpInt(8), dpInt(4));
-        tv.setClickable(true);
-        tv.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-                } catch (Throwable ignored) {
-                }
-            }
+    private TextView createTelegramLink() {
+        TextView link = new TextView(this);
+        link.setText("Telegram ↗");
+        link.setTextSize(13f);
+        link.setTextColor(EliteUiComponents.COL_CYAN_ICE);
+        link.setGravity(Gravity.CENTER);
+        link.setMinHeight(dpInt(48));
+        link.setPadding(dpInt(14), 0, dpInt(14), 0);
+        link.setContentDescription(L10n.tr("Открыть канал KaiAssist в Telegram"));
+        link.setOnClickListener(v -> {
+            HapticEngine.playClick(this, v);
+            InfoModalsHelper.openTelegramChannel(this);
         });
-        return tv;
-    }
-
-    private TextView createDotSeparator() {
-        TextView tv = new TextView(this);
-        tv.setText("·");
-        tv.setTextSize(11.5f);
-        tv.setTextColor(EliteUiComponents.COL_TERTIARY);
-        return tv;
+        return link;
     }
 
     private View createLedDot(int color) {
@@ -4877,7 +4820,6 @@ public class InfoActivity extends Activity {
         GeminiPowerService.reloadTriggerConfigs();
         updateStatusIndicators();
         SetupGuideDialog.refreshIfShowing();
-        handleBinderReadyIfAwaiting();
     }
 
     @Override
@@ -4905,7 +4847,8 @@ public class InfoActivity extends Activity {
                 KaiAssistWidgetProvider.requestUpdate(resumeAppCtx);
             } catch (Throwable ignored) {}
         });
-        if (LocalUsagePrefs.isLegalAccepted(this)) {
+        refreshUpdateChoice();
+        if (AppUpdateManager.isAutoCheckEnabled(this)) {
             AppUpdateManager.UpdateInfo cachedUpd = AppUpdateManager.getCachedUpdate(this);
             if (cachedUpd != null) {
                 latestUpdateInfo = cachedUpd;
@@ -5306,24 +5249,9 @@ public class InfoActivity extends Activity {
             shizukuActionSlot.addView(createRowDivider(0));
             String actionTitle;
             String actionSub;
-            if (configDone) {
-                actionTitle = "Автонастройка выполнена";
-                actionSub = modernShellActive
-                        ? "Права выданы · Настроить повторно"
-                        : "Права WRITE_SECURE_SETTINGS и служба перехвата активны · Повторить";
-            } else if (sState == ShizukuHelper.State.NOT_INSTALLED) {
-                actionTitle = "Установить Shizuku";
-                actionSub = "Shizuku не установлен · Скачать с shizuku.rikka.app";
-            } else if (sState == ShizukuHelper.State.NOT_RUNNING) {
-                actionTitle = "Открыть и запустить Shizuku";
-                actionSub = "Shizuku не запущен — нажмите, чтобы открыть и запустить";
-            } else if (sState == ShizukuHelper.State.NO_PERMISSION) {
-                actionTitle = "Автонастройка в 1 клик (запрос доступа)";
-                actionSub = "Shizuku подключён — выдать доступ и сразу настроить систему";
-            } else {
-                actionTitle = "Автонастройка через Shizuku";
-                actionSub = "Shizuku подключён — нажмите для автонастройки в 1 клик";
-            }
+            actionTitle = "Выборочная настройка Shizuku";
+            actionSub = configDone ? "Служба жестов подключена · Выбрать действия"
+                    : "Выберите, какие настройки изменить";
             if (modernShellActive) {
                 shizukuActionSlot.addView(ModernShellRenderer.createChromaticSheetNavRow(
                         this, dp,
@@ -5441,32 +5369,7 @@ public class InfoActivity extends Activity {
     }
 
     private void handleShizukuStepClick() {
-        ShizukuHelper.State state = ShizukuHelper.getState(this);
-        if (state == ShizukuHelper.State.NOT_INSTALLED) {
-            awaitingShizukuReturn = false;
-            pendingAutoConfigAfterGrant = false;
-            L10n.makeToast(this, "Установите официальный Shizuku (shizuku.rikka.app)", Toast.LENGTH_LONG).show();
-            openOrDownloadShizuku();
-            return;
-        }
-        if (state == ShizukuHelper.State.NOT_RUNNING) {
-            awaitingShizukuReturn = true;
-            pendingAutoConfigAfterGrant = false;
-            L10n.makeToast(this, "Запустите службу в Shizuku и вернитесь назад", Toast.LENGTH_LONG).show();
-            openOrDownloadShizuku();
-            return;
-        }
-        if (state == ShizukuHelper.State.NO_PERMISSION) {
-            // Binder IS alive -> request permission directly, NEVER reopen Shizuku app!
-            awaitingShizukuReturn = false;
-            pendingAutoConfigAfterGrant = true;
-            ShizukuHelper.requestPermission(ShizukuHelper.SHIZUKU_REQ_CODE);
-            return;
-        }
-        // READY -> execute full pipeline immediately
-        awaitingShizukuReturn = false;
-        pendingAutoConfigAfterGrant = false;
-        handleShizukuAutoConfig();
+        PrivacyActivity.open(this, true);
     }
 
     private void openOrDownloadShizuku() {
@@ -5489,73 +5392,6 @@ public class InfoActivity extends Activity {
             startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
         } catch (Throwable ignored) {
         }
-    }
-
-    private void handleShizukuAutoConfig() {
-        final ProgressDialog pd = new ProgressDialog(this);
-        pd.setTitle("Автонастройка через Shizuku");
-        pd.setMessage("Подключение UserService...");
-        pd.setCancelable(false);
-        L10n.show(pd);
-
-        ShizukuHelper.runAutoConfigure(this, new ShizukuHelper.AutoConfigCallback() {
-            @Override
-            public void onProgress(final String message) {
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (isFinishing() || isDestroyed()) {
-                            return;
-                        }
-                        try {
-                            if (pd.isShowing()) {
-                                pd.setMessage(message);
-                            }
-                        } catch (Throwable ignored) {
-                        }
-                    }
-                });
-            }
-
-            @Override
-            public void onComplete(final boolean success, final String message) {
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (isFinishing() || isDestroyed()) {
-                            return;
-                        }
-                        try {
-                            if (pd.isShowing()) {
-                                pd.dismiss();
-                            }
-                        } catch (Throwable ignored) {
-                        }
-                        updateStatusIndicators();
-                        SetupGuideDialog.refreshIfShowing();
-                        if (success) {
-                            HapticEngine.playReactorIgnite(InfoActivity.this, true);
-                        }
-
-                        AlertDialog.Builder builder = new AlertDialog.Builder(InfoActivity.this);
-                        boolean needsService = !success && !GestureSetupCheck.read(InfoActivity.this).ready()
-                                && checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED;
-                        builder.setTitle(success ? "Автонастройка выполнена" : needsService
-                                ? "Проверьте службу жестов" : "Ошибка автонастройки Shizuku");
-                        builder.setMessage(message != null ? message : (success
-                                ? "Системные права WRITE_SECURE_SETTINGS, служба перехвата, защита Doze и кнопка питания настроены."
-                                : "Не удалось выполнить настройку"));
-                        if (needsService) {
-                            builder.setPositiveButton("Спецвозможности", (d, which) -> openAccessibilitySettings());
-                            builder.setNegativeButton("Закрыть", null);
-                        } else {
-                            builder.setPositiveButton("Понятно", null);
-                        }
-                        L10n.attachDialog(builder.show());
-                    }
-                });
-            }
-        });
     }
 
     private void requestAddTile(Class<?> tileServiceClass, final String tileLabel) {
@@ -6168,7 +6004,8 @@ public class InfoActivity extends Activity {
         tvUpdateTitle.setTextColor(EliteUiComponents.COL_INK);
         col.addView(tvUpdateTitle);
 
-        tvUpdateSub.setText("Сборка " + AppUpdateManager.getShortCurrentVersion(this) + " · Сервер kaistudio.ru");
+        tvUpdateSub.setText("Сборка " + AppUpdateManager.getShortCurrentVersion(this) + " · " + OTA_EDITION);
+        refreshUpdateChoice();
         tvUpdateSub.setTextSize(11.5f);
         tvUpdateSub.setTextColor(EliteUiComponents.COL_SECONDARY);
         tvUpdateSub.setPadding(0, dpInt(2), 0, 0);
@@ -6241,7 +6078,7 @@ public class InfoActivity extends Activity {
         col.addView(tvT);
 
         TextView tvS = new TextView(this);
-        tvS.setText("Уведомление и окно при выходе новой версии");
+        tvS.setText("Фоновая проверка версий, новостей и профилей");
         tvS.setTextSize(11.5f);
         tvS.setTextColor(EliteUiComponents.COL_SECONDARY);
         tvS.setPadding(0, dpInt(2), 0, 0);
@@ -6250,36 +6087,48 @@ public class InfoActivity extends Activity {
 
         boolean enabled = AppUpdateManager.isAutoCheckEnabled(this);
         final EliteUiComponents.PrecisionSwitchView sw = new EliteUiComponents.PrecisionSwitchView(this, enabled);
-        sw.setOnToggleListener(new EliteUiComponents.PrecisionSwitchView.OnToggleListener() {
-            @Override
-            public void onToggle(boolean checked) {
-                AppUpdateManager.setAutoCheckEnabled(InfoActivity.this, checked);
-                GeminiPowerService.performHaptic(InfoActivity.this);
-                if (checked) {
-                    checkUpdatesAndApplyUi(false);
-                } else {
-                    UpdateNotificationHelper.cancelUpdateNotification(InfoActivity.this);
-                }
-            }
-        });
+        autoUpdatesSwitch = sw;
+        sw.setOnToggleListener(this::changeAutomaticUpdates);
         row.addView(sw);
-
-        row.setClickable(true);
-        row.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                boolean next = !sw.isChecked();
-                sw.setChecked(next, true);
-                AppUpdateManager.setAutoCheckEnabled(InfoActivity.this, next);
-                GeminiPowerService.performHaptic(InfoActivity.this);
-                if (next) {
-                    checkUpdatesAndApplyUi(false);
-                } else {
-                    UpdateNotificationHelper.cancelUpdateNotification(InfoActivity.this);
-                }
-            }
-        });
+        row.setOnClickListener(v -> changeAutomaticUpdates(!sw.isChecked()));
         return row;
+    }
+
+    private void changeAutomaticUpdates(boolean checked) {
+        GeminiPowerService.performHaptic(this);
+        if (checked && !UpdateConsent.allowed(this)) {
+            autoUpdatesSwitch.setChecked(false, false);
+            UpdateConsent.ask(this, () -> {
+                if (UpdateConsent.allowed(this)) changeAutomaticUpdates(true);
+                else refreshUpdateChoice();
+            });
+            return;
+        }
+        AppUpdateManager.setAutoCheckEnabled(this, checked);
+        refreshUpdateChoice();
+        if (checked) checkUpdatesAndApplyUi(false);
+    }
+
+    private void refreshUpdateChoice() {
+        if (autoUpdatesSwitch != null) autoUpdatesSwitch.setChecked(AppUpdateManager.isAutoCheckEnabled(this), false);
+        if (!UpdateConsent.allowed(this)) {
+            openUpdateDialogOnResult = false;
+            latestUpdateInfo = null;
+            if (bottomDock != null) bottomDock.setTabBadge(3, false);
+            if (cockpitUpdateBanner != null) cockpitUpdateBanner.setVisibility(View.GONE);
+            if (tvUpdateTitle != null) {
+                tvUpdateTitle.setText(modernShellActive ? "Обновления OTA" : "Проверить обновления");
+                tvUpdateTitle.setTextColor(EliteUiComponents.COL_INK);
+            }
+            if (tvUpdateSub != null) {
+                tvUpdateSub.setText((L10n.isEnglish() ? "Off · v" : "Выкл · v")
+                        + AppUpdateManager.getShortCurrentVersion(this) + " · " + OTA_EDITION);
+                tvUpdateSub.setTextColor(EliteUiComponents.COL_SECONDARY);
+            }
+        } else if (!AppUpdateManager.isAutoCheckEnabled(this) && tvUpdateSub != null && latestUpdateInfo == null) {
+            tvUpdateSub.setText((L10n.isEnglish() ? "Manual · v" : "Вручную · v")
+                    + AppUpdateManager.getShortCurrentVersion(this) + " · " + OTA_EDITION);
+        }
     }
 
     private String getShortKillerLabel() {
@@ -6341,7 +6190,7 @@ public class InfoActivity extends Activity {
     private void showRemoteProfileDialog() {
         OemDriverRegistry.ResolutionResult res = OemDriverRegistry.ensureInitialized(this);
         EffectiveDriverConfig cfg = OemDriverRegistry.getActiveConfig(this);
-        String srcLabel = "cloud".equals(cfg.source) ? "Облачный кэш (kaistudio.ru)" : "Встроенный эталон APK";
+        String srcLabel = "cloud".equals(cfg.source) ? "Облачный кэш" : "Встроенный эталон APK";
         String msg = "Драйвер: " + res.driver.getCompactDriverBadge(res.fingerprint)
                 + " (" + res.driver.getClass().getSimpleName() + ")\n"
                 + "Профиль: v" + cfg.profileVersion + " · " + srcLabel + "\n"
@@ -6355,6 +6204,10 @@ public class InfoActivity extends Activity {
                 .setPositiveButton("Обновить", new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface dialog, int which) {
+                        if (!UpdateConsent.allowed(InfoActivity.this)) {
+                            checkUpdatesAndApplyUi(true);
+                            return;
+                        }
                         RemoteProfileManager.syncIfDueAsync(InfoActivity.this, true, new RemoteProfileManager.SyncCallback() {
                             @Override
                             public void onComplete(boolean updated, EffectiveDriverConfig activeConfig, String statusNote) {
@@ -6383,8 +6236,17 @@ public class InfoActivity extends Activity {
     }
 
     private void checkUpdatesAndApplyUi(final boolean forceManual) {
+        refreshUpdateChoice();
+        if (!UpdateConsent.allowed(this)) {
+            if (forceManual) UpdateConsent.ask(this, () -> {
+                if (UpdateConsent.allowed(this)) checkUpdatesAndApplyUi(true);
+                else refreshUpdateChoice();
+            });
+            return;
+        }
+        if (!forceManual && !AppUpdateManager.isAutoCheckEnabled(this)) return;
         if (forceManual && tvUpdateSub != null) {
-            tvUpdateSub.setText("Связь с kaistudio.ru...");
+            tvUpdateSub.setText("Проверяем обновления…");
         }
         RemoteProfileManager.syncIfDueAsync(this, forceManual, new RemoteProfileManager.SyncCallback() {
             @Override
@@ -6396,6 +6258,7 @@ public class InfoActivity extends Activity {
         AppUpdateManager.checkForUpdates(this, forceManual, forceManual ? "man" : "ui", new AppUpdateManager.CheckCallback() {
             @Override
             public void onResult(boolean ok, AppUpdateManager.UpdateInfo info, String errorMessage) {
+                if (!UpdateConsent.allowed(InfoActivity.this)) return;
                 if (isFinishing() || isDestroyed()) {
                     return;
                 }
@@ -6422,6 +6285,7 @@ public class InfoActivity extends Activity {
     }
 
     private void applyUpdateUi(AppUpdateManager.UpdateInfo info, boolean openDialogIfAvailable, boolean allowAutoPopup) {
+        if (!UpdateConsent.allowed(this)) return;
         String curVer = AppUpdateManager.getShortCurrentVersion(this);
         if (info != null && info.updateAvailable) {
             String verLabel = TextUtils.isEmpty(info.shortVersion) ? info.remoteVersionName : info.shortVersion;
@@ -6440,7 +6304,7 @@ public class InfoActivity extends Activity {
             }
             if (tvUpdateSub != null) {
                 tvUpdateSub.setText(modernShellActive
-                        ? ("Установить · " + formatByteSize(info.apkSizeBytes))
+                        ? ("Установить · " + OTA_EDITION + " · " + formatByteSize(info.apkSizeBytes))
                         : ("Текущая " + curVer + " → Новая " + verLabel + " (" + formatByteSize(info.apkSizeBytes) + ") · Установить"));
                 tvUpdateSub.setTextColor(EliteUiComponents.COL_SECONDARY);
             }
@@ -6477,13 +6341,13 @@ public class InfoActivity extends Activity {
                         : null;
                 if (notifWarn != null) {
                     tvUpdateSub.setText(modernShellActive
-                            ? ("Пуши отключены · v" + curVer)
-                            : ("v" + curVer + " · " + notifWarn));
+                            ? ("Пуши отключены · v" + curVer + " · " + OTA_EDITION)
+                            : ("v" + curVer + " · " + OTA_EDITION + " · " + notifWarn));
                     tvUpdateSub.setTextColor(EliteUiComponents.COL_LED_AMBER);
                 } else {
                     tvUpdateSub.setText(modernShellActive
-                            ? ("Актуальна · v" + curVer)
-                            : ("Установлена актуальная сборка " + curVer + " · kaistudio.ru"));
+                            ? ("Актуальна · v" + curVer + " · " + OTA_EDITION)
+                            : ("Установлена актуальная сборка " + curVer + " · " + OTA_EDITION));
                     tvUpdateSub.setTextColor(EliteUiComponents.COL_SECONDARY);
                 }
             }
@@ -6494,6 +6358,7 @@ public class InfoActivity extends Activity {
     }
 
     private boolean openUpdateDialog(final AppUpdateManager.UpdateInfo info) {
+        if (!UpdateConsent.allowed(this)) return false;
         if (info == null || isFinishing() || isDestroyed()) {
             return false;
         }
@@ -6554,7 +6419,7 @@ public class InfoActivity extends Activity {
         hdrTxt.addView(tvTitle);
 
         TextView tvMeta = new TextView(this);
-        tvMeta.setText(formatByteSize(info.apkSizeBytes) + "  ·  SHA-256  ·  kaistudio.ru");
+        tvMeta.setText(OTA_EDITION + "  ·  " + formatByteSize(info.apkSizeBytes) + "  ·  SHA-256");
         tvMeta.setTextSize(11.5f);
         tvMeta.setTextColor(EliteUiComponents.COL_SECONDARY);
         hdrTxt.addView(tvMeta);
@@ -6777,7 +6642,7 @@ public class InfoActivity extends Activity {
         addDisclosure(card, "Пользовательское соглашение",
                 "Приложение и скрипты для ПК предоставляются «как есть» (AS IS), без гарантий. KAI Studio не отвечает за сбои ОС и прошивки, выдачу системных прав (ADB, Shizuku, Accessibility, WRITE_SECURE), очистку пакетов, изменения DNS и A-GPS или работу сторонних сервисов. KaiAssist не связан с Google LLC и Vivo.");
         addDisclosure(card, "Диагностика и обновления",
-                "Журнал жестов, ошибки и статистика использования остаются на телефоне. Обновления и профили загружаются без вашего ID. Сервер видит сетевой адрес при подключении. Если нужна помощь, проверьте текст отчёта и поделитесь им сами.");
+                "Журнал жестов и ошибки остаются на телефоне. Для OTA, новостей и профилей нужно отдельное согласие. Отказ не мешает работе локальных функций.");
         addDisclosure(card, "Бесплатный доступ",
                 "Все функции вашей версии доступны без активации. KaiAssist не создаёт ID установки и не обращается к серверу за лицензией. Поддержка проекта добровольна.");
         LinearLayout linksRow = new LinearLayout(this);
@@ -6843,7 +6708,7 @@ public class InfoActivity extends Activity {
                 if (!readOnlyView) {
                     LocalUsagePrefs.markLegalAccepted(InfoActivity.this);
                     AppUpdateManager.onPackageReplaced(InfoActivity.this);
-                    if (Build.VERSION.SDK_INT >= 33 && !UpdateNotificationHelper.hasRuntimeNotificationPermission(InfoActivity.this)) {
+                    if (AppUpdateManager.isAutoCheckEnabled(InfoActivity.this) && Build.VERSION.SDK_INT >= 33 && !UpdateNotificationHelper.hasRuntimeNotificationPermission(InfoActivity.this)) {
                         try {
                             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, REQ_POST_NOTIFICATIONS);
                         } catch (Throwable ignored) {
@@ -7095,8 +6960,8 @@ public class InfoActivity extends Activity {
                 "На удержание питания оставьте " + RomProfile.getVoiceAssistantName(this)
                         + " (KaiAssist перехватит его сам), а для Google и KaiAssist включите Автозапуск и Экран блокировки."));
         card.addView(createWelcomePillarRow(EliteUiComponents.ICON_BELL_BOOST,
-                "3. Пуши 24/7, Студия стиля и Клава",
-                "Разблокируйте спящие уведомления в «Пуши и права» на Главной и настройте аниме-значки или KaiКлавиатуру в «Студии стиля»."));
+                "3. Уведомления и оформление",
+                "На главной откройте «Пуши и права», чтобы настроить уведомления. В Full выбрать значки и шрифты можно в «Студии стиля»."));
 
         // Primary CTA: Interactive Step-by-Step Setup Wizard
         TextView btnWizard = new TextView(this);
@@ -7178,6 +7043,7 @@ public class InfoActivity extends Activity {
                 HapticEngine.playClick(InfoActivity.this, v);
                 markShown.run();
                 dialog.dismiss();
+                if (!manualOpen) offerUpdateConsent();
             }
         });
         card.addView(btnContinue);
@@ -7779,7 +7645,6 @@ public class InfoActivity extends Activity {
             case guide:
                 startActivityForResult(new Intent(this, FullGuideActivity.class), FullGuideActivity.REQUEST_GUIDE);
                 break;
-            case telegram: InfoModalsHelper.openTelegramChannel(this); break;
             case none: break;
         }
     }

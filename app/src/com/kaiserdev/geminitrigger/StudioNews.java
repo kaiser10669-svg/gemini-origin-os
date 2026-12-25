@@ -18,7 +18,7 @@ import java.util.List;
 
 /** A small bilingual bulletin carried by the OTA manifest. No URLs or intents in the payload. */
 final class StudioNews {
-    enum Action { accessibility, badges, gestures, guide, telegram, none }
+    enum Action { accessibility, badges, gestures, guide, none }
 
     static final class Story {
         final LocalDate date;
@@ -26,7 +26,9 @@ final class StudioNews {
         final String title, body;
         Story(JSONObject item, boolean english) throws JSONException {
             date = LocalDate.parse(item.getString("date"));
-            action = Action.valueOf(item.getString("action"));
+            // Older cached issues can contain a channel button. Keep the story readable.
+            String target = item.getString("action");
+            action = "telegram".equals(target) ? Action.none : Action.valueOf(target);
             JSONArray ru = item.getJSONArray("ru");
             JSONArray en = item.optJSONArray("en");
             if (item.has("en") && en == null) throw new IllegalArgumentException();

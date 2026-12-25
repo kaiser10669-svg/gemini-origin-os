@@ -61,10 +61,18 @@ public final class LocalUsagePrefs {
         }
     }
 
-    // Called after the first unlock. Remove only obsolete ID, license and telemetry data.
-    static void retireOnlineDiagnostics(Context context) {
+    // Called after the first unlock. Work off the UI thread, including preference file deletion.
+    static void retireLegacyData(Context context) {
         final Context app = context.getApplicationContext();
         STATS_EXEC.execute(() -> {
+            try {
+                // Only the retired keyboard's private appearance settings and cropped background.
+                // The original gallery photo and other Studio settings are separate.
+                app.deleteSharedPreferences("kai_keyboard");
+                app.deleteFile("kai_kbd_bg.jpg");
+            } catch (RuntimeException ignored) {
+                // Retry on the next unlocked start.
+            }
             try {
                 SharedPreferences sp = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
                 if (sp.contains(KEY_INSTALL_ID) || sp.contains(KEY_TELEMETRY_CONSENT)
