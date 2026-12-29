@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.provider.Settings;
+import com.kaiserdev.geminitrigger.RestoreScope;
 import com.kaiserdev.geminitrigger.drivers.profile.EffectiveDriverConfig;
 import java.util.Arrays;
 import java.util.Collections;
@@ -421,14 +422,8 @@ public abstract class OriginOsBaseDriver implements OemInterceptionDriver {
     public void restoreVoiceInteractionAndPowerSettings(Context ctx, boolean includeSystemSettings) {
         if (ctx == null) return;
         ContentResolver cr = ctx.getContentResolver();
-        if (com.kaiserdev.geminitrigger.RestoreScope.google(ctx)) OemSettingsHelper.restoreBaseGoogleVis(cr);
-        if (!com.kaiserdev.geminitrigger.RestoreScope.power(ctx)) return;
-        OemSettingsHelper.putGlobalInt(cr, "power_button_long_press", 5);
-        OemSettingsHelper.putSecureInt(cr, "long_press_power_key", 1);
-        OemSettingsHelper.putSecureInt(cr, "vivo.assistant.jovi.switch", 1);
-        OemSettingsHelper.putSecureInt(cr, "vivo_jovi_power_wakeup_switch", 1);
-        OemSettingsHelper.putSecureInt(cr, "copilot_voicewakeup_feedback", 0);
-        OemSettingsHelper.putSecureInt(cr, "setting_voice_mode", 2);
+        if (RestoreScope.google(ctx)) OemSettingsHelper.restoreBaseGoogleVis(cr);
+        if (!RestoreScope.power(ctx)) return;
         // Never force system_navigation_wake_up_switch=1 (conflicts with BottomPill CTS and makes
         // OriginOS spawn com.vivo.ai.copilot on nav-bar hold -> random Gemini / Reboot Menu!).
         // When BottomPill overlay is enabled, actively suppress OriginOS's native nav-bar wakeup.
@@ -441,6 +436,13 @@ public abstract class OriginOsBaseDriver implements OemInterceptionDriver {
         if (bottomPillEnabled) {
             OemSettingsHelper.putGlobalInt(cr, "system_navigation_wake_up_switch", 0);
         }
+        if (!RestoreScope.vivoAuto(ctx)) return;
+        OemSettingsHelper.putGlobalInt(cr, "power_button_long_press", 5);
+        OemSettingsHelper.putSecureInt(cr, "long_press_power_key", 1);
+        OemSettingsHelper.putSecureInt(cr, "vivo.assistant.jovi.switch", 1);
+        OemSettingsHelper.putSecureInt(cr, "vivo_jovi_power_wakeup_switch", 1);
+        OemSettingsHelper.putSecureInt(cr, "copilot_voicewakeup_feedback", 0);
+        OemSettingsHelper.putSecureInt(cr, "setting_voice_mode", 2);
         if (includeSystemSettings) {
             OemSettingsHelper.putSystemInt(cr, "vivo_jovi_power_wakeup_switch", 1);
             OemSettingsHelper.putSystemInt(cr, "voicewakeup_switch", 1);
@@ -451,7 +453,7 @@ public abstract class OriginOsBaseDriver implements OemInterceptionDriver {
 
     @Override
     public void pausePowerKeySettings(Context ctx) {
-        if (ctx == null) return;
+        if (ctx == null || !RestoreScope.vivoAuto(ctx)) return;
         ContentResolver cr = ctx.getContentResolver();
         OemSettingsHelper.putSecureInt(cr, "vivo_jovi_power_wakeup_switch", 0);
         OemSettingsHelper.putGlobalInt(cr, "power_button_long_press", 1);

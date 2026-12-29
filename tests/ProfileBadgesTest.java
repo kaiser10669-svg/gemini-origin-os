@@ -3,6 +3,11 @@ package com.kaiserdev.geminitrigger;
 import java.util.*;
 
 public final class ProfileBadgesTest {
+    private static float sample(BadgeSlide.Motion m, int x, long now, int width) {
+        m.observe(x, now);
+        return m.frame(now, width);
+    }
+
     private static void expect(Object actual,Object expected) {
         if (!Objects.equals(actual,expected)) throw new AssertionError(actual+" != "+expected);
     }
@@ -264,36 +269,72 @@ public final class ProfileBadgesTest {
         int stamp = 320;
         for (int shift : shifts) {
             int dx = BadgeSlide.iconOffset(182 + shift, 268 + shift, 738, 824, 182, 268, 738, 824, 582);
-            float offset = slow.next(dx, stamp, 582);
+            float offset = sample(slow, dx, stamp, 582);
             expect(Math.abs(offset - shift) <= 8f, true);
             stamp += 33;
         }
         expect(slow.settled(1100, 582), false);
-        expect(slow.next(-136, 1100, 582) == -136f, true);
-        expect(slow.next(-33, 1210, 582) > -36f, true);
-        expect(slow.next(0, 1310, 582) == 0f, true);
+        expect(sample(slow, -136, 1100, 582) == -136f, true);
+        expect(sample(slow, -33, 1210, 582) > -36f, true);
+        expect(sample(slow, 0, 1310, 582) == 0f, true);
         expect(slow.settled(1400, 582), true);
         expect(new BadgeSlide.Motion(0).settled(500, 582), true);
+        expect(BadgeSlide.sampleInterval(60f), 10);
+        expect(BadgeSlide.sampleInterval(90f), 9);
+        expect(BadgeSlide.sampleInterval(120f), 7);
+        expect(BadgeSlide.sampleInterval(Float.NaN), 10);
+        for (int sign : new int[]{1, -1}) {
+            BadgeSlide.Motion follow = new BadgeSlide.Motion(0);
+            follow.observe(10 * sign, 10);
+            follow.observe(20 * sign, 20);
+            float start = sign * follow.frame(20, 1080);
+            float next = sign * follow.frame(28, 1080);
+            expect(next > start && next <= 40f, true);
+            expect(sign * follow.frame(60, 1080), 20f);
+            follow.observe(10 * sign, 70);
+            expect(sign * follow.frame(72, 1080) <= 10f, true);
+            follow.observe(0, 79);
+            expect(follow.frame(83, 1080), 0f);
+            follow.observe(1070 * sign, 162);
+            expect(sign * follow.frame(165, 1080) <= 1080, true);
+            follow.observe(1080 * sign, 177);
+            expect(sign * follow.frame(178, 1080), 1080f);
+        }
+        // The launcher sometimes updates only on alternate 120 Hz frames.
+        // Do not race ahead even if one sample is delayed.
+        BadgeSlide.Motion mixed = new BadgeSlide.Motion(0);
+        float previous = 0;
+        for (int i = 1; i < 50; i++) {
+            if (i % 2 == 0) mixed.observe(i * 4, i * 8L);
+            float pxMixed = mixed.frame(i * 8L, 1080);
+            if (i >= 12) {
+                expect(Math.abs(pxMixed - i * 4) <= 4f, true);
+                expect(pxMixed > previous && pxMixed - previous <= 7f, true);
+            }
+            previous = pxMixed;
+        }
+        mixed.observe(180, 400);
+        expect(mixed.frame(400, 1080) <= 180, true);
         BadgeSlide.Motion rapid = new BadgeSlide.Motion(0);
-        rapid.next(-1259,200,1260);
-        rapid.next(-1499,245,1260);
+        sample(rapid, -1259,200,1260);
+        sample(rapid, -1499,245,1260);
         expect(rapid.settled(360,1260), false);
-        rapid.next(-2518,420,1260);
+        sample(rapid, -2518,420,1260);
         expect(rapid.settled(515,1260), true);
-        rapid.next(-1259,700,1260);
-        rapid.next(0,915,1260);
+        sample(rapid, -1259,700,1260);
+        sample(rapid, 0,915,1260);
         expect(rapid.settled(1110,1260),true);
         expect(BadgeSlide.safeGeometry(230, 2672, 166, 2772, 0, 950, 44, 1216, 1260), false);
         expect(BadgeSlide.safeGeometry(166, 2772, 166, 2772, 60, 1200, 44, 1216, 1260), false);
         BadgeSlide.Motion motion = new BadgeSlide.Motion(0);
-        float px = motion.next(-24, 20, 1260);
-        expect(motion.next(-24, 31, 1260) == px, true);
-        expect(motion.next(-30, 42, 1260) <= px, true);
+        float px = sample(motion, -24, 20, 1260);
+        expect(sample(motion, -24, 31, 1260) == px, true);
+        expect(sample(motion, -30, 42, 1260) <= px, true);
         expect(motion.settled(800, 1260), false);
-        motion.next(-1259, 820, 1260);
+        sample(motion, -1259, 820, 1260);
         expect(motion.settled(925, 1260), true);
-        expect(motion.next(-1259, 925, 1260) == -1259f, true);
-        motion.next(0, 1020, 1260);
+        expect(sample(motion, -1259, 925, 1260) == -1259f, true);
+        sample(motion, 0, 1020, 1260);
         expect(motion.settled(1090, 1260), false);
         expect(motion.settled(1120, 1260), true);
         expect(motion.settled(1220, 1260), true);

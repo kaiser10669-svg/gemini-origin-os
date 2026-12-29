@@ -1769,6 +1769,10 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         edgeVolume.sync();
     }
 
+    String homeLoopSummary() {
+        return homeLoop == null ? "off" : homeLoop.status();
+    }
+
     static void refreshHomeLoop() {
         GeminiPowerService svc = instance;
         if (svc != null) svc.handler.post(svc::syncHomeLoop);
@@ -2331,6 +2335,11 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                 info.notificationTimeout = 0L;
             }
             if (wantBadgeScroll) {
+                // In the compact OriginOS tree the page containers are pruned.
+                // Keep them only while following visible badges on the launcher.
+                if (RomProfile.isOriginOs(this)) {
+                    info.flags |= AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS;
+                }
                 info.eventTypes |= AccessibilityEvent.TYPE_VIEW_CLICKED | AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED;
                 info.flags |= AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
             }
@@ -3358,7 +3367,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         writer.println("backTapTriggerCount=" + backTapTriggerCount);
         writer.println("bottomPillEnabled=" + isPrefEnabled(this, PREF_BOTTOM_PILL_CTS, false));
         writer.println("bottomPillTapHome=" + isPrefEnabled(this, PREF_BOTTOM_PILL_TAP_HOME, false));
-        writer.println("homeLoop=" + (homeLoop == null ? "off" : homeLoop.status()));
+        writer.println("homeLoop=" + homeLoopSummary());
         writer.println("edgeHandle=" + (edgeVolume == null ? "off" : edgeVolume.status()));
         writer.println("bottomPillAction=" + getPrefInt(this, PREF_BOTTOM_PILL_ACTION, ACTION_CTS)
                 + " (" + getTriggerActionLabel(getPrefInt(this, PREF_BOTTOM_PILL_ACTION, ACTION_CTS)) + ")");

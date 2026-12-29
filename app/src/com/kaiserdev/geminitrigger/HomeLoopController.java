@@ -23,6 +23,8 @@ final class HomeLoopController {
     private final HomeLoopGesture gesture = new HomeLoopGesture();
     private final Landing landing = new Landing();
     private final EdgeReturn returning = new EdgeReturn();
+    private final StableEdge stable = new StableEdge();
+    private int missingScans;
     private final boolean keepFeed;
     private boolean listening, closed;
     private int edge, count, width, homeId = -1;
@@ -71,6 +73,8 @@ final class HomeLoopController {
         main.removeCallbacksAndMessages(null);
         landing.reset();
         returning.reset();
+        stable.reset();
+        missingScans = 0;
         if (moving != null) moving.recycle();
         moving = null;
         gesture.reset();
@@ -168,10 +172,9 @@ final class HomeLoopController {
             } else main.removeCallbacks(closeFeed);
             return;
         }
-        if (!HOME.equals(pkg) || feedId >= 0 || e.getWindowId() != homeId
-                || !"android.view.ViewGroup".contentEquals(String.valueOf(e.getClassName()))) return;
-        lastX = x;
-        lastDx = e.getScrollDeltaX();
+        if (!HOME.equals(pkg) || feedId >= 0 || e.getWindowId() != homeId) return;
+        // The class name varies by launcher build. Only accept the actual
+        // workspace; never interpret widget or folder scrolls as a pull.
         scheduleScan(scanDelay(count, width, x));
         if (edge == MIDDLE) return;
         AccessibilityNodeInfo source = e.getSource();
@@ -179,6 +182,8 @@ final class HomeLoopController {
         boolean workspace = WORKSPACE.equals(source.getViewIdResourceName());
         source.recycle();
         if (!workspace) return;
+        lastX = x;
+        lastDx = e.getScrollDeltaX();
         if (gesture.pull(edge, count, width, x, now)) {
             returning.start(edge, false, now + 520);
             request(edge, 24);
@@ -236,6 +241,7 @@ final class HomeLoopController {
 
     private void request(int from, int delay) {
         main.removeCallbacks(scan);
+        stable.reset();
         pendingEdge = from;
         lastWrap = "requested";
         state = "pending";
@@ -267,14 +273,16 @@ final class HomeLoopController {
         } finally { root.recycle(); }
     }
 
-    private static boolean centered(AccessibilityNodeInfo ws, int index, int width, int height, boolean strict) {
+    private static int pageOffset(AccessibilityNodeInfo ws, int index, Rect area, boolean verify) {
         AccessibilityNodeInfo page = ws.getChild(index);
-        if (page == null) return false;
+        if (page == null) return NO_CENTER;
         try {
+            // Accessibility can keep clipped bounds from an earlier scroll.
+            if (verify && !page.refresh()) return NO_CENTER;
             Rect r = new Rect();
             page.getBoundsInScreen(r);
-            return page.isVisibleToUser() && r.height() > height / 2 && r.width() > width * .88f
-                    && Math.abs(r.centerX() - width / 2) <= (strict ? Math.max(3, width / 200) : width / 24);
+            return centerOffset(r.left, r.right, r.height(), area.left, area.width(),
+                    area.height(), page.isVisibleToUser());
         } finally { page.recycle(); }
     }
 
@@ -286,6 +294,7 @@ final class HomeLoopController {
             boolean wasListening = listening;
             ws = workspace();
             if (ws == null) {
+                stable.reset();
                 if ((!wasListening && listening) || feedId >= 0) return;
                 if (returning.pending()) {
                     boolean feed = returning.feed();
@@ -294,17 +303,31 @@ final class HomeLoopController {
                     pendingEdge = 0;
                     lastWrap = feed ? "feed_timeout" : "missing_workspace";
                 }
-                state = "away";
+                // OriginOS may briefly remove the workspace while rebuilding
+                // the launcher. Re-detect only, never carry a queued wrap across it.
+                if (listening && !landing.pending() && missingScans++ < 2) {
+                    edge = MIDDLE;
+                    gesture.reset();
+                    scheduleScan(110);
+                    return;
+                }
                 leave();
                 return;
             }
+            missingScans = 0;
             Rect bounds = new Rect();
             ws.getBoundsInScreen(bounds);
             int w = bounds.width(), n = ws.getChildCount();
             boolean same = n == count && homeId == ws.getWindowId() && width == w;
             boolean strict = landing.pending() || returning.pending();
-            int found = centered(ws, 0, w, bounds.height(), strict) ? FIRST
-                    : centered(ws, n - 1, w, bounds.height(), strict) ? LAST : MIDDLE;
+            int delta = pageOffset(ws, 0, bounds, strict);
+            int found = FIRST;
+            if (delta == NO_CENTER) {
+                delta = pageOffset(ws, n - 1, bounds, strict);
+                found = delta == NO_CENTER ? MIDDLE : LAST;
+            }
+            if (strict) found = stable.sample(found, delta, w, SystemClock.uptimeMillis());
+            else stable.reset();
             int hold = gesture.holdDelay(edge, found, same, SystemClock.uptimeMillis());
             if (hold > 0) {
                 scheduleScan(hold);
@@ -373,6 +396,7 @@ final class HomeLoopController {
             remaining += remaining > 0 ? -1 : 1;
             if (remaining != 0) { main.post(scroll); return; }
             sentAt = SystemClock.uptimeMillis();
+            stable.reset();
             landing.start(towards, sentAt);
         }
         state = accepted ? "sent" : "cancelled";

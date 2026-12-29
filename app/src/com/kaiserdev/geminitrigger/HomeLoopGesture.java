@@ -9,6 +9,45 @@ final class HomeLoopGesture {
 
     static boolean supported(int count) { return count >= 2 && count <= MAX_PAGES; }
 
+    static final int NO_CENTER = Integer.MIN_VALUE;
+
+    // 6.11.1 accepted a small offset, e.g. asymmetric insets or rounding on
+    // the last desktop. Compare against the actual workspace, not screen zero.
+    static int centerOffset(int left, int right, int height, int workspaceLeft,
+                            int width, int workspaceHeight, boolean visible) {
+        if (!visible || width < 240 || workspaceHeight <= 0 || height <= workspaceHeight / 2
+                || right - left <= width * .88f) return NO_CENTER;
+        int offset = left + (right - left) / 2 - (workspaceLeft + width / 2);
+        return Math.abs((long) offset) <= width / 24 ? offset : NO_CENTER;
+    }
+
+    // Only fall back to the wider region for a stationary edge. Comparing to
+    // the first sample prevents a slowly moving page from passing the gate.
+    static final class StableEdge {
+        private int edge, offset, width;
+        private long since;
+
+        void reset() { edge = MIDDLE; }
+
+        int sample(int page, int delta, int w, long now) {
+            if (page == MIDDLE || delta == NO_CENTER || w < 240 || Math.abs((long) delta) > w / 24) {
+                reset();
+                return MIDDLE;
+            }
+            if (Math.abs(delta) <= Math.max(3, w / 200)) {
+                reset();
+                return page;
+            }
+            if (page != edge || w != width || now < since || Math.abs(delta - offset) > Math.max(2, w / 500)) {
+                edge = page;
+                offset = delta;
+                width = w;
+                since = now;
+            }
+            return now - since >= 40L ? page : MIDDLE;
+        }
+    }
+
     // A native command may finish immediately or be animated by the launcher.
     // Confirm arrival twice, and stop waiting even on a broken launcher.
     static final class Landing {

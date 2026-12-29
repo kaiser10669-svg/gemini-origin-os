@@ -4,6 +4,7 @@ import android.graphics.Rect;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.view.Choreographer;
 import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -54,7 +55,12 @@ final class BadgeSlide {
         width = screenWidth;
     }
 
-    boolean start() {
+    static int sampleInterval(float hz) {
+        if (!(hz > 0) || hz > 240) return 10;
+        return Math.max(5, Math.min(10, Math.round(800f / hz)));
+    }
+
+    boolean start(float hz, int initialOffset) {
         if ((anchor == null && icon == null) || width <= 0) return false;
         if (running) return true;
         running = true;
@@ -64,7 +70,24 @@ final class BadgeSlide {
         Rect appStart = new Rect(iconHome);
         Rect initial = new Rect(home);
         int display = width;
-        WORKER.execute(() -> track(page, initial, app, appStart, display, token));
+        Motion motion = new Motion(System.nanoTime() / 1e6, initialOffset);
+        int period = sampleInterval(hz);
+        // Only one callback per display frame, regardless of Binder timing.
+        // Old callbacks become inert on focus loss or a grid rebind.
+        Choreographer clock = Choreographer.getInstance();
+        clock.postFrameCallback(new Choreographer.FrameCallback() {
+            private float shown = initialOffset;
+            @Override public void doFrame(long frameTimeNanos) {
+                if (token != generation || !running) return;
+                float px = motion.frame(frameTimeNanos / 1e6, display);
+                if (px != shown) {
+                    shown = px;
+                    listener.position(px);
+                }
+                if (token == generation && running) clock.postFrameCallback(this);
+            }
+        });
+        WORKER.execute(() -> track(page, initial, app, appStart, display, token, motion, period));
         return true;
     }
 
@@ -86,42 +109,88 @@ final class BadgeSlide {
     // Launcher updates and samples run on different clocks. Repeated samples
     // must not pull a predicted badge backward between two launcher frames.
     static final class Motion {
-        private int last;
-        private long changedAt;
-        private float velocity;
-        private float drawn;
+        private int last, samples;
+        private double changedAt, drawnAt, lastRestSample;
+        private float velocity, drawn, cadence;
         private boolean moved;
 
-        Motion(long start) { changedAt = start; }
+        Motion(double start) { this(start, 0); }
 
-        float next(int x, long now, int width) {
-            long dt = now - changedAt;
-            if (x == last) {
-                if (dt >= 35L) { velocity = 0f; drawn = x; }
-                return drawn;
-            }
-            moved = true;
-            int dx = x - last;
-            changedAt = now;
-            last = x;
-            float speed = dx / (float) Math.max(12L, dt);
-            boolean reversed = velocity * dx < 0f;
-            if (dt > 60L || reversed) velocity = 0f;
-            velocity = .55f * velocity + .45f * speed;
-            float limit = width * .030f;
-            float lead = Math.min(limit, Math.abs(velocity) * 13f);
-            float projected = x + Math.copySign(lead, dx);
-            if (!reversed && dt < 35L) projected = dx > 0 ? Math.max(projected, drawn) : Math.min(projected, drawn);
-            if (x == 0 || x * projected < 0f) projected = 0f;
-            int snap = Math.round(x / (float) width) * width;
-            if (Math.abs(x - snap) <= 3 || (x - snap) * (projected - snap) < 0f) projected = x;
-            return drawn = projected;
+        Motion(double start, int initialOffset) {
+            lastRestSample = changedAt = start;
+            last = initialOffset;
+            drawn = initialOffset;
         }
 
-        boolean settled(long now, int width) {
+        // Average distance AND elapsed time, not individual velocities. This
+        // avoids a speed spike when two delayed Binder results arrive together.
+        private float distance, duration;
+
+        synchronized void observe(int x, double now) {
+            if (x == last) {
+                if (!moved) lastRestSample = now;
+                return;
+            }
+            float dt = (float) Math.max(1, now - changedAt);
+            int dx = x - last;
+            if (!moved || velocity * dx < 0f || dt > 42f) {
+                samples = 1;
+                distance = duration = 0f;
+                // Exclude time spent holding a finger still from the first
+                // velocity estimate. A large initial offset alone is not a fling.
+                float elapsed = !moved ? (float) (now - lastRestSample) : dt;
+                velocity = dx / Math.max(10f, elapsed) * .55f;
+                cadence = 8f;
+            } else {
+                samples++;
+                float keep = dt < 13f ? .77f : .52f;
+                distance = distance * keep + dx;
+                duration = duration * keep + dt;
+                velocity = distance / Math.max(7f, duration);
+                cadence += .25f * (Math.min(24f, dt) - cadence);
+            }
+            moved = true;
+            changedAt = now;
+            last = x;
+        }
+
+        synchronized float frame(double now, int width) {
+            float age = (float) Math.max(0, now - changedAt);
+            float step = (float) (now - drawnAt);
+            drawnAt = now;
+            if (!moved || age >= 34f) return drawn = last;
+            int snap = Math.round(last / (float) width) * width;
+            if (Math.abs(last - snap) <= 3) return drawn = last;
+            // During a launcher snap the velocity is already decaying by the
+            // time the next frame is drawn. Taper the lead near the landing
+            // page instead of running past the icon and then waiting for it.
+            boolean landing = velocity * (snap - last) > 0 && Math.abs(last - snap) < width * .30f;
+            float lead = samples == 1 ? 7f : Math.max(1f, 13f - cadence) + Math.min(12f, age);
+            if (landing) lead *= .28f;
+            // Do not jump a second time on the first repeated sample.
+            if (samples <= 2 && cadence > 12f) lead = Math.min(7f, lead);
+            float limit = Math.min(width * .036f, Math.abs(velocity) * lead);
+            float target = last + Math.copySign(limit, velocity);
+            // Integrate in display time; small discrepancies in sample timing
+            // should not turn into a short frame followed by a double step.
+            if (samples >= 3 && step > 0 && step <= 23 && age <= 20f) {
+                float steady = drawn + velocity * step;
+                float error = target - steady;
+                float tolerance = Math.min(width * .023f, width * .004f + Math.abs(velocity) * 13f);
+                if (Math.abs(error) < tolerance) {
+                    float gain = landing ? .68f : Math.min(.78f, .15f + .50f * Math.abs(error) / tolerance);
+                    target = steady + gain * error;
+                }
+            }
+            if (samples > 1) target = velocity > 0 ? Math.max(target, drawn) : Math.min(target, drawn);
+            if ((last - snap) * (target - snap) < 0f) target = snap;
+            return drawn = target;
+        }
+
+        int position() { return last; }
+
+        boolean settled(double now, int width) {
             int snap = Math.round(last / (float) width);
-            // A slow drag may start well after ACTION_OUTSIDE. Once the grid
-            // has actually moved, a cancelled swipe can settle like any other.
             return now - changedAt >= (moved ? 80L : 480L)
                     && Math.abs(last - snap * width) <= 4 + Math.abs(snap) * 2;
         }
@@ -146,17 +215,16 @@ final class BadgeSlide {
     }
 
     private void track(AccessibilityNodeInfo page, Rect start, AccessibilityNodeInfo app,
-                       Rect appStart, int w, int token) {
+                       Rect appStart, int w, int token, Motion motion, int period) {
         long began = SystemClock.uptimeMillis();
         Rect bounds = new Rect();
-        Motion motion = new Motion(began);
-        float drawn = 0;
         boolean valid = false;
         boolean pageMoved = false, iconMoved = false;
         try {
             while (token == generation) {
                 long sampledAt = SystemClock.uptimeMillis();
                 if (sampledAt - began >= 2500L) break;
+                long queryStart = System.nanoTime();
                 int x = UNKNOWN;
                 if (page != null && page.refresh()) {
                     page.getBoundsInScreen(bounds);
@@ -176,18 +244,17 @@ final class BadgeSlide {
                 }
                 if (x == UNKNOWN) break;
                 long t = SystemClock.uptimeMillis();
-                float px = motion.next(x, t, w);
-                if (px != drawn) {
-                    drawn = px;
-                    main.post(() -> {
-                        if (token == generation && running) listener.position(px);
-                    });
-                }
-                if (motion.settled(t, w)) {
+                long end = System.nanoTime();
+                // Use the display timebase for sample and frame timestamps.
+                motion.observe(x, (end - Math.min(4_000_000L, (end - queryStart) / 2)) / 1e6);
+                if (motion.settled(end / 1e6, w)) {
                     valid = true;
                     break;
                 }
-                int interval = !pageMoved && !iconMoved && t - began > 120L ? 24 : 10;
+                // At touch down the display can still report its idle 60 Hz
+                // rate. Keep a short burst only until the first few samples.
+                int interval = t - began < 110L ? Math.min(period, 5) : period;
+                if (!pageMoved && !iconMoved && t - began > 250L) interval = 16;
                 SystemClock.sleep(Math.max(2L, interval - (SystemClock.uptimeMillis() - sampledAt)));
             }
         } catch (RuntimeException detached) {
@@ -199,6 +266,7 @@ final class BadgeSlide {
             main.post(() -> {
                 if (token != generation) return;
                 running = false;
+                if (settled) listener.position(motion.position());
                 listener.finished(settled);
             });
         }

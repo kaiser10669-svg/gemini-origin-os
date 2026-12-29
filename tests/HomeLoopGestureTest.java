@@ -10,6 +10,37 @@ public final class HomeLoopGestureTest {
     }
 
     public static void main(String[] args) {
+        // Stable insets accepted in 6.11.1 must work even on an offset workspace.
+        for (int w : new int[]{720,1080,1260,1440}) {
+            for (int side : new int[]{FIRST,LAST}) {
+                int dx = side * (w / 45);
+                int base = 62;
+                int left = base + w / 20 + dx, right = base + w - w / 20 + dx;
+                int offset = centerOffset(left, right, 1800, base, w, 2100, true);
+                check(offset == dx && Math.abs(offset) > w / 200, "legacy resting offset");
+                check(centerOffset(left, right, 1800, base, w, 2100, false) == NO_CENTER, "invisible");
+                check(centerOffset(left, right, 900, base, w, 2100, true) == NO_CENTER, "miniature");
+                check(centerOffset(left + side * w / 20, right + side * w / 20, 1800,
+                        base, w, 2100, true) == NO_CENTER, "off edge");
+                StableEdge stable = new StableEdge();
+                check(stable.sample(side, dx, w, 0) == MIDDLE, "first wide frame");
+                check(stable.sample(side, dx + 6, w, 42) == MIDDLE, "still rebounding");
+                check(stable.sample(side, dx, w, 84) == MIDDLE, "new position");
+                check(stable.sample(side, dx, w, 126) == side, "steady offset");
+                check(stable.sample(-side, -dx, w, 150) == MIDDLE, "other edge resets");
+                check(stable.sample(side, 0, w, 180) == side, "exact center fast path");
+                for (boolean feed : new boolean[]{true,false}) {
+                    EdgeReturn ret = new EdgeReturn();
+                    ret.start(side,feed,520);
+                    for (int now : new int[]{24,66,108}) {
+                        int actual = stable.sample(side,dx,w,now);
+                        int result = ret.check(now,true,true,actual);
+                        check(now == 108 ? result == EdgeReturn.READY : result > 0, "stable return after pull");
+                    }
+                    stable.reset();
+                }
+            }
+        }
         HomeLoopGesture g = new HomeLoopGesture();
         Landing l = new Landing();
         for (int target : new int[]{FIRST,LAST}) {

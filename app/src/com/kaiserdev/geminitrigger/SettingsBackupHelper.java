@@ -107,6 +107,10 @@ public final class SettingsBackupHelper {
                     .append(" (vis=").append(VoiceAssistInvoker.getLastError()).append(")\n");
         }
         sb.append("Кнопка питания (OS): ").append(readPowerButtonSettingsSummary(context)).append("\n");
+        if (RomProfile.isOriginOs(context)) {
+            sb.append("Автовосстановление удержания: ").append(RestoreScope.vivoAuto(context)).append("\n");
+            sb.append("Бесконечные столы: ").append(current == null ? "no_service" : current.homeLoopSummary()).append("\n");
+        }
         sb.append("CTS диагностика: ").append(GeminiPowerService.getLastCtsDiagnosticSummary()).append("\n");
         sb.append("BottomPill: state=").append(GeminiPowerService.getBottomPillDiagnosticState())
                 .append(" (").append(GeminiPowerService.getBottomPillMetaSummary(context)).append(")\n");

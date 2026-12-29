@@ -1,11 +1,11 @@
 {
-  "versionCode": 131,
-  "versionName": "6.12.6-lite-by-kaiser",
-  "shortVersion": "6.12.6",
-  "apkUrl": "https://kaistudio.ru/dl/KaiAssist_Lite_v6.12.6.apk",
-  "apkSizeBytes": 969479,
-  "sha256": "7613b52ceaaf9ec35652844cb48169639ef40b7f55ba768a4feaf88c148878b0",
-  "releasedAt": "2026-12-24",
+  "versionCode": 134,
+  "versionName": "6.12.9-lite-by-kaiser",
+  "shortVersion": "6.12.9",
+  "apkUrl": "https://kaistudio.ru/dl/KaiAssist_Lite_v6.12.9.apk",
+  "apkSizeBytes": 887559,
+  "sha256": "3b9a001fb0d7b08be77e4dfd573e26da6f99f28e632b97edf4fe0aef4d76f07a",
+  "releasedAt": "2026-12-26",
   "studioNews": {
     "revision": 2026122402,
     "items": [
@@ -84,7 +84,6 @@
     ]
   },
   "changelog": [
-    "Счётчики на рабочем столе. Исправили зависание точек и цифр при медленном свайпе. Они двигаются вместе с иконками, а метки на нижней панели остаются на месте.",
-    "Исправили смещение меток на соседнем экране, если прервать свайп и сразу перелистнуть снова. Настраивать заново ничего не нужно."
+    "У KaiAssist новая иконка «Сапфир». Знакомая звезда теперь видна между четырьмя синими лепестками. Для монохромных тем Android мы подготовили отдельный вариант значка. Функции и настройки остались прежними."
   ]
 }

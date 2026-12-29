@@ -1,17 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <!-- Precision orbital ring cleanly inside 66dp adaptive safe zone (radius 27dp = 54dp diam) -->
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="2.8"
-        android:pathData="M54,27 A27,27 0 1,0 54,81 A27,27 0 1,0 54,27 Z" />
-    <!-- Iconic curved concave 4-point Gemini star centered at (54,54), radius 20dp -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M54,33 C55.4,45.6 62.4,52.6 75,54 C62.4,55.4 55.4,62.4 54,75 C52.6,62.4 45.6,55.4 33,54 C45.6,52.6 52.6,45.6 54,33 Z" />
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="1881" android:viewportHeight="1881">
+    <!-- Sapphire. The central 1254 units correspond to the launcher's 72dp mask. -->
+    <group android:translateX="313.5" android:translateY="313.5">
+        <group android:pivotX="627" android:pivotY="627" android:rotation="0">
+            <path android:fillColor="#FFFFFFFF"
+                android:pathData="M 677,236 C 560,184 341,314 275,441 C 225,538 306,634 408,626 C 526,617 611,537 627,397 Q 585,496 555,519 C 548,414 587,301 677,236 Z" />
+        </group>
+        <group android:pivotX="627" android:pivotY="627" android:rotation="90">
+            <path android:fillColor="#FFFFFFFF"
+                android:pathData="M 677,236 C 560,184 341,314 275,441 C 225,538 306,634 408,626 C 526,617 611,537 627,397 Q 585,496 555,519 C 548,414 587,301 677,236 Z" />
+        </group>
+        <group android:pivotX="627" android:pivotY="627" android:rotation="180">
+            <path android:fillColor="#FFFFFFFF"
+                android:pathData="M 677,236 C 560,184 341,314 275,441 C 225,538 306,634 408,626 C 526,617 611,537 627,397 Q 585,496 555,519 C 548,414 587,301 677,236 Z" />
+        </group>
+        <group android:pivotX="627" android:pivotY="627" android:rotation="270">
+            <path android:fillColor="#FFFFFFFF"
+                android:pathData="M 677,236 C 560,184 341,314 275,441 C 225,538 306,634 408,626 C 526,617 611,537 627,397 Q 585,496 555,519 C 548,414 587,301 677,236 Z" />
+        </group>
+    </group>
 </vector>

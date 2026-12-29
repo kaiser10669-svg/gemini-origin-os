@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <integer name="current_release_items">1</integer>
+    <string-array name="release_notes">
+        <item>У KaiAssist новая иконка «Сапфир». Знакомая звезда теперь видна между четырьмя синими лепестками. Для монохромных тем Android мы подготовили отдельный вариант значка. Функции и настройки остались прежними.</item>
+    </string-array>
+</resources>

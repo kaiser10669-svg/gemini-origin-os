@@ -145,6 +145,7 @@ public class InfoActivity extends Activity {
             : new String[]{"KaiAssist", "Жесты", "Инструменты", "Система"};
     private ModernShellRenderer.HomeRefs home;
     private TextView powerActionSub;
+    private EliteUiComponents.PrecisionSwitchView autoPowerSwitch;
     private TextView interceptionSub;
     private final java.util.Map<String, TextView> gestureActions = new java.util.HashMap<>();
     private EliteUiComponents.TactileTriggerDialView triggerDial;
@@ -1642,6 +1643,29 @@ public class InfoActivity extends Activity {
         return row;
     }
 
+    private View autoPowerRow() {
+        String title = L10n.pick("Восстанавливать удержание", "Restore power button hold");
+        String hint = L10n.pick("Включать вызов помощника в OriginOS при запуске и после обновлений. Если выключено, выбор остаётся за вами.",
+                "Enable assistant wake-up in OriginOS at startup and after updates. Leave off to keep your system setting.");
+        EliteUiComponents.PrecisionSwitchView toggle =
+                new EliteUiComponents.PrecisionSwitchView(this, RestoreScope.vivoAuto(this));
+        autoPowerSwitch = toggle;
+        toggle.setOnToggleListener(on -> {
+            if (on && checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                toggle.setChecked(false, true);
+                L10n.makeToast(this, L10n.pick("Для восстановления нужны расширенные настройки. Откройте «Система».",
+                        "Secure settings access is required. Open System."), Toast.LENGTH_LONG).show();
+                return;
+            }
+            RestoreScope.setVivoAuto(this, on);
+            if (on) TriggerActivity.ensureSystemSettingsIfPermitted(this);
+            GeminiPowerService.performHaptic(this);
+        });
+        return ModernShellRenderer.switchRow(this, dp, EliteUiComponents.ICON_POWER,
+                EliteUiComponents.PAL_INDIGO, title, hint, toggle, true);
+    }
+
     void refreshActionLabels() {
         refreshTimingLabel();
         if (home == null) return;
@@ -1725,6 +1749,7 @@ public class InfoActivity extends Activity {
                 GeminiPowerService.ACTION_GEMINI
         ));
         sheetSwitches.addView(powerHoldWrap);
+        if (RomProfile.isOriginOs(this)) sheetSwitches.addView(autoPowerRow());
         sheetSwitches.addView(timingRow(false));
         sheetSwitches.addView(createRowDivider(dpInt(16)));
         sheetSwitches.addView(createSwitchRow(
@@ -2305,6 +2330,7 @@ public class InfoActivity extends Activity {
                 "Удержание питания · 0,5 с", "", true, this::pickPowerAction);
         powerActionSub = findSubtitleTextView(power);
         gestures.addView(power);
+        if (RomProfile.isOriginOs(this)) gestures.addView(autoPowerRow());
         gestures.addView(timingRow(true));
         gestures.addView(ModernShellRenderer.createChromaticSheetNavRow(this, dp,
                 EliteUiComponents.ICON_VOICE_WAVE, EliteUiComponents.PAL_EMERALD,
@@ -4839,6 +4865,7 @@ public class InfoActivity extends Activity {
         SetupGuideDialog.refreshIfShowing();
         refreshLabMiniDashboard();
         refreshNotificationPermissionRowUi();
+        if (autoPowerSwitch != null) autoPowerSwitch.setChecked(RestoreScope.vivoAuto(this), false);
         newsEntry.refresh(UI_BG_EXEC);
         final Context resumeAppCtx = getApplicationContext();
         UI_BG_EXEC.execute(() -> {

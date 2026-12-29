@@ -61,6 +61,17 @@ public final class HomeBadgeOverlayController {
         final float dotRadius;
         private BadgeDotColors.Tint tint;
         private boolean onPage;
+        private int pageShift;
+        private int cellX, cellTop, cellWidth, cellHeight;
+        private boolean folder;
+
+        private void cell(int x, int top, int width, int height, boolean isFolder) {
+            cellX = x;
+            cellTop = top;
+            cellWidth = width;
+            cellHeight = height;
+            folder = isFolder;
+        }
 
         public BadgeItem(float cx, float cy, String text, boolean dotOnly) {
             this(cx, cy, text, dotOnly, null, 0f);
@@ -120,7 +131,12 @@ public final class HomeBadgeOverlayController {
     boolean trackingPage() { return slide.running(); }
 
     boolean startPageMotion() {
-        if (!attached || visuallySuppressed || overlayView == null || !slide.start()) return false;
+        if (!attached || visuallySuppressed || overlayView == null) return false;
+        if (slide.running()) return true;
+        android.view.Display display = overlayView.getDisplay();
+        if (!slide.start(display == null ? 60f : display.getRefreshRate(), Math.round(overlayView.slideX))) return false;
+        // Wake the renderer on touch down, before the first translated frame.
+        overlayView.invalidate();
         preservingSlide = false;
         return true;
     }
@@ -325,7 +341,12 @@ public final class HomeBadgeOverlayController {
         nativeBadgeCount = 0;
         checkNativeBadges = originOs && IconBadgeEngine.isSystemNotificationBadgingEnabled(service);
         clearScannedPage();
-        collectMatchingIcons(root, labels, style, screenW, screenH, tmpRect, items, placedKeys, 0, false, false, NO_PAGE, false, false);
+        BadgeRows rows = originOs && style == IconBadgeEngine.STYLE_DOT ? new BadgeRows(density) : null;
+        collectMatchingIcons(root, rows, labels, style, screenW, screenH, tmpRect, items, placedKeys, 0, false, false, NO_PAGE, false, false);
+        if (rows != null && !overviewVisible) {
+            alignDots(rows, items);
+            alignDots(rows, neighbors);
+        }
         lastMatchedBadges = overviewVisible ? 0 : items.size();
 
         if (overviewVisible) {
@@ -394,9 +415,7 @@ public final class HomeBadgeOverlayController {
             if (overlayView.getVisibility() != View.VISIBLE) {
                 overlayView.setVisibility(View.VISIBLE);
             }
-            overlayView.setItems(items);
-            overlayView.adjacent = new ArrayList<>(neighbors);
-            overlayView.prepareColors(overlayView.adjacent);
+            overlayView.setItems(items, new ArrayList<>(neighbors));
         }
         return true;
     }
@@ -500,8 +519,22 @@ public final class HomeBadgeOverlayController {
         return screenH > screenW && centerY < screenH * .83f;
     }
 
+    private void alignDots(BadgeRows rows, List<BadgeItem> items) {
+        for (int i = 0; i < items.size(); i++) {
+            BadgeItem b = items.get(i);
+            if (!b.onPage) continue;
+            int top = rows.alignedTop(b.pageShift, b.cellX, b.cellTop, b.cellWidth, b.cellHeight, b.folder);
+            if (top == b.cellTop) continue;
+            BadgeItem aligned = new BadgeItem(b.cx, Math.max(24f * density, b.cy + top - b.cellTop),
+                    b.text, b.dotOnly, b.dotPackage, b.dotRadius);
+            aligned.onPage = true;
+            aligned.pageShift = b.pageShift;
+            items.set(i, aligned);
+        }
+    }
+
     private void collectMatchingIcons(
-            AccessibilityNodeInfo node,
+            AccessibilityNodeInfo node, BadgeRows rows,
             Map<String, BadgeSource> labels,
             int style,
             int screenW,
@@ -576,12 +609,53 @@ public final class HomeBadgeOverlayController {
                     || !android.text.TextUtils.equals(desc, node.getContentDescription())) return;
         }
 
+        boolean gridDot = rows != null && !dock && (source != null || node.isClickable())
+                && (txt != null || desc != null);
+        boolean folder = gridDot && BadgeRows.folder(id, node.getClassName(), txt, desc);
+        if (gridDot && !folder && (adjacent || node.isVisibleToUser())) {
+            node.getBoundsInScreen(tmpRect);
+            if (adjacent) {
+                Rect cell = new Rect();
+                node.getBoundsInParent(cell);
+                int left = pageShift > 0 ? tmpRect.left : tmpRect.right - cell.width();
+                rows.add(pageShift, left - pageShift + cell.width() / 2, tmpRect.top, cell.width(), cell.height());
+            } else if (scrollingIcon(dock, inWorkspace, pageShift == 0, tmpRect.centerY(), screenW, screenH)) {
+                rows.add(0, tmpRect.centerX(), tmpRect.top, tmpRect.width(), tmpRect.height());
+            }
+        }
+
+        Rect local = null;
+        if (source != null && (adjacent || node.isVisibleToUser())) {
+            node.getBoundsInScreen(tmpRect);
+            if (adjacent) {
+                local = new Rect();
+                node.getBoundsInParent(local);
+            }
+            // A short label or preview thumbnail belongs to its containing cell.
+            // Use the same outer geometry on the incoming and stationary pages.
+            if ((adjacent ? local.height() : tmpRect.height()) < Math.round(38f * density)) {
+                AccessibilityNodeInfo parent = node.getParent();
+                if (parent != null) {
+                    try {
+                        Rect size = new Rect();
+                        if (adjacent) parent.getBoundsInParent(size);
+                        else parent.getBoundsInScreen(size);
+                        if (size.width() >= Math.round(32f * density) && size.width() <= Math.round(165f * density)
+                                && size.height() >= Math.round(44f * density) && size.height() <= Math.round(185f * density)) {
+                            if (gridDot) folder |= BadgeRows.folder(parent.getViewIdResourceName(),
+                                    parent.getClassName(), parent.getText(), parent.getContentDescription());
+                            if (adjacent) local.set(size);
+                            parent.getBoundsInScreen(tmpRect);
+                        }
+                    } finally {
+                        parent.recycle();
+                    }
+                }
+            }
+        }
         if (adjacent && source != null && neighbors.size() < 96) {
             // Accessibility clips off-screen coordinates. Only use the icon's original
             // size and its unclipped edge, never guess coordinates from the grid.
-            node.getBoundsInScreen(tmpRect);
-            Rect local = new Rect();
-            node.getBoundsInParent(local);
             int w = local.width();
             int left = pageShift > 0 ? tmpRect.left : tmpRect.right - w;
             if (w >= 32 * density && w <= 165 * density && local.height() >= 32 * density
@@ -589,34 +663,19 @@ public final class HomeBadgeOverlayController {
                     && left >= pageShift - 8 && left + w <= pageShift + screenW + 8
                     && !(checkNativeBadges && hasNativeBadge(desc, node.getStateDescription()))
                     && placedKeys.add("p" + left / 20 + ":" + tmpRect.top / 20)) {
-                neighbors.add(placeBadge(left - pageShift + w / 2, tmpRect.top, w, screenW,
-                        density, originOs, source, style, pageShift));
+                int center = left - pageShift + w / 2;
+                BadgeItem item = placeBadge(center, tmpRect.top, w, screenW, density, originOs, source, style, pageShift);
+                item.onPage = true;
+                item.pageShift = pageShift;
+                item.cell(center, tmpRect.top, w, local.height(), folder);
+                neighbors.add(item);
                 return;
             }
         }
         if (!adjacent && out.size() < 24 && source != null && node.isVisibleToUser()) {
-            node.getBoundsInScreen(tmpRect);
             int minIconPx = Math.round(32f * density);
             int maxIconPx = Math.round(165f * density);
             int maxHeightPx = Math.round(185f * density);
-
-            // Handle ViewGroup(ImageView + TextView) launchers where the label TextView is short (< 38dp)
-            if (tmpRect.height() < Math.round(38f * density)) {
-                AccessibilityNodeInfo parent = node.getParent();
-                if (parent != null) {
-                    try {
-                        Rect pRect = new Rect();
-                        parent.getBoundsInScreen(pRect);
-                        if (pRect.width() >= minIconPx && pRect.width() <= maxIconPx
-                                && pRect.height() >= Math.round(44f * density) && pRect.height() <= maxHeightPx) {
-                            tmpRect.set(pRect);
-                        }
-                    } finally {
-                        parent.recycle();
-                    }
-                }
-            }
-
             int w = tmpRect.width();
             int h = tmpRect.height();
             // Only match real home-screen app icon bounds (exclude full-width search bars/widgets/status bar)
@@ -632,6 +691,7 @@ public final class HomeBadgeOverlayController {
                     }
                     BadgeItem item = placeBadge(tmpRect.centerX(), tmpRect.top, w, screenW, density,
                             originOs, source, style, 0);
+                    item.cell(tmpRect.centerX(), tmpRect.top, w, h, folder);
                     item.onPage = scrollingIcon(dock, inWorkspace, pageShift == 0,
                             tmpRect.centerY(), screenW, screenH);
                     // Keep the node's own bounds, even if the badge was placed
@@ -656,7 +716,7 @@ public final class HomeBadgeOverlayController {
             AccessibilityNodeInfo child = node.getChild(i);
             if (child == null) continue;
             try {
-                collectMatchingIcons(child, labels, style, screenW, screenH, tmpRect, out, placedKeys, depth + 1,
+                collectMatchingIcons(child, rows, labels, style, screenW, screenH, tmpRect, out, placedKeys, depth + 1,
                         isClone, originOs && workspace, pageShift, inWorkspace || workspace, dock);
             } finally {
                 child.recycle();
@@ -822,6 +882,7 @@ public final class HomeBadgeOverlayController {
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT
@@ -898,7 +959,7 @@ public final class HomeBadgeOverlayController {
         }
     }
 
-    private static final class BadgeCanvasView extends View {
+    private static final class BadgeCanvasView extends android.widget.FrameLayout {
         private final float dp;
         private final boolean originOs;
         private final float baselineOffset;
@@ -938,58 +999,93 @@ public final class HomeBadgeOverlayController {
         private List<BadgeItem> adjacent = Collections.emptyList();
         private float slideX;
 
-        void slideTo(float x) {
-            slideX = x;
-            invalidate();
-        }
+        // A hardware display list per occupied page. Move only the transform on
+        // each frame. The dock has a separate, fixed layer and never scrolls.
+        private final class Page extends View {
+            final int offset;
+            final List<BadgeItem> marks = new ArrayList<>();
 
-        void prepareColors(List<BadgeItem> badges) {
-            for (BadgeItem b : badges) {
-                if (b.dotPackage != null) b.tint = BadgeDotColors.request(this, b.dotPackage);
+            Page(int offset) {
+                super(BadgeCanvasView.this.getContext());
+                this.offset = offset;
+                setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            }
+
+            @Override protected void onDraw(Canvas canvas) {
+                for (int i = 0; i < marks.size(); i++) {
+                    BadgeItem b = marks.get(i);
+                    drawMark(canvas, b, b.cx - b.pageShift);
+                }
             }
         }
 
-        void setItems(List<BadgeItem> next) {
-            adjacent = Collections.emptyList();
-            slideX = 0f;
-            List<BadgeItem> safeNext = next != null ? next : Collections.<BadgeItem>emptyList();
-            prepareColors(safeNext);
-            this.items = safeNext;
-            invalidate();
+        void slideTo(float x) {
+            slideX = x;
+            for (int i = 0; i < getChildCount(); i++) {
+                Page page = (Page) getChildAt(i);
+                if (page.offset != NO_PAGE) page.setTranslationX(page.offset + x);
+            }
         }
 
-        @Override
-        protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
-            int count = items.size();
-            int total = count + (slideX != 0f ? adjacent.size() : 0);
-            for (int i = 0; i < total; i++) {
-                BadgeItem b = i < count ? items.get(i) : adjacent.get(i - count);
-                float x = b.cx + (i >= count || b.onPage ? slideX : 0f);
-                if (x < -32f * dp || x > getWidth() + 32f * dp) continue;
-                if (b.tint != null) {
-                    // Defer the first frame until the icon is ready. No flash of the legacy red dot.
-                    if (b.tint.color != 0) {
-                        dotPaint.setColor(b.tint.color);
-                        canvas.drawCircle(x, b.cy, b.dotRadius, dotPaint);
-                    }
-                    continue;
+        private void addMark(BadgeItem b) {
+            int offset = b.onPage ? b.pageShift : NO_PAGE;
+            Page page = null;
+            for (int i = 0; i < getChildCount(); i++) {
+                Page candidate = (Page) getChildAt(i);
+                if (candidate.offset == offset) {
+                    page = candidate;
+                    break;
                 }
-                bgPaint.setColor("0".equals(b.text) ? 0xFF606977 : (originOs ? 0xFFFF2D00 : 0xFFFF3B30));
-                if (b.dotOnly || b.text == null || b.text.isEmpty()) {
-                    float r = 5.5f * dp;
-                    canvas.drawCircle(x, b.cy, r, bgPaint);
-                    if (!originOs) canvas.drawCircle(x, b.cy, r, borderPaint);
-                } else {
-                    float h = (originOs ? 18f : 19.5f) * dp;
-                    float r = h * 0.5f;
-                    float tw = textPaint.measureText(b.text);
-                    float w = Math.max(h, tw + (originOs ? 5.5f : 10.5f) * dp);
-                    pillRect.set(x - w * 0.5f, b.cy - r, x + w * 0.5f, b.cy + r);
-                    canvas.drawRoundRect(pillRect, r, r, bgPaint);
-                    if (!originOs) canvas.drawRoundRect(pillRect, r, r, borderPaint);
-                    canvas.drawText(b.text, x, b.cy + baselineOffset, textPaint);
+            }
+            if (page == null) {
+                page = new Page(offset);
+                addView(page, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT);
+            }
+            if (b.dotPackage != null) b.tint = BadgeDotColors.request(page, b.dotPackage);
+            page.marks.add(b);
+        }
+
+        void setItems(List<BadgeItem> next) {
+            setItems(next, Collections.emptyList());
+        }
+
+        void setItems(List<BadgeItem> next, List<BadgeItem> nearby) {
+            items = next;
+            adjacent = nearby;
+            for (int i = 0; i < getChildCount(); i++) ((Page) getChildAt(i)).marks.clear();
+            for (BadgeItem b : items) addMark(b);
+            for (BadgeItem b : adjacent) addMark(b);
+            for (int i = getChildCount() - 1; i >= 0; i--) {
+                Page page = (Page) getChildAt(i);
+                if (page.marks.isEmpty()) removeViewAt(i);
+                else page.invalidate();
+            }
+            slideTo(0f);
+        }
+
+        private void drawMark(Canvas canvas, BadgeItem b, float x) {
+            if (b.tint != null) {
+                // Defer the first frame until the icon is ready. No flash of the legacy red dot.
+                if (b.tint.color != 0) {
+                    dotPaint.setColor(b.tint.color);
+                    canvas.drawCircle(x, b.cy, b.dotRadius, dotPaint);
                 }
+                return;
+            }
+            bgPaint.setColor("0".equals(b.text) ? 0xFF606977 : (originOs ? 0xFFFF2D00 : 0xFFFF3B30));
+            if (b.dotOnly || b.text == null || b.text.isEmpty()) {
+                float r = 5.5f * dp;
+                canvas.drawCircle(x, b.cy, r, bgPaint);
+                if (!originOs) canvas.drawCircle(x, b.cy, r, borderPaint);
+            } else {
+                float h = (originOs ? 18f : 19.5f) * dp;
+                float r = h * 0.5f;
+                float tw = textPaint.measureText(b.text);
+                float w = Math.max(h, tw + (originOs ? 5.5f : 10.5f) * dp);
+                pillRect.set(x - w * 0.5f, b.cy - r, x + w * 0.5f, b.cy + r);
+                canvas.drawRoundRect(pillRect, r, r, bgPaint);
+                if (!originOs) canvas.drawRoundRect(pillRect, r, r, borderPaint);
+                canvas.drawText(b.text, x, b.cy + baselineOffset, textPaint);
             }
         }
     }
