@@ -35,11 +35,15 @@ import static com.kaiserdev.geminitrigger.HomeLoopGesture.LAST;
  */
 final class HomeLoopTransitionOverlay {
     private static final long CAPTURE_COOLDOWN_MS = 1150L;
-    private static final long SNAPSHOT_TTL_MS = 8_000L;
+    private static final long SNAPSHOT_TTL_MS = 45_000L;
+    private static final long PREWARM_IDLE_RELEASE_MS = 2200L;
     private static final long SLIDE_DURATION_MS = 95L;
     private static final long CANCEL_DURATION_MS = 70L;
     private static final long WATCHDOG_MS = 450L;
     private static final long LIVE_DRAG_WATCHDOG_MS = 1800L;
+    private static final String CACHE_FIRST = "homeloop_snap_first.jpg";
+    private static final String CACHE_LAST = "homeloop_snap_last.jpg";
+    private static final String CACHE_META = "homeloop_snap_meta.txt";
 
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
     private static final PathInterpolator ONE_UI_CURVE = new PathInterpolator(0.15f, 1.0f, 0.25f, 1.0f);
@@ -102,10 +106,113 @@ final class HomeLoopTransitionOverlay {
 
     private final Runnable watchdog = this::hideImmediately;
     private final Runnable liveWatchdog = this::cancelLiveDrag;
+    private final Runnable releasePrewarmIdle = () -> {
+        if (!showing) detachHost();
+    };
+    private Runnable onCacheLoaded;
 
     HomeLoopTransitionOverlay(AccessibilityService service) {
         this.service = service;
         this.wm = service.getSystemService(WindowManager.class);
+        restoreDiskCacheAsync();
+    }
+
+    void setOnCacheLoaded(Runnable cb) {
+        this.onCacheLoaded = cb;
+    }
+
+    private void restoreDiskCacheAsync() {
+        final java.io.File dir = service.getCacheDir();
+        if (dir == null) return;
+        WORKER.execute(() -> {
+            try {
+                java.io.File metaFile = new java.io.File(dir, CACHE_META);
+                java.io.File fFile = new java.io.File(dir, CACHE_FIRST);
+                java.io.File lFile = new java.io.File(dir, CACHE_LAST);
+                if (!metaFile.isFile() || !fFile.isFile() || !lFile.isFile()) return;
+                String metaTxt;
+                try (java.io.FileInputStream fis = new java.io.FileInputStream(metaFile)) {
+                    byte[] raw = new byte[(int) Math.min(256, metaFile.length())];
+                    int n = fis.read(raw);
+                    if (n <= 0) return;
+                    metaTxt = new String(raw, 0, n, java.nio.charset.StandardCharsets.US_ASCII).trim();
+                }
+                String[] parts = metaTxt.split(",");
+                if (parts.length != 5) return;
+                int w = Integer.parseInt(parts[0]);
+                int h = Integer.parseInt(parts[1]);
+                int top = Integer.parseInt(parts[2]);
+                int bot = Integer.parseInt(parts[3]);
+                int pages = Integer.parseInt(parts[4]);
+                if (w < 240 || h < 400 || bot <= top + 120 || pages < 2) return;
+
+                android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
+                opts.inPreferredConfig = Bitmap.Config.RGB_565;
+                Bitmap fb = android.graphics.BitmapFactory.decodeFile(fFile.getAbsolutePath(), opts);
+                Bitmap lb = android.graphics.BitmapFactory.decodeFile(lFile.getAbsolutePath(), opts);
+                if (fb == null || lb == null) {
+                    if (fb != null && !fb.isRecycled()) fb.recycle();
+                    if (lb != null && !lb.isRecycled()) lb.recycle();
+                    return;
+                }
+                main.post(() -> {
+                    if (closed) {
+                        if (!fb.isRecycled()) fb.recycle();
+                        if (!lb.isRecycled()) lb.recycle();
+                        return;
+                    }
+                    long now = SystemClock.uptimeMillis();
+                    boolean loadedAny = false;
+                    if (firstSnap == null) {
+                        firstSnap = new Snapshot(fb, w, h, top, bot, pages, now);
+                        firstSnap.stale = true;
+                        loadedAny = true;
+                    } else if (!fb.isRecycled()) {
+                        fb.recycle();
+                    }
+                    if (lastSnap == null) {
+                        lastSnap = new Snapshot(lb, w, h, top, bot, pages, now);
+                        lastSnap.stale = true;
+                        loadedAny = true;
+                    } else if (!lb.isRecycled()) {
+                        lb.recycle();
+                    }
+                    if (loadedAny && onCacheLoaded != null) onCacheLoaded.run();
+                });
+            } catch (Throwable ignored) {}
+        });
+    }
+
+    private void persistEdgeAsync(int edge, Bitmap copySrc, int w, int h, int top, int bot, int pages) {
+        final java.io.File dir = service.getCacheDir();
+        if (dir == null || copySrc == null || copySrc.isRecycled()) return;
+        final Bitmap snapCopy;
+        try {
+            snapCopy = copySrc.copy(Bitmap.Config.RGB_565, false);
+        } catch (Throwable t) {
+            return;
+        }
+        if (snapCopy == null) return;
+        WORKER.execute(() -> {
+            try {
+                java.io.File dst = new java.io.File(dir, edge == FIRST ? CACHE_FIRST : CACHE_LAST);
+                java.io.File tmp = new java.io.File(dir, dst.getName() + ".tmp");
+                try (java.io.FileOutputStream fos = new java.io.FileOutputStream(tmp)) {
+                    snapCopy.compress(Bitmap.CompressFormat.JPEG, 88, fos);
+                }
+                tmp.renameTo(dst);
+                java.io.File meta = new java.io.File(dir, CACHE_META);
+                java.io.File metaTmp = new java.io.File(dir, CACHE_META + ".tmp");
+                String line = w + "," + h + "," + top + "," + bot + "," + pages;
+                try (java.io.FileOutputStream fos = new java.io.FileOutputStream(metaTmp)) {
+                    fos.write(line.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                }
+                metaTmp.renameTo(meta);
+            } catch (Throwable ignored) {
+            } finally {
+                if (!snapCopy.isRecycled()) snapCopy.recycle();
+            }
+        });
     }
 
     boolean isActive() { return showing; }
@@ -157,7 +264,11 @@ final class HomeLoopTransitionOverlay {
         clearCache();
     }
 
-    /** Pre-warms an INVISIBLE pass-through surface on FIRST/LAST so drag start is 0 ms. */
+    /**
+     * On-demand pre-warm invoked on ACTION_OUTSIDE (finger down) and briefly kept hot after a wrap.
+     * Auto-detaches after PREWARM_IDLE_RELEASE_MS so zero full-screen hardware surfaces sit idle
+     * on the OriginOS desktop (preventing LTPO/SurfaceFlinger staleness after minutes idle).
+     */
     void prewarmSurface(int screenW, int screenH, int pageCount) {
         if (closed || wm == null || showing) return;
         if (!hasBothSnapshots(screenW, screenH, pageCount)) {
@@ -167,10 +278,14 @@ final class HomeLoopTransitionOverlay {
         int top = firstSnap.cropTop;
         int sliceH = firstSnap.cropBottom - top;
         if (sliceH < 120) return;
-        ensureHostAttached(screenW, top, sliceH);
+        if (ensureHostAttached(screenW, top, sliceH)) {
+            main.removeCallbacks(releasePrewarmIdle);
+            main.postDelayed(releasePrewarmIdle, PREWARM_IDLE_RELEASE_MS);
+        }
     }
 
     void releasePrewarm() {
+        main.removeCallbacks(releasePrewarmIdle);
         if (!showing) detachHost();
     }
 
@@ -314,7 +429,7 @@ final class HomeLoopTransitionOverlay {
                             if (lastSnap != null) lastSnap.recycle();
                             lastSnap = next;
                         }
-                        prewarmSurface(targetW, targetH, targetPages);
+                        persistEdgeAsync(edge, ready, targetW, targetH, targetTop, targetBottom, targetPages);
                     });
                 }
 
@@ -353,6 +468,7 @@ final class HomeLoopTransitionOverlay {
         liveDragging = true;
         showing = true;
 
+        main.removeCallbacks(releasePrewarmIdle);
         float startPx = Math.max(0f, Math.min(screenW, initialVisualPx));
         targetDragPx = startPx;
         SlideView view = hostView;
@@ -548,6 +664,9 @@ final class HomeLoopTransitionOverlay {
         if (hostView != null) {
             hostView.setVisibility(View.INVISIBLE);
             hostView.clearBitmaps();
+            // Keep surface warm briefly for rapid chained wraps, then detach cleanly when idle.
+            main.removeCallbacks(releasePrewarmIdle);
+            main.postDelayed(releasePrewarmIdle, PREWARM_IDLE_RELEASE_MS);
         }
         Runnable cb = onFinished;
         onFinished = null;

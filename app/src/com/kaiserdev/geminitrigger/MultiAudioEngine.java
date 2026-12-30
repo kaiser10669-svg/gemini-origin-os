@@ -24,11 +24,23 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Clean-room Simultaneous Audio (Multi-Audio) engine built on standard Android AOSP AppOps
- * (TAKE_AUDIO_FOCUS ignore/default). Supports both primary user 0 and OEM app-clone profiles
- * (e.g. user 999 on OriginOS / ColorOS) via Shizuku or copyable ADB commands, with zero root.
+ * Clean-room Simultaneous Audio (Multi-Audio) engine for Android 11-17 (OriginOS, ColorOS, AOSP).
+ *
+ * Primary mechanism (works on Android 11-17 including OriginOS 7 / Android 17):
+ *   Native Android AudioService Multi-Audio Focus (IAudioService.setMultiAudioFocusEnabled +
+ *   Settings.System multi_audio_focus_enabled) executed instantaneously through ShizukuUserService
+ *   (UID 2000 with MODIFY_AUDIO_ROUTING) — lets music, camera video recording, Telegram voice notes,
+ *   games, and navigation play simultaneously without pausing each other.
+ *
+ * Secondary per-app mechanism (Android 11-14 where AppOps honors TAKE_AUDIO_FOCUS):
+ *   Per-package / clone-profile AppOps TAKE_AUDIO_FOCUS ignore/default, strictly read-back verified
+ *   after setting so Android 15-17 devices never display a false ON badge.
  */
 public final class MultiAudioEngine {
+
+    public static final int SYS_UNKNOWN = -1;
+    public static final int SYS_OFF = 0;
+    public static final int SYS_ON = 1;
 
     private static final ExecutorService EXEC = Executors.newSingleThreadExecutor();
     private static volatile Handler mainHandler;
@@ -44,6 +56,8 @@ public final class MultiAudioEngine {
 
     private static final Pattern PKG_VALID = Pattern.compile("^[a-zA-Z0-9._]+$");
     private static final Pattern USER_INFO = Pattern.compile("UserInfo\\{(\\d+):");
+    private static final Pattern DUMP_TRUE = Pattern.compile("(?is)multi\\s+audio\\s+focus\\s+enabled\\s*:\\s*true\\b");
+    private static final Pattern DUMP_FALSE = Pattern.compile("(?is)multi\\s+audio\\s+focus\\s+enabled\\s*:\\s*false\\b");
 
     /** Common audio-competing apps surfaced near the top for faster discovery. */
     private static final Set<String> SUGGESTED_PKGS = new HashSet<>(Arrays.asList(
@@ -57,11 +71,14 @@ public final class MultiAudioEngine {
             "ru.yandex.yandexnavi", "ru.yandex.yandexmaps", "ru.dublgis.dgismobile",
             "com.google.android.apps.maps", "com.android.chrome", "com.yandex.browser",
             "org.mozilla.firefox", "com.opera.browser", "com.instagram.android",
-            "com.zhiliaoapp.musically", "com.ss.android.ugc.trill", "tv.twitch.android.app"
+            "com.zhiliaoapp.musically", "com.ss.android.ugc.trill", "tv.twitch.android.app",
+            "com.android.camera", "com.oplus.camera", "com.oppo.camera", "com.oneplus.camera"
     ));
 
-    /** System packages that users frequently want in Multi-Audio (browsers, video, maps). */
+    /** System packages that users frequently want in Multi-Audio (cameras, browsers, video, maps). */
     private static final Set<String> SYSTEM_AUDIO_PKGS = new HashSet<>(Arrays.asList(
+            "com.android.camera", "com.vivo.alphacamera", "com.oplus.camera",
+            "com.oppo.camera", "com.oneplus.camera",
             "com.google.android.youtube", "com.android.chrome", "com.google.android.apps.maps",
             "com.vivo.browser", "com.heytap.browser", "com.android.bbkmusic", "com.heytap.music"
     ));
@@ -94,14 +111,10 @@ public final class MultiAudioEngine {
             this.allowTogether = allowTogether;
             this.adbSelected = false;
         }
-
-        public String key() {
-            return userId + ":" + pkg;
-        }
     }
 
     public interface ScanCallback {
-        void onScanned(List<AppEntry> apps, boolean shizukuReady, int activeCount, int cloneUsersFound);
+        void onScanned(List<AppEntry> apps, boolean shizukuReady, int systemMultiAudio, int activeApps, int cloneUsersFound);
     }
 
     public interface ToggleCallback {
@@ -109,6 +122,20 @@ public final class MultiAudioEngine {
     }
 
     private MultiAudioEngine() {}
+
+    /** Pure-JVM: parses `dumpsys audio` Multi Audio Focus line into SYS_ON / SYS_OFF / SYS_UNKNOWN. */
+    public static int parseMultiAudioFocusDump(String stdout) {
+        if (stdout == null || stdout.isEmpty()) return SYS_UNKNOWN;
+        if (DUMP_TRUE.matcher(stdout).find()) return SYS_ON;
+        if (DUMP_FALSE.matcher(stdout).find()) return SYS_OFF;
+        return SYS_UNKNOWN;
+    }
+
+    /** Pure-JVM: builds the AOSP Settings.System persistence command for system-wide Multi-Audio Focus. */
+    public static String buildSystemMultiAudioAdbCommand(boolean enable) {
+        return "adb shell content insert --uri content://settings/system "
+                + "--bind name:s:multi_audio_focus_enabled --bind value:i:" + (enable ? "1" : "0");
+    }
 
     /** Pure-JVM: strict package identifier validator to prevent any shell injection. */
     public static boolean isValidPackage(String pkg) {
@@ -121,7 +148,7 @@ public final class MultiAudioEngine {
         return userId >= 0 && userId <= 9999;
     }
 
-    /** Pure-JVM: whether a package is a common media/messenger/navigator/browser candidate. */
+    /** Pure-JVM: whether a package is a common media/messenger/navigator/browser/camera candidate. */
     public static boolean isSuggestedAudioApp(String pkg) {
         return pkg != null && SUGGESTED_PKGS.contains(pkg);
     }
@@ -176,7 +203,6 @@ public final class MultiAudioEngine {
                     || line.startsWith("Error") || line.startsWith("Exception")) {
                 continue;
             }
-            // Some Android versions print "pkg" alone; others may include "pkg: ignore" or "pkg (uid)".
             String first = line.split("[\\s:(]+", 2)[0].trim();
             if (isValidPackage(first)) {
                 out.add(first);
@@ -222,12 +248,15 @@ public final class MultiAudioEngine {
             ShizukuHelper.tryRequestBinderSync(appCtx);
             boolean shizukuReady = ShizukuHelper.isBinderAlive() && ShizukuHelper.hasPermission();
 
+            int systemState = SYS_UNKNOWN;
             Set<String> ignoredPrimary = new HashSet<>();
             Map<Integer, Set<String>> ignoredByCloneUser = new HashMap<>();
             Map<Integer, Set<String>> clonePackagesByUser = new HashMap<>();
             List<Integer> cloneUsers = new ArrayList<>();
 
             if (shizukuReady) {
+                systemState = ShizukuHelper.getSystemMultiAudioFocus(appCtx);
+
                 ShizukuHelper.ExecResult r0 = ShizukuHelper.exec(appCtx,
                         "cmd appops query-op --user 0 TAKE_AUDIO_FOCUS ignore 2>/dev/null");
                 if (r0 != null) ignoredPrimary.addAll(parseQueryOpOutput(r0.stdout));
@@ -274,7 +303,6 @@ public final class MultiAudioEngine {
                 result.add(new AppEntry(pkg, 0, label, isSuggested, isActive));
             }
 
-            // Include any non-launcher package that already has TAKE_AUDIO_FOCUS ignore so user can reset it
             for (String pkg : ignoredPrimary) {
                 if (seenPrimary.contains(pkg) || pkg.equals(selfPkg)) continue;
                 String label = loadLabelByPkg(pm, pkg);
@@ -282,7 +310,6 @@ public final class MultiAudioEngine {
                 result.add(new AppEntry(pkg, 0, label, isSuggestedAudioApp(pkg), true));
             }
 
-            // Include cloned user apps (e.g. OriginOS / ColorOS profile 999)
             for (int uid : cloneUsers) {
                 Set<String> pkgs = clonePackagesByUser.get(uid);
                 Set<String> ign = ignoredByCloneUser.get(uid);
@@ -310,14 +337,37 @@ public final class MultiAudioEngine {
             for (AppEntry e : result) {
                 if (e.allowTogether) activeCount++;
             }
+            final int finalSys = systemState;
             final int finalActive = activeCount;
             final int cloneUsersCount = cloneUsers.size();
             mainHandler().post(() -> {
-                if (cb != null) cb.onScanned(result, shizukuReady, finalActive, cloneUsersCount);
+                if (cb != null) cb.onScanned(result, shizukuReady, finalSys, finalActive, cloneUsersCount);
             });
         });
     }
 
+    /** Instant system-wide Multi-Audio Focus toggle via Android IAudioService (works on Android 11-17). */
+    static void setSystemMultiAudioAsync(final Context context, final boolean enable, final ToggleCallback cb) {
+        final Context appCtx = context.getApplicationContext();
+        EXEC.execute(() -> {
+            int state = ShizukuHelper.setSystemMultiAudioFocus(appCtx, enable);
+            boolean ok = (enable && state == SYS_ON) || (!enable && state == SYS_OFF);
+            boolean actual = (state == SYS_ON);
+            String msg;
+            if (ok) {
+                msg = enable
+                        ? L10n.tr("Системный мультизвук включён — музыка не будет ставиться на паузу")
+                        : L10n.tr("Системный мультизвук выключен");
+            } else {
+                msg = L10n.tr("Прошивка не подтвердила переключение Multi Audio Focus");
+            }
+            mainHandler().post(() -> {
+                if (cb != null) cb.onComplete(ok, actual, msg);
+            });
+        });
+    }
+
+    /** Per-app AppOps toggle with mandatory read-back verification (never fakes ON on Android 15-17). */
     static void setAppModeAsync(final Context context, final String pkg, final int userId,
                                 final boolean allowTogether, final ToggleCallback cb) {
         final Context appCtx = context.getApplicationContext();
@@ -330,29 +380,48 @@ public final class MultiAudioEngine {
                 return;
             }
             ShizukuHelper.ExecResult res = ShizukuHelper.exec(appCtx, cmd);
-            boolean ok = res != null && res.isSuccess();
-            String msg = ok
-                    ? (allowTogether ? L10n.tr("Одновременный звук включён") : L10n.tr("Возвращён стандартный фокус"))
-                    : L10n.tr("Не удалось применить через Shizuku");
+            boolean cmdOk = res != null && res.isSuccess();
+
+            // Mandatory read-back verification: Android 15-17 silently ignores TAKE_AUDIO_FOCUS AppOp.
+            boolean verifiedState = !allowTogether;
+            if (cmdOk) {
+                ShizukuHelper.ExecResult chk = ShizukuHelper.exec(appCtx,
+                        "cmd appops query-op --user " + userId + " TAKE_AUDIO_FOCUS ignore 2>/dev/null");
+                Set<String> ignored = chk != null ? parseQueryOpOutput(chk.stdout) : Collections.emptySet();
+                verifiedState = ignored.contains(pkg);
+            }
+            boolean applied = cmdOk && (verifiedState == allowTogether);
+            String msg;
+            if (applied) {
+                msg = allowTogether ? L10n.tr("Одновременный звук включён") : L10n.tr("Возвращён стандартный фокус");
+            } else if (cmdOk && allowTogether) {
+                msg = L10n.tr("Android 15+ игнорирует точечный AppOps — включите «Системный мультизвук» выше");
+            } else {
+                msg = L10n.tr("Не удалось применить через Shizuku");
+            }
+            final boolean finalState = verifiedState;
             mainHandler().post(() -> {
-                if (cb != null) cb.onComplete(ok, ok ? allowTogether : !allowTogether, msg);
+                if (cb != null) cb.onComplete(applied, finalState, msg);
             });
         });
     }
 
-    static void resetAllAsync(final Context context, final List<Target> targets, final ToggleCallback cb) {
+    static void resetAllAsync(final Context context, final List<Target> targets,
+                              final boolean resetSystem, final ToggleCallback cb) {
         final Context appCtx = context.getApplicationContext();
         EXEC.execute(() -> {
-            String script = buildBatchSetScript(targets, false);
-            if (script.isEmpty()) {
-                mainHandler().post(() -> {
-                    if (cb != null) cb.onComplete(true, false, L10n.tr("Нет активных правил"));
-                });
-                return;
+            boolean sysOk = true;
+            if (resetSystem) {
+                sysOk = ShizukuHelper.setSystemMultiAudioFocus(appCtx, false) == SYS_OFF;
             }
-            ShizukuHelper.ExecResult res = ShizukuHelper.exec(appCtx, script);
-            boolean ok = res != null && res.isSuccess();
-            String msg = ok ? L10n.tr("Все приложения возвращены в стандартный режим")
+            boolean appOk = true;
+            String script = buildBatchSetScript(targets, false);
+            if (!script.isEmpty()) {
+                ShizukuHelper.ExecResult res = ShizukuHelper.exec(appCtx, script);
+                appOk = res != null && res.isSuccess();
+            }
+            boolean ok = sysOk && appOk;
+            String msg = ok ? L10n.tr("Стандартный аудиофокус восстановлен")
                     : L10n.tr("Ошибка сброса через Shizuku");
             mainHandler().post(() -> {
                 if (cb != null) cb.onComplete(ok, false, msg);

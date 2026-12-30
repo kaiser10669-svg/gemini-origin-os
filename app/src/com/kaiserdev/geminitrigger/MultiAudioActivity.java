@@ -22,7 +22,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
-import android.view.WindowInsets;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.ImageView;
@@ -45,8 +44,9 @@ import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
 /**
  * Ceramic Obsidian full-screen Multi-Audio manager ("Мультизвук").
- * Lets users allow simultaneous audio playback across apps (and OriginOS/ColorOS clone profiles)
- * using Android's standard TAKE_AUDIO_FOCUS AppOp via Shizuku or copyable ADB commands.
+ * Primary mode: native Android AudioService Multi-Audio Focus (works instantly on Android 11-17,
+ * including OriginOS 7 / ColorOS 16 — music keeps playing alongside Camera, Telegram, games, maps).
+ * Secondary mode: per-app AppOps TAKE_AUDIO_FOCUS (for Android 11-14) with strict read-back verification.
  */
 public final class MultiAudioActivity extends Activity {
 
@@ -55,10 +55,10 @@ public final class MultiAudioActivity extends Activity {
 
     private static final int COL_BG = 0xFF070A12;
     private static final int COL_CARD = 0xFF111726;
-    private static final int COL_CARD_ON = 0xFF16283C;
+    private static final int COL_CARD_ON = 0xFF142A3A;
     private static final int COL_WELL = 0xFF0C111E;
     private static final int COL_BORDER = 0x22FFFFFF;
-    private static final int COL_BORDER_ON = 0x8832D583;
+    private static final int COL_BORDER_ON = 0x9932D583;
     private static final int COL_BORDER_ADB = 0x885B95FF;
     private static final int COL_INK = 0xFFF4F7FF;
     private static final int COL_SUB = 0xFFB0BDD6;
@@ -75,6 +75,7 @@ public final class MultiAudioActivity extends Activity {
     private final List<MultiAudioEngine.AppEntry> visibleApps = new ArrayList<>();
 
     private int filterMode = FILTER_ALL;
+    private int systemMultiAudio = MultiAudioEngine.SYS_UNKNOWN;
     private boolean shizukuReady = false;
     private boolean busy = false;
     private String searchQuery = "";
@@ -82,6 +83,9 @@ public final class MultiAudioActivity extends Activity {
     private LinearLayout rootLayout;
     private TextView tvHeaderSub;
     private TextView tvShizukuPill;
+    private LinearLayout systemHeroCard;
+    private TextView tvSysStatus;
+    private TextView btnSysToggle;
     private EditText etSearch;
     private TextView btnClearSearch;
     private final TextView[] filterTabs = new TextView[2];
@@ -130,6 +134,7 @@ public final class MultiAudioActivity extends Activity {
         L10n.attach(rootLayout);
         applyWindowInsets();
         updateShizukuPill();
+        updateSystemHeroUi();
         scanApps();
     }
 
@@ -211,23 +216,73 @@ public final class MultiAudioActivity extends Activity {
         header.addView(tvShizukuPill);
         rootLayout.addView(header, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
-        // Helpful concise guide well
-        TextView tvTip = new TextView(this);
-        tvTip.setText("Включайте на приложениях, которые перебивают музыку (игры, Telegram, браузер, навигатор) — плеер перестанет вставать на паузу. Настройка переживает перезагрузку. Если редкое приложение замолчит при включении, просто выключите его обратно.");
-        tvTip.setTextColor(COL_SUB);
-        tvTip.setTextSize(12.5f);
-        tvTip.setLineSpacing(dp(2), 1f);
-        tvTip.setPadding(dp(13), dp(10), dp(13), dp(10));
-        tvTip.setBackground(roundRect(COL_WELL, COL_BORDER, 1, 14));
-        LinearLayout.LayoutParams tipLp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        tipLp.setMargins(dp(14), dp(2), dp(14), dp(10));
-        rootLayout.addView(tvTip, tipLp);
+        // Primary Hero Card: Native Android AudioService Multi-Audio Focus
+        systemHeroCard = new LinearLayout(this);
+        systemHeroCard.setOrientation(LinearLayout.VERTICAL);
+        systemHeroCard.setPadding(dp(15), dp(14), dp(15), dp(14));
+        LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        heroLp.setMargins(dp(14), dp(2), dp(14), dp(10));
+
+        LinearLayout heroTop = new LinearLayout(this);
+        heroTop.setOrientation(LinearLayout.HORIZONTAL);
+        heroTop.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout heroLabels = new LinearLayout(this);
+        heroLabels.setOrientation(LinearLayout.VERTICAL);
+        TextView tvSysTitle = new TextView(this);
+        tvSysTitle.setText("Системный мультизвук (AudioService)");
+        tvSysTitle.setTextColor(COL_INK);
+        tvSysTitle.setTextSize(15f);
+        tvSysTitle.setTypeface(AppTypography.bold(this));
+        heroLabels.addView(tvSysTitle);
+
+        tvSysStatus = new TextView(this);
+        tvSysStatus.setText("Проверяем состояние Android AudioService…");
+        tvSysStatus.setTextColor(COL_SUB);
+        tvSysStatus.setTextSize(12.5f);
+        tvSysStatus.setPadding(0, dp(2), 0, 0);
+        heroLabels.addView(tvSysStatus);
+        heroTop.addView(heroLabels, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f));
+
+        btnSysToggle = new TextView(this);
+        btnSysToggle.setText("Включить");
+        btnSysToggle.setGravity(Gravity.CENTER);
+        btnSysToggle.setTextSize(13f);
+        btnSysToggle.setTypeface(AppTypography.semiBold(this));
+        btnSysToggle.setPadding(dp(15), dp(9), dp(15), dp(9));
+        btnSysToggle.setClickable(true);
+        btnSysToggle.setOnClickListener(v -> {
+            HapticEngine.playClick(this, v);
+            toggleSystemMultiAudio();
+        });
+        LinearLayout.LayoutParams togLp = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+        togLp.setMarginStart(dp(10));
+        heroTop.addView(btnSysToggle, togLp);
+        systemHeroCard.addView(heroTop);
+
+        TextView tvSysHint = new TextView(this);
+        tvSysHint.setText("Работает на Android 11–17 (включая OriginOS 7 и ColorOS): музыка (VKMP, Яндекс, YouTube) не ставится на паузу при видеозаписи в камере, голосовых в Telegram, играх и навигаторе. Переживает перезагрузку.");
+        tvSysHint.setTextColor(COL_SUB);
+        tvSysHint.setTextSize(12f);
+        tvSysHint.setLineSpacing(dp(2), 1f);
+        tvSysHint.setPadding(0, dp(8), 0, 0);
+        systemHeroCard.addView(tvSysHint);
+        rootLayout.addView(systemHeroCard, heroLp);
+
+        // Secondary label for optional per-app AppOps (Android 11-14)
+        TextView tvSecLbl = new TextView(this);
+        tvSecLbl.setText("Точечно по приложениям (AppOps · для Android 11–14)");
+        tvSecLbl.setTextColor(COL_MUTED);
+        tvSecLbl.setTextSize(12f);
+        tvSecLbl.setTypeface(AppTypography.semiBold(this));
+        tvSecLbl.setPadding(dp(16), dp(2), dp(16), dp(6));
+        rootLayout.addView(tvSecLbl);
 
         // Search bar
         LinearLayout searchRow = new LinearLayout(this);
         searchRow.setOrientation(LinearLayout.HORIZONTAL);
         searchRow.setGravity(Gravity.CENTER_VERTICAL);
-        searchRow.setPadding(dp(12), dp(4), dp(10), dp(4));
+        searchRow.setPadding(dp(12), dp(3), dp(10), dp(3));
         searchRow.setBackground(roundRect(COL_CARD, COL_BORDER, 1, 14));
         LinearLayout.LayoutParams srLp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
         srLp.setMargins(dp(14), 0, dp(14), dp(8));
@@ -239,7 +294,7 @@ public final class MultiAudioActivity extends Activity {
         etSearch.setTextSize(14f);
         etSearch.setSingleLine(true);
         etSearch.setBackground(null);
-        etSearch.setPadding(dp(4), dp(8), dp(4), dp(8));
+        etSearch.setPadding(dp(4), dp(7), dp(4), dp(7));
         etSearch.setText(searchQuery);
         etSearch.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -273,7 +328,7 @@ public final class MultiAudioActivity extends Activity {
             tab.setGravity(Gravity.CENTER);
             tab.setTextSize(13f);
             tab.setTypeface(AppTypography.semiBold(this));
-            tab.setPadding(dp(10), dp(9), dp(10), dp(9));
+            tab.setPadding(dp(10), dp(8), dp(10), dp(8));
             tab.setClickable(true);
             tab.setOnClickListener(v -> {
                 HapticEngine.playClick(this, v);
@@ -308,7 +363,7 @@ public final class MultiAudioActivity extends Activity {
         tvEmpty.setGravity(Gravity.CENTER);
         tvEmpty.setTextColor(COL_MUTED);
         tvEmpty.setTextSize(14f);
-        tvEmpty.setPadding(dp(24), dp(36), dp(24), dp(36));
+        tvEmpty.setPadding(dp(24), dp(30), dp(24), dp(30));
         tvEmpty.setVisibility(View.GONE);
         listWrap.addView(tvEmpty, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         rootLayout.addView(listWrap, new LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f));
@@ -364,6 +419,52 @@ public final class MultiAudioActivity extends Activity {
         });
     }
 
+    private void updateSystemHeroUi() {
+        boolean on = (systemMultiAudio == MultiAudioEngine.SYS_ON);
+        if (!shizukuReady) {
+            systemHeroCard.setBackground(roundRect(COL_CARD, COL_BORDER, 1, 18));
+            tvSysStatus.setText(L10n.tr("Нужен Shizuku для мгновенного включения (или «Команды ADB»)"));
+            tvSysStatus.setTextColor(COL_AMBER);
+            btnSysToggle.setText(L10n.tr("Shizuku"));
+            btnSysToggle.setTextColor(COL_INK);
+            btnSysToggle.setBackground(roundRect(0x285B95FF, 0x885B95FF, 1, 999));
+        } else if (on) {
+            systemHeroCard.setBackground(roundRect(COL_CARD_ON, COL_BORDER_ON, 1, 18));
+            tvSysStatus.setText(L10n.tr("● Активно в Android AudioService"));
+            tvSysStatus.setTextColor(COL_GREEN);
+            btnSysToggle.setText(L10n.tr("ВКЛ"));
+            btnSysToggle.setTextColor(0xFF061B12);
+            btnSysToggle.setBackground(roundRect(COL_GREEN, 0, 0, 999));
+        } else {
+            systemHeroCard.setBackground(roundRect(COL_CARD, COL_BORDER_ADB, 1, 18));
+            tvSysStatus.setText(L10n.tr("Выключено · стандартный аудиофокус"));
+            tvSysStatus.setTextColor(COL_SUB);
+            btnSysToggle.setText(L10n.tr("Включить"));
+            btnSysToggle.setTextColor(EliteUiComponents.COL_CTA_INK);
+            btnSysToggle.setBackground(roundRect(EliteUiComponents.COL_CTA_BG, 0, 0, 999));
+        }
+    }
+
+    private void toggleSystemMultiAudio() {
+        if (!shizukuReady) {
+            handleShizukuTap();
+            return;
+        }
+        if (busy) return;
+        busy = true;
+        final boolean target = (systemMultiAudio != MultiAudioEngine.SYS_ON);
+        tvSysStatus.setText(target ? L10n.tr("Включаем в AudioService…") : L10n.tr("Выключаем в AudioService…"));
+        MultiAudioEngine.setSystemMultiAudioAsync(this, target, (ok, actual, msg) -> {
+            busy = false;
+            if (isFinishing() || isDestroyed()) return;
+            systemMultiAudio = actual ? MultiAudioEngine.SYS_ON : MultiAudioEngine.SYS_OFF;
+            updateSystemHeroUi();
+            updateHeaderSubtitle();
+            updateBottomButtons();
+            L10n.makeToast(this, msg, Toast.LENGTH_SHORT).show();
+        });
+    }
+
     private void updateShizukuPill() {
         ShizukuHelper.State st = ShizukuHelper.getState(this);
         shizukuReady = (st == ShizukuHelper.State.READY);
@@ -380,13 +481,14 @@ public final class MultiAudioActivity extends Activity {
             tvShizukuPill.setTextColor(COL_SUB);
             tvShizukuPill.setBackground(roundRect(COL_CARD, COL_BORDER, 1, 999));
         }
+        updateSystemHeroUi();
         updateBottomButtons();
     }
 
     private void handleShizukuTap() {
         ShizukuHelper.State st = ShizukuHelper.getState(this);
         if (st == ShizukuHelper.State.READY) {
-            L10n.makeToast(this, "Обновляем статус приложений…", Toast.LENGTH_SHORT).show();
+            L10n.makeToast(this, "Обновляем статус AudioService…", Toast.LENGTH_SHORT).show();
             scanApps();
         } else if (st == ShizukuHelper.State.NO_PERMISSION) {
             ShizukuHelper.requestPermission(ShizukuHelper.SHIZUKU_REQ_CODE);
@@ -402,21 +504,27 @@ public final class MultiAudioActivity extends Activity {
         }
     }
 
+    private void updateHeaderSubtitle() {
+        if (!shizukuReady) {
+            tvHeaderSub.setText(L10n.tr("Подключите Shizuku или используйте «Команды ADB»"));
+        } else if (systemMultiAudio == MultiAudioEngine.SYS_ON) {
+            tvHeaderSub.setText(L10n.tr("Системный мультизвук активен"));
+        } else {
+            tvHeaderSub.setText(L10n.tr("Системный: выкл · точечно: ") + countActive());
+        }
+    }
+
     private void scanApps() {
-        tvHeaderSub.setText(L10n.tr("Сканируем приложения…"));
-        MultiAudioEngine.scanAsync(this, (apps, ready, activeCount, cloneUsersFound) -> {
+        tvHeaderSub.setText(L10n.tr("Проверяем AudioService и приложения…"));
+        MultiAudioEngine.scanAsync(this, (apps, ready, sysState, activeCount, cloneUsersFound) -> {
             if (isFinishing() || isDestroyed()) return;
             shizukuReady = ready;
+            systemMultiAudio = sysState;
             allApps.clear();
             allApps.addAll(apps);
             updateShizukuPill();
-            if (ready) {
-                String sub = L10n.tr("Активно") + ": " + activeCount
-                        + (cloneUsersFound > 0 ? " · " + L10n.tr("с клонами") : "");
-                tvHeaderSub.setText(sub);
-            } else {
-                tvHeaderSub.setText(L10n.tr("Отметьте приложения для ADB или включите Shizuku"));
-            }
+            updateSystemHeroUi();
+            updateHeaderSubtitle();
             updateTabUi();
             rebuildVisibleList();
             updateBottomButtons();
@@ -438,7 +546,7 @@ public final class MultiAudioActivity extends Activity {
     private void updateTabUi() {
         int active = countActive();
         filterTabs[FILTER_ALL].setText(L10n.tr("Все") + " (" + allApps.size() + ")");
-        filterTabs[FILTER_ACTIVE].setText(L10n.tr("Включено") + " (" + active + ")");
+        filterTabs[FILTER_ACTIVE].setText(L10n.tr("Точечно") + " (" + active + ")");
         for (int i = 0; i < 2; i++) {
             boolean sel = (i == filterMode);
             filterTabs[i].setTextColor(sel ? COL_INK : COL_SUB);
@@ -456,7 +564,8 @@ public final class MultiAudioActivity extends Activity {
         } else {
             btnAdb.setText(L10n.tr("Команды ADB"));
         }
-        btnReset.setAlpha(shizukuReady && active > 0 ? 1f : 0.45f);
+        boolean anyActive = (systemMultiAudio == MultiAudioEngine.SYS_ON) || (active > 0);
+        btnReset.setAlpha(shizukuReady && anyActive ? 1f : 0.45f);
     }
 
     private void rebuildVisibleList() {
@@ -475,7 +584,7 @@ public final class MultiAudioActivity extends Activity {
         if (visibleApps.isEmpty()) {
             tvEmpty.setVisibility(View.VISIBLE);
             tvEmpty.setText(filterMode == FILTER_ACTIVE
-                    ? L10n.tr("Пока нет приложений с включённым мультизвуком")
+                    ? L10n.tr("Точечных AppOps-правил нет (на Android 15+ используйте «Системный мультизвук» выше)")
                     : L10n.tr("Ничего не найдено"));
         } else {
             tvEmpty.setVisibility(View.GONE);
@@ -493,21 +602,16 @@ public final class MultiAudioActivity extends Activity {
         if (busy) return;
         busy = true;
         final boolean targetState = !entry.allowTogether;
-        entry.allowTogether = targetState;
-        adapter.notifyDataSetChanged();
-        updateTabUi();
-        updateBottomButtons();
-
         MultiAudioEngine.setAppModeAsync(this, entry.pkg, entry.userId, targetState, (ok, actual, msg) -> {
             busy = false;
             if (isFinishing() || isDestroyed()) return;
             entry.allowTogether = actual;
             adapter.notifyDataSetChanged();
             updateTabUi();
+            updateHeaderSubtitle();
             updateBottomButtons();
-            tvHeaderSub.setText(L10n.tr("Активно") + ": " + countActive());
             if (!ok) {
-                L10n.makeToast(this, msg, Toast.LENGTH_SHORT).show();
+                L10n.makeToast(this, msg, Toast.LENGTH_LONG).show();
             }
         });
     }
@@ -521,48 +625,41 @@ public final class MultiAudioActivity extends Activity {
         for (MultiAudioEngine.AppEntry e : allApps) {
             if (e.allowTogether) targets.add(new MultiAudioEngine.Target(e.pkg, e.userId));
         }
-        if (targets.isEmpty()) {
-            L10n.makeToast(this, "Нет включённых приложений", Toast.LENGTH_SHORT).show();
+        boolean resetSys = (systemMultiAudio == MultiAudioEngine.SYS_ON);
+        if (!resetSys && targets.isEmpty()) {
+            L10n.makeToast(this, "Всё уже в стандартном режиме", Toast.LENGTH_SHORT).show();
             return;
         }
         if (busy) return;
         busy = true;
-        MultiAudioEngine.resetAllAsync(this, targets, (ok, ignored, msg) -> {
+        MultiAudioEngine.resetAllAsync(this, targets, resetSys, (ok, ignored, msg) -> {
             busy = false;
             if (isFinishing() || isDestroyed()) return;
             if (ok) {
+                systemMultiAudio = MultiAudioEngine.SYS_OFF;
                 for (MultiAudioEngine.AppEntry e : allApps) e.allowTogether = false;
+                updateSystemHeroUi();
                 updateTabUi();
                 rebuildVisibleList();
+                updateHeaderSubtitle();
                 updateBottomButtons();
-                tvHeaderSub.setText(L10n.tr("Активно") + ": 0");
             }
             L10n.makeToast(this, msg, Toast.LENGTH_SHORT).show();
         });
     }
 
     private void showAdbDialog() {
+        final String sysOn = MultiAudioEngine.buildSystemMultiAudioAdbCommand(true);
+        final String sysOff = MultiAudioEngine.buildSystemMultiAudioAdbCommand(false);
+
         List<MultiAudioEngine.Target> targets = new ArrayList<>();
         for (MultiAudioEngine.AppEntry e : allApps) {
             if ((!shizukuReady && e.adbSelected) || (shizukuReady && e.allowTogether)) {
                 targets.add(new MultiAudioEngine.Target(e.pkg, e.userId));
             }
         }
-        if (targets.isEmpty()) {
-            // Provide a ready-to-use example for top installed suggested apps
-            for (MultiAudioEngine.AppEntry e : allApps) {
-                if (e.suggested && !e.cloneProfile) {
-                    targets.add(new MultiAudioEngine.Target(e.pkg, e.userId));
-                    if (targets.size() >= 3) break;
-                }
-            }
-        }
-        if (targets.isEmpty()) {
-            L10n.makeToast(this, "Выберите хотя бы одно приложение в списке", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        final String enableCmds = MultiAudioEngine.buildAdbCommandsText(targets, true);
-        final String resetCmds = MultiAudioEngine.buildAdbCommandsText(targets, false);
+        final String perAppOn = targets.isEmpty() ? "" : MultiAudioEngine.buildAdbCommandsText(targets, true);
+        final String allCopy = perAppOn.isEmpty() ? sysOn : (sysOn + "\n" + perAppOn);
 
         Dialog d = new Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -587,18 +684,25 @@ public final class MultiAudioActivity extends Activity {
         TextView t = new TextView(this);
         t.setText(L10n.tr("Команды ADB (без Shizuku)"));
         AppTypography.applyModalTitle(t);
-        t.setPadding(0, 0, 0, dp(8));
+        t.setPadding(0, 0, 0, dp(6));
         card.addView(t);
 
+        TextView hint = new TextView(this);
+        hint.setText(L10n.tr("Через Shizuku системный мультизвук включается мгновенно. Через ADB запись вступает в силу после перезагрузки телефона:"));
+        hint.setTextColor(COL_SUB);
+        hint.setTextSize(12.2f);
+        hint.setPadding(0, 0, 0, dp(8));
+        card.addView(hint);
+
         TextView lblOn = new TextView(this);
-        lblOn.setText(L10n.tr("Включить одновременный звук:"));
+        lblOn.setText(L10n.tr("Включить системный мультизвук:"));
         lblOn.setTextColor(COL_GREEN);
         lblOn.setTextSize(12.5f);
         lblOn.setTypeface(AppTypography.semiBold(this));
         card.addView(lblOn);
 
         TextView codeOn = new TextView(this);
-        codeOn.setText(enableCmds);
+        codeOn.setText(allCopy);
         codeOn.setTextColor(COL_INK);
         codeOn.setTextSize(11.5f);
         codeOn.setTypeface(AppTypography.monoMedium(this));
@@ -609,14 +713,14 @@ public final class MultiAudioActivity extends Activity {
         card.addView(codeOn, cLp);
 
         TextView lblOff = new TextView(this);
-        lblOff.setText(L10n.tr("Вернуть стандартный фокус:"));
+        lblOff.setText(L10n.tr("Выключить и вернуть стандартный фокус:"));
         lblOff.setTextColor(COL_SUB);
         lblOff.setTextSize(12.5f);
         lblOff.setTypeface(AppTypography.semiBold(this));
         card.addView(lblOff);
 
         TextView codeOff = new TextView(this);
-        codeOff.setText(resetCmds);
+        codeOff.setText(sysOff);
         codeOff.setTextColor(COL_SUB);
         codeOff.setTextSize(11.5f);
         codeOff.setTypeface(AppTypography.monoMedium(this));
@@ -637,7 +741,7 @@ public final class MultiAudioActivity extends Activity {
         btnCopy.setOnClickListener(v -> {
             ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm != null) {
-                cm.setPrimaryClip(ClipData.newPlainText("KaiAssist MultiAudio ADB", enableCmds));
+                cm.setPrimaryClip(ClipData.newPlainText("KaiAssist MultiAudio ADB", allCopy));
                 L10n.makeToast(this, "Команды скопированы", Toast.LENGTH_SHORT).show();
             }
             d.dismiss();
@@ -726,7 +830,7 @@ public final class MultiAudioActivity extends Activity {
             if (shizukuReady) {
                 if (e.allowTogether) {
                     h.root.setBackground(roundRect(COL_CARD_ON, COL_BORDER_ON, 1, 16));
-                    h.sub.setText(L10n.tr("Играет вместе с другими"));
+                    h.sub.setText(L10n.tr("AppOps: играет вместе с другими"));
                     h.sub.setTextColor(COL_GREEN);
                     h.badge.setText(L10n.tr("ВКЛ"));
                     h.badge.setTextColor(0xFF061B12);

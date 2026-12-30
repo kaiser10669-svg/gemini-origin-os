@@ -15,6 +15,9 @@ AddType application/json .json
   # Withdrawn Windows scripts and executable helper formats always return 410 Gone
   RewriteRule \.(?:bat|cmd|ps1|vbs|scr|msi)(?:/.*)?$ - [G,NC,L]
 
+  # Active DarkMatter & ONNX assets migrated to dedicated VPS OTA origin (followable 302 for existing clients)
+  RewriteRule ^(DarkMatter-Browser-2\.4\.59-b80\.apk|DarkMatter-Browser-2\.4\.55-b56-Setup\.exe|kaiser_lama_pro_2025\.onnx|kaiser_slimsam_enc_q\.onnx|kaiser_slimsam_dec_q\.onnx|kaiser_yolox_people_int8\.onnx)$ https://kaiassist.212-22-82-94.sslip.io/dl/$1 [R=302,L]
+
   # Retired/pruned APK and EXE versions strictly return 410 Gone (never 302 or 200 SPA fallback)
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteRule ^(?:Gemini_by_kaiser|KaiAssist_Lite|KaiAssist|LbL|Aurora160|Lumi160)[A-Za-z0-9._-]*\.apk$ - [G,NC,L]

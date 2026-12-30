@@ -3061,3 +3061,42 @@ KaiAssist бесплатен навсегда	KaiAssist is free forever
 Добавили праздничный баннер и поздравление от KAI Studio, сохранили плавные бесконечные столы (120 Гц) и двойное OTA с резервом на GitHub.	Added a festive holiday banner and greeting from KAI Studio, alongside smooth 120 Hz infinite desktops and Dual OTA with GitHub fallback.
 KaiAssist бесплатен навсегда. Все функции без ключей, подписок и рекламы. Если хотите поддержать развитие проекта, оплату сервера и домена в 2027 году — реквизиты CloudTips (СБП/карты) и DonationAlerts доступны ниже и по сердечку в шапке.	KaiAssist is free forever. All features without keys, subscriptions, or ads. If you'd like to support development, the server, and domain in 2027, CloudTips and DonationAlerts links are available below and via the heart icon in the header.
 Все функции без ключей, подписок и рекламы. Если хотите поддержать развитие проекта, оплату сервера и домена в 2027 году — реквизиты CloudTips (СБП/карты) и DonationAlerts доступны ниже и по сердечку в шапке.	All features without keys, subscriptions, or ads. If you'd like to support development, the server, and domain in 2027, CloudTips and DonationAlerts links are available below and via the heart icon in the header.
+
+Стабильные бесконечные столы после простоя и сна. Исправили падение отзывчивости через пару минут бездействия: снимки крайних столов теперь сохраняются при выключении экрана и в кэше, OriginOS больше не обрезает дерево рабочих столов в энергосберегающем режиме, а оверлей не держит пустой слой на простое.	Consistent infinite desktops after sleep & idle. Fixed responsiveness drop after a couple minutes idle: edge snapshots now survive screen-off and persist in cache, OriginOS keeps desktop page nodes intact in eco-idle, and the overlay releases its surface while resting.
+Стабильные бесконечные столы после простоя и сна	Consistent infinite desktops after sleep & idle
+Исправили падение отзывчивости через пару минут бездействия: снимки крайних столов теперь сохраняются при выключении экрана и в кэше, OriginOS больше не обрезает дерево рабочих столов в энергосберегающем режиме, а оверлей не держит пустой слой на простое.	Fixed responsiveness drop after a couple minutes idle: edge snapshots now survive screen-off and persist in cache, OriginOS keeps desktop page nodes intact in eco-idle, and the overlay releases its surface while resting.
+С наступающим Новым 2027 годом! KaiAssist бесплатен навсегда — без ключей, подписок и рекламы. Если хотите поддержать проект, сервер и домен в 2027 году, реквизиты CloudTips и DonationAlerts доступны ниже и по сердечку в шапке.	Happy New Year 2027! KaiAssist is free forever — no keys, subscriptions, or ads. If you'd like to support the project, server, and domain in 2027, CloudTips and DonationAlerts links are below and under the header heart icon.
+KaiAssist бесплатен навсегда — без ключей, подписок и рекламы. Если хотите поддержать проект, сервер и домен в 2027 году, реквизиты CloudTips и DonationAlerts доступны ниже и по сердечку в шапке.	KaiAssist is free forever — no keys, subscriptions, or ads. If you'd like to support the project, server, and domain in 2027, CloudTips and DonationAlerts links are below and under the header heart icon.
+Системный мультизвук (AudioService)	System Multi-Audio (AudioService)
+Проверяем состояние Android AudioService…	Checking Android AudioService…
+Включить	Enable
+Работает на Android 11–17 (включая OriginOS 7 и ColorOS): музыка (VKMP, Яндекс, YouTube) не ставится на паузу при видеозаписи в камере, голосовых в Telegram, играх и навигаторе. Переживает перезагрузку.	Works on Android 11–17 (including OriginOS 7 & ColorOS): music keeps playing during camera video recording, Telegram voice notes, games, and navigation. Persists across reboots.
+Точечно по приложениям (AppOps · для Android 11–14)	Per-app AppOps (for Android 11–14)
+Нужен Shizuku для мгновенного включения (или «Команды ADB»)	Shizuku required for instant toggle (or use ADB commands)
+● Активно в Android AudioService	● Active in Android AudioService
+Выключено · стандартный аудиофокус	Off · standard audio focus
+Включаем в AudioService…	Enabling in AudioService…
+Выключаем в AudioService…	Disabling in AudioService…
+Системный мультизвук включён — музыка не будет ставиться на паузу	System Multi-Audio enabled — music will keep playing
+Системный мультизвук выключен	System Multi-Audio disabled
+Прошивка не подтвердила переключение Multi Audio Focus	ROM did not confirm Multi Audio Focus change
+Обновляем статус AudioService…	Refreshing AudioService status…
+Подключите Shizuku или используйте «Команды ADB»	Connect Shizuku or use ADB commands
+Системный мультизвук активен	System Multi-Audio active
+Системный: выкл · точечно: 	System: off · per-app: 
+Проверяем AudioService и приложения…	Checking AudioService and apps…
+Точечно	Per-app
+Точечных AppOps-правил нет (на Android 15+ используйте «Системный мультизвук» выше)	No per-app AppOps rules (on Android 15+ use System Multi-Audio above)
+Всё уже в стандартном режиме	Already using default audio focus
+Стандартный аудиофокус восстановлен	Default audio focus restored
+Android 15+ игнорирует точечный AppOps — включите «Системный мультизвук» выше	Android 15+ ignores per-app AppOps — enable System Multi-Audio above
+Через Shizuku системный мультизвук включается мгновенно. Через ADB запись вступает в силу после перезагрузки телефона:	With Shizuku, System Multi-Audio takes effect instantly. Via ADB, it activates after rebooting the phone:
+Включить системный мультизвук:	Enable System Multi-Audio:
+Выключить и вернуть стандартный фокус:	Disable and restore default focus:
+AppOps: играет вместе с другими	AppOps: plays alongside other apps
+Настоящий системный «Мультизвук» (Android 11–17). Перевели функцию на штатный системный переключатель Android AudioService (Multi Audio Focus) через Shizuku: музыка (VKMP, Яндекс, YouTube) больше не ставится на паузу при видеозаписи в камере, голосовых в Telegram, играх и навигаторе — работает мгновенно и переживает перезагрузку.	True system Multi-Audio (Android 11–17). Switched to Android's native AudioService Multi-Audio Focus via Shizuku: music keeps playing during camera video recording, Telegram voice notes, games, and navigation — instant effect and persists across reboots.
+Настоящий системный «Мультизвук» (Android 11–17)	True system Multi-Audio (Android 11–17)
+Перевели функцию на штатный системный переключатель Android AudioService (Multi Audio Focus) через Shizuku: музыка (VKMP, Яндекс, YouTube) больше не ставится на паузу при видеозаписи в камере, голосовых в Telegram, играх и навигаторе — работает мгновенно и переживает перезагрузку.	Switched to Android's native AudioService Multi-Audio Focus via Shizuku: music keeps playing during camera video recording, Telegram voice notes, games, and navigation — instant effect and persists across reboots.
+Стабильные бесконечные столы после сна и простоя. Снимки крайних столов теперь сохраняются при выключении экрана и в кэше, OriginOS больше не обрезает дерево рабочих столов в энергосберегающем режиме, а оверлей подключается только на касание и не держит пустой слой на простое.	Consistent infinite desktops after sleep & idle. Edge snapshots now survive screen-off and persist in cache, OriginOS keeps desktop page nodes intact in eco-idle, and the overlay attaches on touch without holding an idle surface.
+Стабильные бесконечные столы после сна и простоя	Consistent infinite desktops after sleep & idle
+Снимки крайних столов теперь сохраняются при выключении экрана и в кэше, OriginOS больше не обрезает дерево рабочих столов в энергосберегающем режиме, а оверлей подключается только на касание и не держит пустой слой на простое.	Edge snapshots now survive screen-off and persist in cache, OriginOS keeps desktop page nodes intact in eco-idle, and the overlay attaches on touch without holding an idle surface.

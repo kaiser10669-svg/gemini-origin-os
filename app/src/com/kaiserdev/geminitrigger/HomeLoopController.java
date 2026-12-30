@@ -79,6 +79,9 @@ final class HomeLoopController {
         this.keepFeed = keepFeed;
         this.smoothWrap = smoothWrap;
         this.overlay = smoothWrap ? new HomeLoopTransitionOverlay(service) : null;
+        if (this.overlay != null) {
+            this.overlay.setOnCacheLoaded(this::syncTouchProbe);
+        }
     }
 
     boolean keepsFeed() { return keepFeed; }
@@ -110,6 +113,10 @@ final class HomeLoopController {
         service.homeLoopProfileChanged();
     }
 
+    void pauseKeepingCache() {
+        leave(false);
+    }
+
     void close() {
         closed = true;
         leave(true);
@@ -133,7 +140,6 @@ final class HomeLoopController {
                 && overlay.hasBothSnapshots(screenW, screenH, count);
         if (want) {
             attachTouchProbe();
-            overlay.prewarmSurface(screenW, screenH, count);
         } else {
             detachTouchProbe();
             if (overlay != null) overlay.releasePrewarm();
@@ -214,6 +220,8 @@ final class HomeLoopController {
         if (SystemClock.uptimeMillis() < quietUntil) return;
         if (!overlay.hasBothSnapshots(screenW, screenH, count)) return;
         if (overlay.isActive() && !overlay.isLiveDragging()) overlay.cancelImmediate();
+        // Pre-warm SlideView on finger-down (~30ms ahead of touchSlop) so Surface is fresh & 0ms hot.
+        overlay.prewarmSurface(screenW, screenH, count);
         main.removeCallbacks(captureSnap);
         startLiveDragTracker(edge);
     }
@@ -251,9 +259,9 @@ final class HomeLoopController {
     }
 
     void refresh() {
-        if (!allowed()) { leave(true); return; }
+        if (!allowed()) { leave(false); return; }
         if (moving != null || feedId >= 0 || pendingEdge != 0 || landing.pending()) return;
-        scheduleScan(50);
+        scheduleScan(45);
     }
 
     private void scheduleScan(int delay) {
@@ -309,10 +317,12 @@ final class HomeLoopController {
         if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             int changes = e.getWindowChanges();
             if ((changes & (AccessibilityEvent.WINDOWS_CHANGE_ACTIVE
-                    | AccessibilityEvent.WINDOWS_CHANGE_FOCUSED)) != 0 && feedId < 0 && moving == null
-                    && !landing.pending() && !liveDragActive) {
+                    | AccessibilityEvent.WINDOWS_CHANGE_FOCUSED
+                    | AccessibilityEvent.WINDOWS_CHANGE_ADDED
+                    | AccessibilityEvent.WINDOWS_CHANGE_REMOVED)) != 0 && feedId < 0 && moving == null
+                    && !landing.pending() && !liveDragActive && allowed()) {
                 if (returning.pending() && e.getWindowId() == homeId) scheduleScan(10);
-                else if (pendingEdge == 0) scheduleScan(65);
+                else if (pendingEdge == 0) scheduleScan(listening ? 65 : 40);
             }
             return;
         }
@@ -321,7 +331,7 @@ final class HomeLoopController {
             String cls = String.valueOf(e.getClassName());
             if (GeminiPowerService.isToastWindowClass(cls)) return;
             if (HOME.equals(pkg) && !GeminiPowerService.isRecentsOrOverviewClass(cls)) {
-                if (!allowed()) { leave(true); return; }
+                if (!allowed()) { leave(false); return; }
                 listen(true);
                 if (feedId >= 0) {
                     boolean wrap = feedPull && now < feedUntil;
@@ -343,8 +353,14 @@ final class HomeLoopController {
             }
             return;
         }
-        if (type != AccessibilityEvent.TYPE_VIEW_SCROLLED || !watching()
-                || moving != null || pendingEdge != 0 || now < quietUntil) return;
+        if (type != AccessibilityEvent.TYPE_VIEW_SCROLLED || moving != null || pendingEdge != 0 || now < quietUntil) return;
+        if (!watching()) {
+            if (HOME.equals(pkg) && allowed()) {
+                listen(true);
+                scheduleScan(0);
+            }
+            return;
+        }
 
         int x = e.getScrollX();
         if (BOARD.equals(pkg) && feedId < 0 && !keepFeed
@@ -367,7 +383,11 @@ final class HomeLoopController {
             return;
         }
 
-        if (!HOME.equals(pkg) || feedId >= 0 || e.getWindowId() != homeId) return;
+        if (!HOME.equals(pkg) || feedId >= 0) return;
+        if (e.getWindowId() != homeId) {
+            scheduleScan(0);
+            return;
+        }
 
         AccessibilityNodeInfo source = e.getSource();
         if (source == null) return;
@@ -414,6 +434,7 @@ final class HomeLoopController {
         // also engage live drag immediately from TYPE_VIEW_SCROLLED when both snapshots are ready.
         if (!liveDragActive && smoothWrap && overlay != null && curOut >= 12L
                 && overlay.hasBothSnapshots(screenW, screenH, count) && !trackRunning) {
+            overlay.prewarmSurface(screenW, screenH, count);
             startLiveDragTracker(edge);
         }
 
@@ -448,7 +469,9 @@ final class HomeLoopController {
         if (ws == null) return;
         AccessibilityNodeInfo pageNode = null;
         Rect baseRect = new Rect();
+        Rect wsRect = new Rect();
         try {
+            ws.getBoundsInScreen(wsRect);
             int idx = watchedEdge == FIRST ? 0 : ws.getChildCount() - 1;
             if (idx >= 0 && idx < ws.getChildCount()) {
                 pageNode = ws.getChild(idx);
@@ -457,7 +480,7 @@ final class HomeLoopController {
         } finally {
             ws.recycle();
         }
-        if (pageNode == null || baseRect.width() < width * 9 / 10) {
+        if (pageNode == null || baseRect.width() < width / 2) {
             if (pageNode != null) pageNode.recycle();
             return;
         }
@@ -465,7 +488,11 @@ final class HomeLoopController {
         trackRunning = true;
         final int token = ++trackToken;
         final int w = width;
-        final int baseL = baseRect.left, baseR = baseRect.right, baseT = baseRect.top, baseB = baseRect.bottom;
+        // Anchor horizontal & vertical baseline strictly to the resting workspace frame,
+        // NOT the potentially already-displaced mid-drag pageNode bounds.
+        final int baseL = wsLeft, baseR = wsLeft + w;
+        final int baseT = wsRect.height() > screenH / 2 ? wsRect.top : baseRect.top;
+        final int baseB = wsRect.height() > screenH / 2 ? wsRect.bottom : baseRect.bottom;
         final int commitMin = liveDragCommitThreshold(w);
         final int restTol = Math.max(10, w / 72);
         final long began = SystemClock.uptimeMillis();
@@ -498,7 +525,7 @@ final class HomeLoopController {
 
                     if (!liveStarted) {
                         if (out < 2) {
-                            if (t - began > 320L) return;
+                            if (t - began > 650L) return;
                             SystemClock.sleep(4L);
                             continue;
                         }
@@ -959,7 +986,7 @@ final class HomeLoopController {
 
     private void scanHome() {
         if (moving != null || feedId >= 0 || liveDragActive) return;
-        if (!allowed()) { leave(true); return; }
+        if (!allowed()) { leave(false); return; }
         AccessibilityNodeInfo ws = null;
         try {
             boolean wasListening = listening;

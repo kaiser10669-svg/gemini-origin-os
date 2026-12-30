@@ -2,7 +2,7 @@
 
 ![KaiAssist Banner](docs/images/banner.png)
 
-# KaiAssist v6.12.11 (OriginOS & ColorOS China)
+# KaiAssist v6.12.12 (OriginOS & ColorOS China)
 
 **Бесплатный системный мост ИИ-ассистентов, разблокировщик уведомлений и счётчиков, локальная AI-Фотостудия, Студия стиля и инженерные инструменты для китайских Vivo / iQOO (OriginOS) и OPPO / OnePlus / Realme (ColorOS) — БЕЗ ROOT**
 
@@ -12,19 +12,19 @@
 [![Root](https://img.shields.io/badge/Root-NOT%20REQUIRED-brightgreen?style=for-the-badge)](#)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
 
-[📥 Страница проекта](https://kaistudio.ru/products/kaiassist.html) · [📦 Full APK v6.12.11](https://kaiassist.212-22-82-94.sslip.io/dl/Gemini_by_kaiser_v6.12.11.apk) · [🪶 Lite APK v6.12.11](https://kaiassist.212-22-82-94.sslip.io/dl/KaiAssist_Lite_v6.12.11.apk) · [📖 Руководство (Онлайн)](https://kaistudio.ru/guide/kaiassist/)
+[📥 Страница проекта](https://kaistudio.ru/products/kaiassist.html) · [📦 Full APK v6.12.12](https://kaiassist.212-22-82-94.sslip.io/dl/Gemini_by_kaiser_v6.12.12.apk) · [🪶 Lite APK v6.12.12](https://kaiassist.212-22-82-94.sslip.io/dl/KaiAssist_Lite_v6.12.12.apk) · [📖 Руководство (Онлайн)](https://kaistudio.ru/guide/kaiassist/)
 
-**Версия:** `6.12.11-by-kaiser` (`versionCode 136`) · **Редакции:** Full (arm64-v8a) и Lite (universal) · **Языки:** `Русский` / `English`
+**Версия:** `6.12.12-by-kaiser` (`versionCode 137`) · **Редакции:** Full (arm64-v8a) и Lite (universal) · **Языки:** `Русский` / `English`
 
 ---
 
 </div>
 
-## ✨ Актуальный выпуск KaiAssist v6.12.11 (Новогодний выпуск 2027)
+## ✨ Актуальный выпуск KaiAssist v6.12.12 (Новогодний выпуск 2027)
 
+- **Стабильные бесконечные столы (120 Гц) после сна и простоя:** снимки крайних столов больше не сбрасываются при выключении экрана и сохраняются в локальном кэше, в режиме `ECO_IDLE` на OriginOS сохраняются узлы страниц рабочего стола, а оверлей подключается только в момент касания и не держит пустую поверхность на простое.
 - **Мультизвук приложений (Full & Lite):** новый экран «Главная / Инструменты → Мультизвук приложений» позволяет играм, Telegram, браузеру и навигатору играть звук одновременно с музыкой без паузы через Shizuku или команды ADB (включая клоны приложений 999).
-- **С наступающим Новым 2027 годом!** Праздничный баннер при первом входе после обновления, плавные бесконечные столы (120 Гц) и двойное OTA с резервным зеркалом на GitHub.
-- **Бесплатно навсегда:** все функции открыты без ключей, подписок и рекламы (поддержка развития проекта добровольна — CloudTips / DonationAlerts).
+- **С наступающим Новым 2027 годом!** Праздничный баннер при первом входе после обновления и независимый сервер обновлений + резерв на GitHub.
 
 ## Возможности KaiAssist
 
@@ -46,11 +46,11 @@
 
 ---
 
-## 📦 Скачать KaiAssist v6.12.11 и проверить подпись
+## 📦 Скачать KaiAssist v6.12.12 и проверить подпись
 
 Сверьте SHA-256 загруженного APK со значением `sha256` в описании обновления своей версии и редакции [Full](https://kaiassist.212-22-82-94.sslip.io/dl/gemini-latest.json) или [Lite](https://kaiassist.212-22-82-94.sslip.io/dl/gemini-lite-latest.json).
 
-- **Пакет:** `com.kaiserdev.geminitrigger` · **versionCode:** `136`
+- **Пакет:** `com.kaiserdev.geminitrigger` · **versionCode:** `137`
 - **SHA-256 сертификата подписи (`apksigner verify --print-certs`):** `f891954c8527fc324d21ce02f67dbd2d9a5a64eeb4d0c49d53d41153b0d81d07`
 
 ---
@@ -67,7 +67,7 @@
 | Способ | Что сделать | Что даёт |
 |---|---|---|
 | **А. Без ПК через Shizuku** | Запустите Shizuku и откройте **Система → Выборочная настройка Shizuku**. Выберите нужные действия, проверьте список и подтвердите его. |
-| **Б. Вручную без ПК и Shizuku** | Установите APK `v6.12.11` → `Настройки → Приложения → KaiAssist → ⋮ → Разрешить ограниченные настройки` → включите `Специальные возможности → Скачанные приложения → KaiAssist`. | Включает жесты, счётчики, Суперкарман, AI-Фотостудию, Студию стиля. |
+| **Б. Вручную без ПК и Shizuku** | Установите APK `v6.12.12` → `Настройки → Приложения → KaiAssist → ⋮ → Разрешить ограниченные настройки` → включите `Специальные возможности → Скачанные приложения → KaiAssist`. | Включает жесты, счётчики, Суперкарман, AI-Фотостудию, Студию стиля. |
 | **В. Локальные скрипты из репозитория (`installer/`)** | При необходимости можно запустить скрипты из папки [`installer/`](installer/) по USB с ПК Windows. | Автоматическая выдача ADB-прав, настройка уведомлений и безопасный деблоат. |
 
 ### Шаг 2. Настройка фона и кнопки питания
@@ -87,8 +87,8 @@
 
 ## 🇬🇧 English Summary
 
-**KaiAssist v6.12.11** (100% free, full **English & Russian UI** built-in — switch anytime in `System → Language & about → Language / Язык`) is a rootless utility for Chinese **OriginOS (Vivo / iQOO)** and **ColorOS (OPPO / OnePlus / Realme)** smartphones:
-- **Full & Lite Editions (`v6.12.11`, `versionCode 136`):** choose lightweight **Lite** (gestures, Multi-Audio, notifications, icon badges, Super Pocket, Hi Jovi) or complete **Full** (adds offline AI Photo Studio, custom wake phrase, local speech transcription, and Style Studio).
+**KaiAssist v6.12.12** (100% free, full **English & Russian UI** built-in — switch anytime in `System → Language & about → Language / Язык`) is a rootless utility for Chinese **OriginOS (Vivo / iQOO)** and **ColorOS (OPPO / OnePlus / Realme)** smartphones:
+- **Full & Lite Editions (`v6.12.12`, `versionCode 137`):** choose lightweight **Lite** (gestures, Multi-Audio, notifications, icon badges, Super Pocket, Hi Jovi) or complete **Full** (adds offline AI Photo Studio, custom wake phrase, local speech transcription, and Style Studio).
 - **0.5s Power Hold & Multi-Gesture AI Bridge:** replaces locked Chinese assistants (Jovi / Breeno) with assignable actions (`Google Gemini`, `Circle to Search`, `Ask Screen`, `ChatGPT`, `Perplexity`, `Yandex Alice`, `Lens Translate`, `Flashlight`, `Split Screen`, etc.), plus KaiGuard service watcher and circular home-screen looping.
 - **100% On-Device Privacy:** all settings, gesture logs, AI Photo Studio (`SlimSAM-77`, `LaMa FFC`, `YOLOX-s`, `Sub-Pixel CNN`), and voice recognition (`GigaAM v3`) run locally on your device with no registration and no usage tracking.
 

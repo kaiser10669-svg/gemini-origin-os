@@ -1801,11 +1801,19 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         if (old != null) old.close();
     }
 
+    private void pauseHomeLoop() {
+        if (homeLoop != null) homeLoop.pauseKeepingCache();
+    }
+
     private void syncHomeLoop() {
-        if (instance != this || waitingForFirstUnlock || !masterEnabledCache || foregroundAppBlacklisted
-                || !screenInteractiveCache || pocketVisible || !isPrefEnabled(this, HomeLoopController.ENABLED, false)
+        if (instance != this || waitingForFirstUnlock || !masterEnabledCache
+                || !isPrefEnabled(this, HomeLoopController.ENABLED, false)
                 || !RomProfile.isOriginOs(this)) {
             stopHomeLoop();
+            return;
+        }
+        if (foregroundAppBlacklisted || !screenInteractiveCache || pocketVisible || isKeyguardLockedNow()) {
+            pauseHomeLoop();
             return;
         }
         boolean keep = isPrefEnabled(this, HomeLoopController.KEEP_FEED, false);
@@ -2346,6 +2354,10 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
             }
             if (loopScroll) {
                 info.flags |= AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
+                if (RomProfile.isOriginOs(this)) {
+                    // OriginOS prunes workspace ExploreCellLayout containers in ECO_IDLE without this flag.
+                    info.flags |= AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS;
+                }
                 info.notificationTimeout = 0L;
             }
             if (wantBadgeScroll) {
@@ -2682,7 +2694,7 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
                     handler.removeCallbacks(guardProfileCheck);
                     handler.removeCallbacks(wakeEventsExpireRunnable);
                     if (pocket != null) pocket.screenOff();
-                    stopHomeLoop();
+                    pauseHomeLoop();
                     stopEdgeVolume();
                     a11yBoostUntilMs = 0L;
                     handler.removeCallbacks(a11yBoostExpireRunnable);

@@ -407,6 +407,44 @@ public class ShizukuHelper {
         }
     }
 
+    /** Reads live Android AudioService Multi-Audio Focus state via Shizuku UserService (1=ON, 0=OFF, -1=unavailable). */
+    public static int getSystemMultiAudioFocus(Context context) {
+        if (!isBinderAlive() || !hasPermission()) return -1;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            IShizukuShellBridge bridge = acquireUserServiceBridge(context);
+            if (bridge == null) break;
+            try {
+                int st = bridge.getMultiAudioFocus();
+                if (st == 0 || st == 1) return st;
+                break;
+            } catch (Throwable t) {
+                Log.w(TAG, "getMultiAudioFocus bridge retry: " + t.getMessage());
+                boundBridge = null;
+            }
+        }
+        ExecResult r = exec(context, "dumpsys audio | grep -i 'Multi Audio Focus enabled' | head -n 1");
+        if (r != null && r.stdout != null) {
+            return MultiAudioEngine.parseMultiAudioFocusDump(r.stdout);
+        }
+        return -1;
+    }
+
+    /** Toggles Android AudioService Multi-Audio Focus immediately via Shizuku UserService (1=ON, 0=OFF, -1=failed). */
+    public static int setSystemMultiAudioFocus(Context context, boolean enabled) {
+        if (!isBinderAlive() || !hasPermission()) return -1;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            IShizukuShellBridge bridge = acquireUserServiceBridge(context);
+            if (bridge == null) break;
+            try {
+                return bridge.setMultiAudioFocus(enabled);
+            } catch (Throwable t) {
+                Log.w(TAG, "setMultiAudioFocus bridge retry: " + t.getMessage());
+                boundBridge = null;
+            }
+        }
+        return -1;
+    }
+
     public static ExecResult exec(String command) {
         return exec(null, command);
     }

@@ -176,6 +176,55 @@ public class ShizukuUserService extends IShizukuShellBridge.Stub {
         }
     }
 
+    private static Object resolveAudioService() throws Exception {
+        try {
+            org.lsposed.hiddenapibypass.HiddenApiBypass.addHiddenApiExemptions("L");
+        } catch (Throwable ignored) {
+        }
+        Class<?> sm = Class.forName("android.os.ServiceManager");
+        Object binder = sm.getMethod("getService", String.class).invoke(null, "audio");
+        if (binder == null) return null;
+        Class<?> stub = Class.forName("android.media.IAudioService$Stub");
+        return stub.getMethod("asInterface", Class.forName("android.os.IBinder")).invoke(null, binder);
+    }
+
+    @Override public int getMultiAudioFocus() {
+        try {
+            Object svc = resolveAudioService();
+            if (svc != null) {
+                Object val = svc.getClass().getMethod("isMultiAudioFocusEnabled").invoke(svc);
+                if (val instanceof Boolean) return ((Boolean) val) ? 1 : 0;
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            ShizukuHelper.ExecResult r = execShell("dumpsys audio | grep -i 'Multi Audio Focus enabled' | head -n 1");
+            if (r != null && r.stdout != null) {
+                String lo = r.stdout.toLowerCase(java.util.Locale.ROOT);
+                if (lo.contains(":true") || lo.contains(": true")) return 1;
+                if (lo.contains(":false") || lo.contains(": false")) return 0;
+            }
+        } catch (Throwable ignored) {
+        }
+        return -1;
+    }
+
+    @Override public int setMultiAudioFocus(boolean enabled) {
+        try {
+            Object svc = resolveAudioService();
+            if (svc != null) {
+                svc.getClass().getMethod("setMultiAudioFocusEnabled", boolean.class).invoke(svc, enabled);
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            execShell("content insert --uri content://settings/system --bind name:s:multi_audio_focus_enabled --bind value:i:"
+                    + (enabled ? "1" : "0"));
+        } catch (Throwable ignored) {
+        }
+        return getMultiAudioFocus();
+    }
+
     @Override public void destroy() {
         System.exit(0);
     }

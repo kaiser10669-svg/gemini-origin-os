@@ -13,9 +13,21 @@ public final class MultiAudioTest {
     }
 
     public static void main(String[] args) {
+        // 0. Native Android AudioService Multi-Audio Focus dump parser & ADB builder
+        check(MultiAudioEngine.parseMultiAudioFocusDump("Multi Audio Focus enabled :true\n") == MultiAudioEngine.SYS_ON,
+                "parse dumpsys true");
+        check(MultiAudioEngine.parseMultiAudioFocusDump("  Multi Audio Focus enabled: false ") == MultiAudioEngine.SYS_OFF,
+                "parse dumpsys false");
+        check(MultiAudioEngine.parseMultiAudioFocusDump("") == MultiAudioEngine.SYS_UNKNOWN,
+                "parse dumpsys empty");
+        check(MultiAudioEngine.buildSystemMultiAudioAdbCommand(true)
+                .contains("name:s:multi_audio_focus_enabled --bind value:i:1"), "adb sys enable");
+        check(MultiAudioEngine.buildSystemMultiAudioAdbCommand(false)
+                .contains("name:s:multi_audio_focus_enabled --bind value:i:0"), "adb sys disable");
+
         // 1. Package & userId strict validation (zero shell injection)
         check(MultiAudioEngine.isValidPackage("org.telegram.messenger"), "valid pkg");
-        check(MultiAudioEngine.isValidPackage("ru.yandex.music"), "valid yandex");
+        check(MultiAudioEngine.isValidPackage("com.android.camera"), "valid camera");
         check(!MultiAudioEngine.isValidPackage("bad;rm -rf /"), "reject shell injection");
         check(!MultiAudioEngine.isValidPackage("com.test$(id)"), "reject command sub");
         check(!MultiAudioEngine.isValidPackage("nodot"), "reject single segment");
@@ -82,7 +94,7 @@ public final class MultiAudioTest {
 
         // 7. Suggested apps heuristic
         check(MultiAudioEngine.isSuggestedAudioApp("org.telegram.messenger"), "telegram suggested");
-        check(MultiAudioEngine.isSuggestedAudioApp("com.google.android.youtube"), "youtube suggested");
+        check(MultiAudioEngine.isSuggestedAudioApp("com.android.camera"), "camera suggested");
         check(!MultiAudioEngine.isSuggestedAudioApp("com.random.unknown"), "random not suggested");
 
         System.out.println("PASS " + checks + " multi-audio checks");
