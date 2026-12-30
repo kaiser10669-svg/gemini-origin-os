@@ -39,8 +39,8 @@ public final class SetupGuideDialog {
 
     public static final int TOTAL_AUTO_CHECKS = 5;
 
-    public static final String SCRIPT_DOWNLOAD_URL = "https://kaistudio.ru/dl/Setup_Gemini_OriginOS.bat";
     public static final String GUIDE_GITHUB_URL = "https://github.com/kaiser10669-svg/gemini-origin-os/blob/main/docs/GUIDE_RU.md";
+    public static final String SCRIPT_DOWNLOAD_URL = GUIDE_GITHUB_URL;
 
     public interface HostActions {
         void openAccessibilitySettings();
@@ -717,14 +717,14 @@ public final class SetupGuideDialog {
 
         col.addView(createInfoCallout(
                 activity, dp,
-                "Настройка через Windows (15 сек)",
+                "Настройка через ПК и ADB (без скриптов .bat)",
                 "1. В сведениях о телефоне нажмите 7 раз на «Версия ПО».\n"
                         + "2. В параметрах разработчика включите «Отладка по USB» (на ColorOS также «Отключение мониторинга разрешений»).\n"
                         + "3. Подключите разблокированный телефон к ПК и подтвердите отладку.\n"
-                        + "4. Запустите Setup_Gemini_OriginOS.bat (для полной настройки ИИ и кнопок) или Fix_Push_Notifications.bat (для разблокировки пушей и фона любых приложений)."
+                        + "4. Выполните команды ADB из блока ниже (или используйте встроенную «Автонастройку» через Shizuku)."
         ));
 
-        TextView btnDownloadBat = createActionPill(activity, dp, "Скачать скрипт для Windows", true);
+        TextView btnDownloadBat = createActionPill(activity, dp, "Открыть инструкцию на GitHub", true);
         LinearLayout.LayoutParams dlLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         );
@@ -806,7 +806,7 @@ public final class SetupGuideDialog {
         col.setPadding(0, dpInt(dp, 2), 0, dpInt(dp, 8));
 
         col.addView(createGuideNoteCard(activity, dp, "Не приходят уведомления мессенджеров и банков",
-                "Откройте «Пуши и права» на Главной, отметьте нужные приложения и нажмите «Разблокировать» (через Shizuku или кнопкой «ADB» / скриптом Fix_Push_Notifications.bat на ПК). Дополнительно включите фирменный тумблер по кнопке «Автозапуск» внутри экрана."));
+                "Откройте «Пуши и права» на Главной, отметьте нужные приложения и нажмите «Разблокировать» (через Shizuku или кнопкой «ADB»). Дополнительно включите фирменный тумблер по кнопке «Автозапуск» внутри экрана."));
         if (!BuildFlavor.IS_LITE) {
             col.addView(createGuideNoteCard(activity, dp, "Как поставить аниме-значки на весь рабочий стол?",
                     "Откройте «Студию стиля» и выберите «Значки → Аниме». Установите встроенный набор и выберите его в «Значках OriginOS → Стиль»."));

@@ -2983,3 +2983,26 @@ KaiAssist теперь полностью бесплатен и таким ос�
 Канал Telegram. Ссылка снова доступна внизу раздела «Система».	Telegram channel. The link is back at the bottom of System.
 Канал Telegram	Telegram channel
 Ссылка снова доступна внизу раздела «Система».	The link is back at the bottom of System.
+Анимация перехода	Transition animation
+Плавная (120 Гц)	Smooth (120 Hz)
+Системная	System
+Плавный режим сдвигает крайние столы в сторону свайпа без перемотки назад (док и верхняя панель остаются на месте). Для мгновенного свайпа с первого стола отключите «Ленту vivo» в настройках рабочего стола OriginOS.	Smooth mode slides the first and last screens in the direction of your swipe without rewinding through middle pages (the dock and status bar stay fixed). For an instant swipe from the first screen, turn off the vivo feed in OriginOS Home settings.
+Открыть настройки рабочего стола Vivo →	Open Vivo Home screen settings →
+Откройте настройки рабочего стола на главном экране	Open Home screen settings from the desktop
+Переключение на резервный сервер…	Switching to backup mirror…
+Плавные бесконечные столы (120 Гц). В разделе «Главная → Круговой переход столов» переработан переход между первым и последним экраном: плавное следование за пальцем без паузы, быстрый перелёт и неподвижный док. Переключиться на системную анимацию можно в настройках раздела.	Smooth infinite home screens (120 Hz). Under Home → Home screen loop, wrapping between the first and last screen now follows your finger smoothly with zero pause, fast scrolling and a fixed dock. You can switch back to the system animation in the section settings.
+Плавные бесконечные столы (120 Гц)	Smooth infinite home screens (120 Hz)
+В разделе «Главная → Круговой переход столов» переработан переход между первым и последним экраном: плавное следование за пальцем без паузы, быстрый перелёт и неподвижный док. Переключиться на системную анимацию можно в настройках раздела.	Under Home → Home screen loop, wrapping between the first and last screen now follows your finger smoothly with zero pause, fast scrolling and a fixed dock. You can switch back to the system animation in the section settings.
+Двойное OTA и резерв на GitHub. Приложение использует KAI Studio и официальный репозиторий GitHub как резервное зеркало обновлений и профилей совместимости с проверкой SHA-256 и строгой проверкой HTTPS-доменов.	Dual OTA and GitHub fallback. KaiAssist now uses KAI Studio and the official GitHub repository as a backup mirror for updates and compatibility profiles with mandatory SHA-256 verification and strict HTTPS host pinning.
+Двойное OTA и резерв на GitHub	Dual OTA and GitHub fallback
+Приложение использует KAI Studio и официальный репозиторий GitHub как резервное зеркало обновлений и профилей совместимости с проверкой SHA-256 и строгой проверкой HTTPS-доменов.	KaiAssist now uses KAI Studio and the official GitHub repository as a backup mirror for updates and compatibility profiles with mandatory SHA-256 verification and strict HTTPS host pinning.
+Настройка без скриптов .bat. В мастере подключения и справке ссылки на скрипты Windows заменены на выборочную настройку Shizuku, команды ADB и руководство на GitHub.	Setup without .bat scripts. In the setup wizard and guide, Windows script links were replaced with selective Shizuku setup, ADB commands and the GitHub guide.
+Настройка без скриптов .bat	Setup without .bat scripts
+В мастере подключения и справке ссылки на скрипты Windows заменены на выборочную настройку Shizuku, команды ADB и руководство на GitHub.	In the setup wizard and guide, Windows script links were replaced with selective Shizuku setup, ADB commands and the GitHub guide.
+Инструкция на GitHub ↗	Guide on GitHub ↗
+ПК / команды ADB	PC / ADB commands
+Инструкция и копирование команд	Guide and copy commands
+1. Права за 15 сек (Shizuku или ADB)	1. Permissions in 15s (Shizuku or ADB)
+Запустите «Автонастройку» через Shizuku во вкладке «Система» или выполните команды ADB из мастера.	Run Auto-setup via Shizuku under System or run the ADB commands from the wizard.
+Настройка через ПК и ADB (без скриптов .bat)	PC & ADB setup (no .bat scripts)
+Открыть инструкцию на GitHub	Open guide on GitHub

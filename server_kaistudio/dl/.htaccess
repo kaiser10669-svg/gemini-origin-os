@@ -1,0 +1,48 @@
+Options -Indexes
+AddType application/vnd.android.package-archive .apk
+AddType application/octet-stream .exe
+AddType application/json .json
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteOptions AllowNoSlash
+  RewriteCond %{REQUEST_URI} !/$
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI}/ [R=301,L,NE]
+  RewriteCond %{HTTP:X-Forwarded-Proto} !https
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301,NE]
+
+  # Withdrawn Windows scripts and executable helper formats always return 410 Gone
+  RewriteRule \.(?:bat|cmd|ps1|vbs|scr|msi)(?:/.*)?$ - [G,NC,L]
+
+  # Retired/pruned APK and EXE versions strictly return 410 Gone (never 302 or 200 SPA fallback)
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteRule ^(?:Gemini_by_kaiser|KaiAssist_Lite|KaiAssist|LbL|Aurora160|Lumi160)[A-Za-z0-9._-]*\.apk$ - [G,NC,L]
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteRule ^DarkMatter-Browser-[0-9.]+(?:-b[0-9]+)?(?:-r[0-9]+)?(?:-Setup\.exe|\.apk)$ - [G,NC,L]
+
+  # Serve active KaiAssist manifest & APK through anonymous handler only when file exists
+  RewriteCond %{REQUEST_FILENAME} -f
+  RewriteRule ^(gemini-latest\.json|Gemini_by_kaiser_v[0-9]+\.[0-9]+\.[0-9]+\.apk)$ gemini-serve.php?f=$1 [L]
+
+  # Never fall through to root SPA index.html for any missing path under /dl/
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule . - [R=404,L]
+</IfModule>
+
+<IfModule mod_headers.c>
+  Header always set X-Robots-Tag "noindex, nofollow, noarchive"
+  Header always set X-Content-Type-Options "nosniff"
+  <FilesMatch "\.(apk|exe)$">
+    Header set Content-Disposition "attachment"
+    Header set Cache-Control "no-cache, must-revalidate"
+  </FilesMatch>
+  <FilesMatch "\.json$">
+    Header set Cache-Control "no-cache, no-store, must-revalidate"
+  </FilesMatch>
+  <Files "oem-profiles-v1.json">
+    SetEnv no-gzip 1
+    Header set Cache-Control "no-cache, must-revalidate"
+  </Files>
+</IfModule>

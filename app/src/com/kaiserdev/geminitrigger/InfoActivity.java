@@ -3437,8 +3437,8 @@ public class InfoActivity extends Activity {
         );
         View tileScript = createCompactTileCard(
                 EliteUiComponents.ICON_TERMINAL_BOLT,
-                "ПК / ADB-скрипт",
-                "Setup_Gemini_OriginOS.bat",
+                "ПК / команды ADB",
+                "Инструкция и копирование команд",
                 false,
                 new View.OnClickListener() {
                     @Override
@@ -6980,8 +6980,8 @@ public class InfoActivity extends Activity {
         card.addView(topDiv);
 
         card.addView(createWelcomePillarRow(EliteUiComponents.ICON_TERMINAL_BOLT,
-                "1. Права за 15 сек (ПК или Shizuku)",
-                "Запустите Setup_Gemini_OriginOS.bat на ПК или «Автонастройку» через Shizuku во вкладке «Система»."));
+                "1. Права за 15 сек (Shizuku или ADB)",
+                "Запустите «Автонастройку» через Shizuku во вкладке «Система» или выполните команды ADB из мастера."));
         card.addView(createWelcomePillarRow(EliteUiComponents.ICON_POWER,
                 "2. Кнопка питания и фон прошивки",
                 "На удержание питания оставьте " + RomProfile.getVoiceAssistantName(this)

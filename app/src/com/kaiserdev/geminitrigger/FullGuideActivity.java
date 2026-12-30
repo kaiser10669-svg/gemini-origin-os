@@ -433,7 +433,7 @@ public final class FullGuideActivity extends Activity {
                 action("Проверить и исправить", () -> GeminiDoctorDialog.show(this, null));
                 break;
             case "scripts": case "windows":
-                action("Скачать .bat ↗", () -> openUrl(SetupGuideDialog.SCRIPT_DOWNLOAD_URL));
+                action("Инструкция на GitHub ↗", () -> openUrl(SetupGuideDialog.GUIDE_GITHUB_URL));
                 break;
         }
     }

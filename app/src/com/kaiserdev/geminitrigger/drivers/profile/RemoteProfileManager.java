@@ -33,6 +33,8 @@ public final class RemoteProfileManager {
 
     private static final String TAG = "RemoteProfileManager";
     public static final String PROFILE_URL = "https://kaistudio.ru/dl/oem-profiles-v1.json";
+    public static final String FALLBACK_PROFILE_URL =
+            "https://raw.githubusercontent.com/kaiser10669-svg/gemini-origin-os/main/server_kaistudio/dl/oem-profiles-v1.json";
     public static final String BUNDLED_ASSET_NAME = "oem_profiles_v1.json";
 
     private static final String PREFS_NAME = "kai_oem_profile_prefs";
@@ -315,82 +317,86 @@ public final class RemoteProfileManager {
                     return;
                 }
 
-                HttpURLConnection conn = null;
-                try {
-                    URL url = new URL(PROFILE_URL);
-                    conn = (HttpURLConnection) url.openConnection();
-                    conn.setRequestMethod("GET");
-                    conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-                    conn.setReadTimeout(READ_TIMEOUT_MS);
-                    conn.setUseCaches(false);
-                    conn.setRequestProperty("Accept", "application/json");
-                    // The platform default can include model and build information.
-                    conn.setRequestProperty("User-Agent", "KaiAssist-Profiles/1");
-                    String etag = sp.getString(KEY_ETAG, "");
-                    if (!etag.isEmpty() && getCacheFile(appCtx).exists()) {
-                        conn.setRequestProperty("If-None-Match", etag);
-                    }
-
-                    if (!UpdateConsent.begin(appCtx, conn, forceManual)) {
+                String[] endpoints = new String[]{ PROFILE_URL, FALLBACK_PROFILE_URL };
+                int lastHttpCode = 0;
+                for (int idx = 0; idx < endpoints.length; idx++) {
+                    if (!UpdateConsent.permits(appCtx, forceManual)) {
                         postCallback(callback, false, null, "Сетевые обновления выключены");
                         return;
                     }
-                    int code = conn.getResponseCode();
-                    if (code == HttpURLConnection.HTTP_NOT_MODIFIED && !etag.isEmpty()
-                            && getCacheFile(appCtx).isFile()) {
-                        markSyncSuccessful(sp, now, etag);
-                        Log.i(TAG, "HTTP 304 Not Modified (ETag=" + etag + ") — cache untouched");
-                        postCallback(callback, false, OemDriverRegistry.getActiveConfig(appCtx), "Профиль актуален (304)");
-                        return;
-                    }
-                    if (code != HttpURLConnection.HTTP_OK) {
-                        markSyncFailed(sp, now, failStreak);
-                        // Silent offline/404 fallback — never logs Error
-                        Log.i(TAG, "HTTP " + code + " — keeping local profile");
-                        postCallback(callback, false, OemDriverRegistry.getActiveConfig(appCtx),
-                                "Локальный эталон (HTTP " + code + ")");
-                        return;
-                    }
+                    HttpURLConnection conn = null;
+                    try {
+                        URL url = new URL(endpoints[idx]);
+                        conn = (HttpURLConnection) url.openConnection();
+                        conn.setRequestMethod("GET");
+                        conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+                        conn.setReadTimeout(READ_TIMEOUT_MS);
+                        conn.setUseCaches(false);
+                        conn.setRequestProperty("Accept", "application/json");
+                        // The platform default can include model and build information.
+                        conn.setRequestProperty("User-Agent", "KaiAssist-Profiles/1");
+                        String etag = sp.getString(KEY_ETAG, "");
+                        if (idx == 0 && !etag.isEmpty() && getCacheFile(appCtx).exists()) {
+                            conn.setRequestProperty("If-None-Match", etag);
+                        }
 
-                    String body = readStreamLimitedUtf8(conn.getInputStream(), MAX_PROFILE_BYTES);
-                    if (body == null) {
-                        markSyncFailed(sp, now, failStreak);
-                        postCallback(callback, false, OemDriverRegistry.getActiveConfig(appCtx), "Профиль отклонён (размер)");
-                        return;
-                    }
+                        if (!UpdateConsent.begin(appCtx, conn, forceManual)) {
+                            postCallback(callback, false, null, "Сетевые обновления выключены");
+                            return;
+                        }
+                        int code = conn.getResponseCode();
+                        if (idx == 0 && code == HttpURLConnection.HTTP_NOT_MODIFIED && !etag.isEmpty()
+                                && getCacheFile(appCtx).isFile()) {
+                            markSyncSuccessful(sp, now, etag);
+                            Log.i(TAG, "HTTP 304 Not Modified (ETag=" + etag + ") — cache untouched");
+                            postCallback(callback, false, OemDriverRegistry.getActiveConfig(appCtx), "Профиль актуален (304)");
+                            return;
+                        }
+                        if (code != HttpURLConnection.HTTP_OK) {
+                            lastHttpCode = code;
+                            Log.i(TAG, "HTTP " + code + " from endpoint #" + idx);
+                            continue;
+                        }
 
-                    if (!UpdateConsent.current(conn)) {
-                        postCallback(callback, false, null, "Сетевые обновления выключены");
-                        return;
-                    }
-                    // Strict validation BEFORE touching cache
-                    ProfileMerger.parseAndValidateRoot(body);
+                        String body = readStreamLimitedUtf8(conn.getInputStream(), MAX_PROFILE_BYTES);
+                        if (body == null) continue;
 
-                    if (!writeAtomicCache(appCtx, body)) {
-                        markSyncFailed(sp, now, failStreak);
-                        postCallback(callback, false, OemDriverRegistry.getActiveConfig(appCtx), "Ошибка записи кэша");
-                        return;
-                    }
+                        if (!UpdateConsent.current(conn)) {
+                            postCallback(callback, false, null, "Сетевые обновления выключены");
+                            return;
+                        }
+                        // Strict validation BEFORE touching cache
+                        ProfileMerger.parseAndValidateRoot(body);
 
-                    String newEtag = conn.getHeaderField("ETag");
-                    EffectiveDriverConfig hot = hotReloadFromStorage(appCtx);
-                    markSyncSuccessful(sp, now, newEtag);
-                    Log.i(TAG, "HTTP 200 OK (ETag=" + (newEtag != null ? newEtag.trim() : "none")
-                            + ") -> atomic cache saved & hot-reloaded v" + hot.profileVersion);
-                    postCallback(callback, true, hot, "Профиль обновлён до v" + hot.profileVersion);
-                } catch (Throwable silentOffline) {
-                    // Exponential backoff + warn only on first failure in streak or manual check (0 Log.e!)
-                    markSyncFailed(sp, now, failStreak);
-                    postCallback(callback, false, OemDriverRegistry.getActiveConfig(appCtx), "Офлайн · локальный профиль");
-                } finally {
-                    if (conn != null) {
-                        try {
-                            UpdateConsent.end(conn);
-                            conn.disconnect();
-                        } catch (Throwable ignored) {
+                        if (!writeAtomicCache(appCtx, body)) {
+                            markSyncFailed(sp, now, failStreak);
+                            postCallback(callback, false, OemDriverRegistry.getActiveConfig(appCtx), "Ошибка записи кэша");
+                            return;
+                        }
+
+                        String newEtag = idx == 0 ? conn.getHeaderField("ETag") : "";
+                        EffectiveDriverConfig hot = hotReloadFromStorage(appCtx);
+                        markSyncSuccessful(sp, now, newEtag);
+                        Log.i(TAG, "HTTP 200 OK via endpoint #" + idx + " -> hot-reloaded v" + hot.profileVersion);
+                        postCallback(callback, true, hot, "Профиль обновлён до v" + hot.profileVersion);
+                        return;
+                    } catch (Throwable silentOffline) {
+                        lastHttpCode = 0;
+                    } finally {
+                        if (conn != null) {
+                            try {
+                                UpdateConsent.end(conn);
+                                conn.disconnect();
+                            } catch (Throwable ignored) {
+                            }
                         }
                     }
                 }
+                markSyncFailed(sp, now, failStreak);
+                String failNote = lastHttpCode > 0
+                        ? ("Локальный эталон (HTTP " + lastHttpCode + ")")
+                        : "Офлайн · локальный профиль";
+                postCallback(callback, false, OemDriverRegistry.getActiveConfig(appCtx), failNote);
             }
         });
     }

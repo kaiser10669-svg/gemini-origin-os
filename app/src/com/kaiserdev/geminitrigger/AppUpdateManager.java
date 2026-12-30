@@ -14,12 +14,15 @@ import android.text.TextUtils;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -27,17 +30,32 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Zero-dependency HTTPS Auto-Update Engine for Gemini by kaiser.
- * Checks static manifest at https://kaistudio.ru/dl/gemini-latest.json,
- * enforces strict domain pinning + SHA-256 digest verification, and hands off
- * the verified APK to KaiAssist's installer via UpdateFileProvider.
+ * Zero-dependency HTTPS Auto-Update Engine for KaiAssist.
+ * Uses KAI Studio (kaistudio.ru) as primary OTA host with automatic seamless fallback
+ * to GitHub Releases (kaiser10669-svg/gemini-origin-os), enforcing strict HTTPS host pinning
+ * across redirects and mandatory SHA-256 verification before handoff to ApkInstallActivity.
  */
 public final class AppUpdateManager {
 
+    private static final String KAISTUDIO_MANIFEST_FULL = "https://kaistudio.ru/dl/gemini-latest.json";
+    private static final String KAISTUDIO_MANIFEST_LITE = "https://kaistudio.ru/dl/gemini-lite-latest.json";
+    private static final String GITHUB_MANIFEST_FULL =
+            "https://raw.githubusercontent.com/kaiser10669-svg/gemini-origin-os/main/releases/gemini-latest.json";
+    private static final String GITHUB_MANIFEST_LITE =
+            "https://raw.githubusercontent.com/kaiser10669-svg/gemini-origin-os/main/releases/gemini-lite-latest.json";
+
     public static final String MANIFEST_URL = BuildFlavor.IS_LITE
-            ? "https://kaistudio.ru/dl/gemini-lite-latest.json"
-            : "https://kaistudio.ru/dl/gemini-latest.json";
-    private static final String ALLOWED_APK_PREFIX = "https://kaistudio.ru/dl/";
+            ? KAISTUDIO_MANIFEST_LITE
+            : KAISTUDIO_MANIFEST_FULL;
+    public static final String FALLBACK_MANIFEST_URL = BuildFlavor.IS_LITE
+            ? GITHUB_MANIFEST_LITE
+            : GITHUB_MANIFEST_FULL;
+
+    private static final String ALLOWED_KAISTUDIO_PREFIX = "https://kaistudio.ru/dl/";
+    private static final String ALLOWED_GITHUB_RELEASE_PREFIX =
+            "https://github.com/kaiser10669-svg/gemini-origin-os/releases/download/";
+    private static final int MAX_REDIRECTS = 5;
+
     private static final String PREFS_NAME = "gemini_update_prefs";
     public static final String PREF_AUTO_CHECK = "pref_auto_check_updates";
 
@@ -46,6 +64,7 @@ public final class AppUpdateManager {
     private static final String KEY_CACHED_NAME = "cached_ver_name";
     private static final String KEY_CACHED_SHORT = "cached_short_ver";
     private static final String KEY_CACHED_URL = "cached_apk_url";
+    private static final String KEY_CACHED_FALLBACK_URL = "cached_apk_fallback_url";
     private static final String KEY_CACHED_SIZE = "cached_apk_size";
     private static final String KEY_CACHED_SHA256 = "cached_sha256";
     private static final String KEY_CACHED_DATE = "cached_date";
@@ -55,7 +74,16 @@ public final class AppUpdateManager {
     private static final long AUTO_CHECK_INTERVAL_MS = 3L * 60L * 60L * 1000L; // 3 hours for background checks (zero radio churn)
     private static final long UI_CHECK_INTERVAL_MS = 90L * 1000L;         // 90 seconds for interactive UI open/resume
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
-    private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
+    private static volatile Handler mainHandler;
+
+    private static Handler getMainHandler() {
+        Handler h = mainHandler;
+        if (h == null) {
+            h = new Handler(Looper.getMainLooper());
+            mainHandler = h;
+        }
+        return h;
+    }
 
     public static class UpdateInfo {
         public long currentVersionCode;
@@ -64,6 +92,7 @@ public final class AppUpdateManager {
         public String remoteVersionName;
         public String shortVersion;
         public String apkUrl;
+        public String apkFallbackUrl;
         public long apkSizeBytes;
         public String sha256;
         public String releasedAt;
@@ -81,6 +110,88 @@ public final class AppUpdateManager {
     }
 
     private AppUpdateManager() {
+    }
+
+    /** Pure-JVM: returns ordered [primary kaistudio.ru, fallback GitHub raw] manifest URLs. */
+    public static String[] manifestUrls(boolean lite) {
+        return lite
+                ? new String[]{ KAISTUDIO_MANIFEST_LITE, GITHUB_MANIFEST_LITE }
+                : new String[]{ KAISTUDIO_MANIFEST_FULL, GITHUB_MANIFEST_FULL };
+    }
+
+    /** Pure-JVM: strictly pins APK download URLs to kaistudio.ru/dl/ or our GitHub Releases repo. */
+    public static boolean isAllowedApkUrl(String url) {
+        if (url == null) return false;
+        String u = url.trim();
+        if (u.isEmpty() || u.contains("..") || u.contains("\\") || u.contains(" ")
+                || u.contains("?") || u.contains("#") || !u.endsWith(".apk")) {
+            return false;
+        }
+        return u.startsWith(ALLOWED_KAISTUDIO_PREFIX) || u.startsWith(ALLOWED_GITHUB_RELEASE_PREFIX);
+    }
+
+    /** Pure-JVM: validates HTTPS redirect hops (GitHub Releases 302 -> *.githubusercontent.com). */
+    public static boolean isAllowedRedirectUrl(String url) {
+        if (url == null || !url.startsWith("https://")) return false;
+        try {
+            URL parsed = new URL(url);
+            if (!"https".equalsIgnoreCase(parsed.getProtocol())) return false;
+            String host = parsed.getHost();
+            if (host == null || host.isEmpty()) return false;
+            String h = host.toLowerCase(Locale.US);
+            return "kaistudio.ru".equals(h)
+                    || "github.com".equals(h)
+                    || "raw.githubusercontent.com".equals(h)
+                    || h.endsWith(".githubusercontent.com");
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * Pure-JVM: derives canonical GitHub Releases mirror URL from a kaistudio.ru APK URL
+     * and shortVersion (e.g. "6.12.10" -> ".../releases/download/v6.12.10/Gemini_by_kaiser_v6.12.10.apk").
+     */
+    public static String deriveGithubFallbackApkUrl(String primaryUrl, String shortVersion) {
+        if (primaryUrl == null || !primaryUrl.startsWith(ALLOWED_KAISTUDIO_PREFIX)) return "";
+        if (shortVersion == null) return "";
+        String ver = shortVersion.trim();
+        if (ver.isEmpty() || ver.contains("/") || ver.contains("..") || ver.contains(" ")) return "";
+        int slash = primaryUrl.lastIndexOf('/');
+        if (slash < 0 || slash + 1 >= primaryUrl.length()) return "";
+        String fileName = primaryUrl.substring(slash + 1);
+        if (!fileName.endsWith(".apk") || fileName.contains("..")) return "";
+        String tag = ver.startsWith("v") ? ver : ("v" + ver);
+        String derived = ALLOWED_GITHUB_RELEASE_PREFIX + tag + "/" + fileName;
+        return isAllowedApkUrl(derived) ? derived : "";
+    }
+
+    /**
+     * Pure-JVM: builds deduplicated, security-filtered download URL list.
+     * Prefers GitHub Releases first for APK binaries (keeping kaistudio.ru free of APK bot flags),
+     * with kaistudio.ru/dl/ as automatic fallback when available.
+     */
+    public static List<String> resolveApkDownloadUrls(String primaryUrl, String explicitFallbackUrl, String shortVersion) {
+        List<String> githubUrls = new ArrayList<String>(2);
+        List<String> kaiUrls = new ArrayList<String>(2);
+        addCategorizedApkUrl(primaryUrl, githubUrls, kaiUrls);
+        addCategorizedApkUrl(explicitFallbackUrl, githubUrls, kaiUrls);
+        addCategorizedApkUrl(deriveGithubFallbackApkUrl(primaryUrl, shortVersion), githubUrls, kaiUrls);
+
+        List<String> out = new ArrayList<String>(3);
+        out.addAll(githubUrls);
+        out.addAll(kaiUrls);
+        return out;
+    }
+
+    private static void addCategorizedApkUrl(String rawUrl, List<String> githubUrls, List<String> kaiUrls) {
+        if (!isAllowedApkUrl(rawUrl)) return;
+        String u = rawUrl.trim();
+        if (u.startsWith(ALLOWED_GITHUB_RELEASE_PREFIX)) {
+            if (!githubUrls.contains(u)) githubUrls.add(u);
+        } else if (u.startsWith(ALLOWED_KAISTUDIO_PREFIX)) {
+            if (!kaiUrls.contains(u)) kaiUrls.add(u);
+        }
     }
 
     public static boolean isAutoCheckEnabled(Context context) {
@@ -157,7 +268,7 @@ public final class AppUpdateManager {
         }
     }
 
-    private static final String UPDATE_USER_AGENT = "GeminiOriginOS-Updater/2.0";
+    private static final String UPDATE_USER_AGENT = "GeminiOriginOS-Updater/2.1";
 
     public static long getCurrentVersionCode(Context context) {
         try {
@@ -191,8 +302,9 @@ public final class AppUpdateManager {
         SharedPreferences sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         long remoteCode = sp.getLong(KEY_CACHED_CODE, 0L);
         String apkUrl = sp.getString(KEY_CACHED_URL, "");
+        String fallbackUrl = sp.getString(KEY_CACHED_FALLBACK_URL, "");
         String sha256 = sp.getString(KEY_CACHED_SHA256, "");
-        if (remoteCode <= 0L || TextUtils.isEmpty(apkUrl) || !apkUrl.startsWith(ALLOWED_APK_PREFIX)) {
+        if (remoteCode <= 0L || (!isAllowedApkUrl(apkUrl) && !isAllowedApkUrl(fallbackUrl))) {
             return null;
         }
         long currCode = getCurrentVersionCode(context);
@@ -203,6 +315,7 @@ public final class AppUpdateManager {
         info.remoteVersionName = sp.getString(KEY_CACHED_NAME, "");
         info.shortVersion = sp.getString(KEY_CACHED_SHORT, "");
         info.apkUrl = apkUrl;
+        info.apkFallbackUrl = fallbackUrl;
         info.apkSizeBytes = sp.getLong(KEY_CACHED_SIZE, 0L);
         info.sha256 = sha256;
         info.releasedAt = sp.getString(KEY_CACHED_DATE, "");
@@ -242,120 +355,182 @@ public final class AppUpdateManager {
                     }
                 }
 
-                HttpURLConnection conn = null;
-                try {
-                    String cacheBuster = "?t=" + System.currentTimeMillis();
-                    URL url = new URL(MANIFEST_URL + cacheBuster);
-                    conn = (HttpURLConnection) url.openConnection();
-                    conn.setRequestMethod("GET");
-                    conn.setConnectTimeout(8000);
-                    conn.setReadTimeout(10000);
-                    conn.setUseCaches(false);
-                    conn.setRequestProperty("Cache-Control", "no-cache, no-store");
-                    conn.setRequestProperty("Pragma", "no-cache");
-                    conn.setRequestProperty("User-Agent", UPDATE_USER_AGENT);
+                String[] endpoints = manifestUrls(BuildFlavor.IS_LITE);
+                String lastError = null;
+                Throwable lastThrowable = null;
 
-                    if (!UpdateConsent.begin(appCtx, conn, forceManual)) {
+                for (int idx = 0; idx < endpoints.length; idx++) {
+                    if (!UpdateConsent.permits(appCtx, forceManual)) {
                         postCheck(callback, false, null, null);
                         return;
                     }
-                    int code = conn.getResponseCode();
-                    if (code != 200) {
-                        postCheck(callback, false, null, "Ошибка проверки обновлений · HTTP " + code);
-                        return;
-                    }
+                    HttpURLConnection conn = null;
+                    try {
+                        String cacheBuster = "?t=" + System.currentTimeMillis();
+                        URL url = new URL(endpoints[idx] + cacheBuster);
+                        conn = (HttpURLConnection) url.openConnection();
+                        conn.setRequestMethod("GET");
+                        conn.setConnectTimeout(idx == 0 ? 6000 : 8000);
+                        conn.setReadTimeout(idx == 0 ? 8000 : 10000);
+                        conn.setUseCaches(false);
+                        conn.setRequestProperty("Cache-Control", "no-cache, no-store");
+                        conn.setRequestProperty("Pragma", "no-cache");
+                        conn.setRequestProperty("User-Agent", UPDATE_USER_AGENT);
 
-                    StringBuilder sb = new StringBuilder();
-                    try (BufferedReader r = new BufferedReader(
-                            new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
-                        String line;
-                        while ((line = r.readLine()) != null) {
-                            sb.append(line);
+                        if (!UpdateConsent.begin(appCtx, conn, forceManual)) {
+                            postCheck(callback, false, null, null);
+                            return;
                         }
-                    }
+                        int code = conn.getResponseCode();
+                        if (code != 200) {
+                            lastError = "Ошибка проверки обновлений · HTTP " + code;
+                            continue;
+                        }
 
-                    JSONObject json = new JSONObject(sb.toString());
-                    long remoteCode = json.optLong("versionCode", 0L);
-                    String remoteName = json.optString("versionName", "").trim();
-                    String shortVer = json.optString("shortVersion", "").trim();
-                    if (shortVer.isEmpty() && !remoteName.isEmpty()) {
-                        int d = remoteName.indexOf('-');
-                        shortVer = d > 0 ? remoteName.substring(0, d) : remoteName;
-                    }
-                    String apkUrl = json.optString("apkUrl", "").trim();
-                    long apkSize = json.optLong("apkSizeBytes", 0L);
-                    String sha256 = json.optString("sha256", "").trim().toLowerCase(Locale.US);
-                    String releasedAt = json.optString("releasedAt", "").trim();
-
-                    StringBuilder notes = new StringBuilder();
-                    JSONArray arr = json.optJSONArray("changelog");
-                    if (arr != null) {
-                        for (int i = 0; i < arr.length(); i++) {
-                            String item = arr.optString(i, "").trim();
-                            if (!item.isEmpty()) {
-                                if (notes.length() > 0) notes.append("\n");
-                                notes.append("• ").append(item);
+                        StringBuilder sb = new StringBuilder();
+                        try (BufferedReader r = new BufferedReader(
+                                new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                            String line;
+                            while ((line = r.readLine()) != null) {
+                                sb.append(line);
                             }
                         }
-                    } else {
-                        String rawNotes = json.optString("changelog", "").trim();
-                        notes.append(rawNotes);
-                    }
 
-                    if (remoteCode <= 0L || !apkUrl.startsWith(ALLOWED_APK_PREFIX) || sha256.length() != 64) {
-                        postCheck(callback, false, null, "Некорректный формат манифеста обновлений");
+                        JSONObject json = new JSONObject(sb.toString());
+                        long remoteCode = json.optLong("versionCode", 0L);
+                        String remoteName = json.optString("versionName", "").trim();
+                        String shortVer = json.optString("shortVersion", "").trim();
+                        if (shortVer.isEmpty() && !remoteName.isEmpty()) {
+                            int d = remoteName.indexOf('-');
+                            shortVer = d > 0 ? remoteName.substring(0, d) : remoteName;
+                        }
+                        String apkUrl = json.optString("apkUrl", "").trim();
+                        String apkFallbackUrl = json.optString("apkFallbackUrl", "").trim();
+                        long apkSize = json.optLong("apkSizeBytes", 0L);
+                        String sha256 = json.optString("sha256", "").trim().toLowerCase(Locale.US);
+                        String releasedAt = json.optString("releasedAt", "").trim();
+
+                        StringBuilder notes = new StringBuilder();
+                        JSONArray arr = json.optJSONArray("changelog");
+                        if (arr != null) {
+                            for (int i = 0; i < arr.length(); i++) {
+                                String item = arr.optString(i, "").trim();
+                                if (!item.isEmpty()) {
+                                    if (notes.length() > 0) notes.append("\n");
+                                    notes.append("• ").append(item);
+                                }
+                            }
+                        } else {
+                            String rawNotes = json.optString("changelog", "").trim();
+                            notes.append(rawNotes);
+                        }
+
+                        List<String> validUrls = resolveApkDownloadUrls(apkUrl, apkFallbackUrl, shortVer);
+                        if (remoteCode <= 0L || validUrls.isEmpty() || sha256.length() != 64) {
+                            lastError = "Некорректный формат манифеста обновлений";
+                            continue;
+                        }
+                        String resolvedPrimary = validUrls.get(0);
+                        String resolvedFallback = validUrls.size() > 1 ? validUrls.get(1) : "";
+
+                        long currCode = getCurrentVersionCode(appCtx);
+                        if (!UpdateConsent.current(conn)) {
+                            postCheck(callback, false, null, null);
+                            return;
+                        }
+                        StudioNews.accept(appCtx, json.optJSONObject("studioNews"));
+                        sp.edit()
+                                .putLong(KEY_LAST_CHECK_TS, System.currentTimeMillis())
+                                .putLong(KEY_CACHED_CODE, remoteCode)
+                                .putString(KEY_CACHED_NAME, remoteName)
+                                .putString(KEY_CACHED_SHORT, shortVer)
+                                .putString(KEY_CACHED_URL, resolvedPrimary)
+                                .putString(KEY_CACHED_FALLBACK_URL, resolvedFallback)
+                                .putLong(KEY_CACHED_SIZE, apkSize)
+                                .putString(KEY_CACHED_SHA256, sha256)
+                                .putString(KEY_CACHED_DATE, releasedAt)
+                                .putString(KEY_CACHED_NOTES, notes.toString())
+                                .apply();
+
+                        UpdateInfo info = new UpdateInfo();
+                        info.currentVersionCode = currCode;
+                        info.currentVersionName = getCurrentVersionName(appCtx);
+                        info.remoteVersionCode = remoteCode;
+                        info.remoteVersionName = remoteName;
+                        info.shortVersion = shortVer;
+                        info.apkUrl = resolvedPrimary;
+                        info.apkFallbackUrl = resolvedFallback;
+                        info.apkSizeBytes = apkSize;
+                        info.sha256 = sha256;
+                        info.releasedAt = releasedAt;
+                        info.changelog = notes.toString();
+                        info.updateAvailable = remoteCode > currCode;
+
+                        if (info.updateAvailable) {
+                            UpdateNotificationHelper.showUpdateNotification(appCtx, info, false);
+                        } else {
+                            UpdateNotificationHelper.cancelUpdateNotification(appCtx);
+                        }
+
+                        postCheck(callback, true, info, null);
                         return;
-                    }
-
-                    long currCode = getCurrentVersionCode(appCtx);
-                    // A bulletin can change between APK releases. Reuse this response only.
-                    if (!UpdateConsent.current(conn)) {
-                        postCheck(callback, false, null, null);
-                        return;
-                    }
-                    StudioNews.accept(appCtx, json.optJSONObject("studioNews"));
-                    sp.edit()
-                            .putLong(KEY_LAST_CHECK_TS, System.currentTimeMillis())
-                            .putLong(KEY_CACHED_CODE, remoteCode)
-                            .putString(KEY_CACHED_NAME, remoteName)
-                            .putString(KEY_CACHED_SHORT, shortVer)
-                            .putString(KEY_CACHED_URL, apkUrl)
-                            .putLong(KEY_CACHED_SIZE, apkSize)
-                            .putString(KEY_CACHED_SHA256, sha256)
-                            .putString(KEY_CACHED_DATE, releasedAt)
-                            .putString(KEY_CACHED_NOTES, notes.toString())
-                            .apply();
-
-                    UpdateInfo info = new UpdateInfo();
-                    info.currentVersionCode = currCode;
-                    info.currentVersionName = getCurrentVersionName(appCtx);
-                    info.remoteVersionCode = remoteCode;
-                    info.remoteVersionName = remoteName;
-                    info.shortVersion = shortVer;
-                    info.apkUrl = apkUrl;
-                    info.apkSizeBytes = apkSize;
-                    info.sha256 = sha256;
-                    info.releasedAt = releasedAt;
-                    info.changelog = notes.toString();
-                    info.updateAvailable = remoteCode > currCode;
-
-                    if (info.updateAvailable) {
-                        UpdateNotificationHelper.showUpdateNotification(appCtx, info, false);
-                    } else {
-                        UpdateNotificationHelper.cancelUpdateNotification(appCtx);
-                    }
-
-                    postCheck(callback, true, info, null);
-                } catch (Throwable t) {
-                    postCheck(callback, false, null, formatNetworkError(appCtx, t, "Не удалось проверить обновления"));
-                } finally {
-                    if (conn != null) {
-                        UpdateConsent.end(conn);
-                        conn.disconnect();
+                    } catch (Throwable t) {
+                        lastThrowable = t;
+                        lastError = null;
+                    } finally {
+                        if (conn != null) {
+                            UpdateConsent.end(conn);
+                            conn.disconnect();
+                        }
                     }
                 }
+
+                String errMsg = lastError != null
+                        ? lastError
+                        : formatNetworkError(appCtx, lastThrowable, "Не удалось проверить обновления");
+                postCheck(callback, false, null, errMsg);
             }
         });
+    }
+
+    /** Opens an HTTPS connection following up to MAX_REDIRECTS pinned HTTPS hops (for GitHub Releases). */
+    private static HttpURLConnection openPinnedHttpsConnection(
+            Context appCtx, String initialUrl, int connectMs, int readMs, boolean manual) throws IOException {
+        String current = initialUrl;
+        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            if (!isAllowedRedirectUrl(current)) {
+                throw new IOException("Blocked redirect host");
+            }
+            URL url = new URL(current);
+            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn.setInstanceFollowRedirects(false);
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(connectMs);
+            conn.setReadTimeout(readMs);
+            conn.setUseCaches(false);
+            conn.setRequestProperty("User-Agent", UPDATE_USER_AGENT);
+            if (!UpdateConsent.begin(appCtx, conn, manual)) {
+                conn.disconnect();
+                throw new java.io.InterruptedIOException("Consent revoked");
+            }
+            int code = conn.getResponseCode();
+            if (code == HttpURLConnection.HTTP_MOVED_PERM
+                    || code == HttpURLConnection.HTTP_MOVED_TEMP
+                    || code == HttpURLConnection.HTTP_SEE_OTHER
+                    || code == 307 || code == 308) {
+                String location = conn.getHeaderField("Location");
+                UpdateConsent.end(conn);
+                conn.disconnect();
+                if (location == null || location.trim().isEmpty()) {
+                    throw new IOException("Empty redirect location");
+                }
+                URL next = new URL(url, location.trim());
+                current = next.toString();
+                continue;
+            }
+            return conn;
+        }
+        throw new IOException("Too many redirects");
     }
 
     public static void downloadAndVerifyApk(final Context context, final UpdateInfo info, final DownloadCallback callback) {
@@ -367,8 +542,10 @@ public final class AppUpdateManager {
                     postDownloadComplete(callback, false, "Сетевые обновления выключены");
                     return;
                 }
-                if (info == null || TextUtils.isEmpty(info.apkUrl)
-                        || !info.apkUrl.startsWith(ALLOWED_APK_PREFIX)
+                List<String> urls = info == null
+                        ? new ArrayList<String>()
+                        : resolveApkDownloadUrls(info.apkUrl, info.apkFallbackUrl, info.shortVersion);
+                if (info == null || urls.isEmpty()
                         || TextUtils.isEmpty(info.sha256) || info.sha256.length() != 64) {
                     postDownloadComplete(callback, false, "Недопустимая ссылка или подпись пакета.");
                     return;
@@ -376,96 +553,100 @@ public final class AppUpdateManager {
 
                 File finalFile = UpdateFileProvider.getUpdateFile(appCtx);
                 File tmpFile = new File(finalFile.getParentFile(), "update.apk.tmp");
-                HttpURLConnection conn = null;
+                String lastError = null;
+                Throwable lastThrowable = null;
 
-                try {
-                    if (tmpFile.exists()) {
-                        tmpFile.delete();
-                    }
-
-                    postDownloadProgress(callback, 0, 0L, info.apkSizeBytes, "Подготовка загрузки…");
-                    URL url = new URL(info.apkUrl);
-                    conn = (HttpURLConnection) url.openConnection();
-                    conn.setRequestMethod("GET");
-                    conn.setConnectTimeout(10000);
-                    conn.setReadTimeout(20000);
-                    conn.setUseCaches(false);
-                    conn.setRequestProperty("User-Agent", UPDATE_USER_AGENT);
-
-                    if (!UpdateConsent.begin(appCtx, conn, true)) {
+                for (int i = 0; i < urls.size(); i++) {
+                    if (!UpdateConsent.allowed(appCtx)) {
                         postDownloadComplete(callback, false, "Сетевые обновления выключены");
                         return;
                     }
-                    int code = conn.getResponseCode();
-                    if (code != 200) {
-                        postDownloadComplete(callback, false, "Не удалось скачать APK (HTTP " + code + ")");
-                        return;
-                    }
+                    HttpURLConnection conn = null;
+                    try {
+                        if (tmpFile.exists()) tmpFile.delete();
+                        postDownloadProgress(callback, 0, 0L, info.apkSizeBytes,
+                                i == 0 ? "Подготовка загрузки…" : "Переключение на резервный сервер…");
 
-                    long total = conn.getContentLengthLong();
-                    if (total <= 0L) {
-                        total = info.apkSizeBytes;
-                    }
-
-                    MessageDigest sha = MessageDigest.getInstance("SHA-256");
-                    byte[] buf = new byte[16384];
-                    long downloaded = 0L;
-                    int lastPercent = -1;
-
-                    try (InputStream is = conn.getInputStream();
-                         FileOutputStream fos = new FileOutputStream(tmpFile)) {
-                        int read;
-                        while ((read = is.read(buf)) != -1) {
-                            if (!UpdateConsent.current(conn)) throw new java.io.InterruptedIOException();
-                            fos.write(buf, 0, read);
-                            sha.update(buf, 0, read);
-                            downloaded += read;
-                            int pct = (total > 0L) ? (int) Math.min(100L, (downloaded * 100L) / total) : 0;
-                            if (pct != lastPercent) {
-                                lastPercent = pct;
-                                String status = String.format(
-                                        Locale.US,
-                                        "Загрузка: %d%% (%d / %d КБ)",
-                                        pct,
-                                        downloaded / 1024L,
-                                        Math.max(1L, total / 1024L)
-                                );
-                                postDownloadProgress(callback, pct, downloaded, total, status);
-                            }
+                        conn = openPinnedHttpsConnection(appCtx, urls.get(i),
+                                i == 0 ? 8000 : 12000, 20000, true);
+                        int code = conn.getResponseCode();
+                        if (code != 200) {
+                            lastError = "Не удалось скачать APK (HTTP " + code + ")";
+                            lastThrowable = null;
+                            continue;
                         }
-                        fos.flush();
-                    }
 
-                    postDownloadProgress(callback, 100, downloaded, total, "Проверка целостности SHA-256...");
-                    String actualSha = bytesToHex(sha.digest());
-                    if (!info.sha256.equalsIgnoreCase(actualSha)) {
-                        tmpFile.delete();
-                        postDownloadComplete(callback, false, "Ошибка проверки SHA-256 — файл повреждён или не совпадает.");
+                        long total = conn.getContentLengthLong();
+                        if (total <= 0L) total = info.apkSizeBytes;
+
+                        MessageDigest sha = MessageDigest.getInstance("SHA-256");
+                        byte[] buf = new byte[16384];
+                        long downloaded = 0L;
+                        int lastPercent = -1;
+
+                        try (InputStream is = conn.getInputStream();
+                             FileOutputStream fos = new FileOutputStream(tmpFile)) {
+                            int read;
+                            while ((read = is.read(buf)) != -1) {
+                                if (!UpdateConsent.current(conn)) throw new java.io.InterruptedIOException();
+                                fos.write(buf, 0, read);
+                                sha.update(buf, 0, read);
+                                downloaded += read;
+                                int pct = (total > 0L) ? (int) Math.min(100L, (downloaded * 100L) / total) : 0;
+                                if (pct != lastPercent) {
+                                    lastPercent = pct;
+                                    String status = String.format(
+                                            Locale.US,
+                                            "Загрузка: %d%% (%d / %d КБ)",
+                                            pct,
+                                            downloaded / 1024L,
+                                            Math.max(1L, total / 1024L)
+                                    );
+                                    postDownloadProgress(callback, pct, downloaded, total, status);
+                                }
+                            }
+                            fos.flush();
+                        }
+
+                        postDownloadProgress(callback, 100, downloaded, total, "Проверка целостности SHA-256...");
+                        String actualSha = bytesToHex(sha.digest());
+                        if (!info.sha256.equalsIgnoreCase(actualSha)) {
+                            tmpFile.delete();
+                            lastError = "Ошибка проверки SHA-256 — файл повреждён или не совпадает.";
+                            lastThrowable = null;
+                            continue;
+                        }
+
+                        if (!UpdateConsent.current(conn)) throw new java.io.InterruptedIOException();
+                        if (finalFile.exists()) finalFile.delete();
+                        if (!tmpFile.renameTo(finalFile)) {
+                            tmpFile.delete();
+                            postDownloadComplete(callback, false, "Не удалось сохранить файл обновления в кэш.");
+                            return;
+                        }
+
+                        postDownloadComplete(callback, true, null);
                         return;
-                    }
-
-                    if (!UpdateConsent.current(conn)) throw new java.io.InterruptedIOException();
-                    if (finalFile.exists()) {
-                        finalFile.delete();
-                    }
-                    if (!tmpFile.renameTo(finalFile)) {
-                        tmpFile.delete();
-                        postDownloadComplete(callback, false, "Не удалось сохранить файл обновления в кэш.");
-                        return;
-                    }
-
-                    postDownloadComplete(callback, true, null);
-                } catch (Throwable t) {
-                    if (tmpFile.exists()) {
-                        tmpFile.delete();
-                    }
-                    postDownloadComplete(callback, false, formatNetworkError(appCtx, t, "Ошибка загрузки"));
-                } finally {
-                    if (conn != null) {
-                        UpdateConsent.end(conn);
-                        conn.disconnect();
+                    } catch (Throwable t) {
+                        if (tmpFile.exists()) tmpFile.delete();
+                        if (!UpdateConsent.allowed(appCtx)) {
+                            postDownloadComplete(callback, false, "Сетевые обновления выключены");
+                            return;
+                        }
+                        lastThrowable = t;
+                        lastError = null;
+                    } finally {
+                        if (conn != null) {
+                            UpdateConsent.end(conn);
+                            conn.disconnect();
+                        }
                     }
                 }
+
+                String errMsg = lastError != null
+                        ? lastError
+                        : formatNetworkError(appCtx, lastThrowable, "Ошибка загрузки");
+                postDownloadComplete(callback, false, errMsg);
             }
         });
     }
@@ -498,7 +679,6 @@ public final class AppUpdateManager {
             } catch (Throwable ignored) {
             }
         }
-        // A raw connection exception can include a URL, IP address or certificate details.
         if (t instanceof java.net.SocketTimeoutException) return prefix + ". Время ожидания истекло.";
         if (t instanceof javax.net.ssl.SSLException) return prefix + ". Ошибка защищённого соединения.";
         if (dnsOrConnectError) return prefix + ". Проверьте подключение к интернету.";
@@ -551,7 +731,7 @@ public final class AppUpdateManager {
 
     private static void postCheck(final CheckCallback cb, final boolean ok, final UpdateInfo info, final String err) {
         if (cb == null) return;
-        MAIN_HANDLER.post(new Runnable() {
+        getMainHandler().post(new Runnable() {
             @Override
             public void run() {
                 cb.onResult(ok, info, err);
@@ -562,7 +742,7 @@ public final class AppUpdateManager {
     private static void postDownloadProgress(final DownloadCallback cb, final int pct, final long dl,
                                              final long total, final String text) {
         if (cb == null) return;
-        MAIN_HANDLER.post(new Runnable() {
+        getMainHandler().post(new Runnable() {
             @Override
             public void run() {
                 cb.onProgress(pct, dl, total, text);
@@ -572,7 +752,7 @@ public final class AppUpdateManager {
 
     private static void postDownloadComplete(final DownloadCallback cb, final boolean ok, final String err) {
         if (cb == null) return;
-        MAIN_HANDLER.post(new Runnable() {
+        getMainHandler().post(new Runnable() {
             @Override
             public void run() {
                 cb.onComplete(ok, err);

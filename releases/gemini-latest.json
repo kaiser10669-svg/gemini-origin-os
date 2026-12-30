@@ -1,90 +1,93 @@
 {
-  "versionCode": 134,
-  "versionName": "6.12.9-by-kaiser",
-  "shortVersion": "6.12.9",
-  "apkUrl": "https://kaistudio.ru/dl/Gemini_by_kaiser_v6.12.9.apk",
-  "apkSizeBytes": 15914785,
-  "sha256": "c1691688afeab7050cec62f74defb22d8a5aef973022cee1a866ff3209e1fc2b",
-  "releasedAt": "2026-12-26",
-  "studioNews": {
-    "revision": 2026122402,
-    "items": [
-      {
-        "date": "2026-12-24",
-        "action": "guide",
-        "ru": [
-          "Доступ под вашим контролем · 6.12.3",
-          "Откройте «Система → Приватность и разрешения». Нажмите на карточку, чтобы проверить или изменить доступ. Для настройки через Shizuku выберите только нужные действия и подтвердите список. Снятая галочка не отзывает ранее выданное разрешение."
-        ],
-        "en": [
-          "Your permissions in 6.12.3",
-          "Go to System → Privacy and permissions. Tap a card to review or change access. Select only the actions you need in Shizuku setup, then confirm the list. Leaving an action unchecked does not revoke a previous grant."
-        ]
-      },
-      {
-        "date": "2026-12-22",
-        "action": "guide",
-        "ru": [
-          "KaiGuard следит за службой жестов",
-          "Откройте «Система → Работа в фоне → KaiGuard» и включите «Следить за отключением». Если доступ пропадёт, вы получите одно тихое уведомление, которое откроет спецвозможности Android. Решение о повторном включении остаётся за вами."
-        ],
-        "en": [
-          "KaiGuard watches the gesture service",
-          "Open System → Background activity → KaiGuard and enable Watch for switch changes. A single silent notification takes you to Android Accessibility if access is lost. You decide whether to turn it back on."
-        ]
-      },
-      {
-        "date": "2026-12-22",
-        "action": "gestures",
-        "ru": [
-          "Голосовой ввод в Gemini",
-          "Для голосового ввода выберите «Gemini с микрофоном» на удержание. Если окно открывается с задержкой, в разделе «Жесты → Настройка перехвата» можно подобрать паузы в миллисекундах или вернуть режим «Авто»."
-        ],
-        "en": [
-          "Voice input in Gemini",
-          "Choose Gemini with microphone for the long press to start voice input. Adjust the timing in milliseconds under Gestures → Assistant timing or switch back to Auto."
-        ]
-      },
-      {
-        "date": "2026-12-22",
-        "action": "gestures",
-        "ru": [
-          "Двойное нажатие в ColorOS",
-          "Если вместо поиска экран гаснет, откройте «Двойное нажатие кнопки питания» и проверьте кошелёк. Восстановление из прошивки доступно через Shizuku. Подробные шаги есть в разделе «Помощь» в гайде."
-        ],
-        "en": [
-          "Double press on ColorOS",
-          "If the screen turns off instead of opening search, open Double press power button and check Wallet. Shizuku can restore built-in components. See Help in the guide for details."
-        ]
-      },
-      {
-        "date": "2026-12-22",
-        "action": "badges",
-        "ru": [
-          "Счётчики и клоны приложений",
-          "На поддерживаемых рабочих столах OriginOS метки движутся вместе с иконками. Для проверки счётчика клона оставьте его уведомление в шторке и удерживайте название приложения в «Счётчики на иконках», чтобы указать точную подпись иконки."
-        ],
-        "en": [
-          "Icon badges and cloned apps",
-          "On supported OriginOS home screens, badges move with their icons as you swipe. To configure a cloned app badge, keep its notification in the shade and long-press the app name under Icon badges to enter its exact home screen label."
-        ]
-      },
-      {
-        "date": "2026-12-22",
-        "action": "none",
-        "ru": [
-          "Добровольная поддержка проекта",
-          "KaiAssist бесплатен и таким останется. Если хотите поддержать разработку, сервер обновлений и домен, нажмите на сердечко вверху приложения. Поддержка всегда добровольна."
-        ],
-        "en": [
-          "Optional project support",
-          "KaiAssist is free and will stay free. If you would like to support development, the update server, and the domain, tap the heart icon at the top of the app. Support is always optional."
-        ]
-      }
-    ]
-  },
-  "changelog": [
-    "У KaiAssist новая иконка «Сапфир». Знакомая звезда теперь видна между четырьмя синими лепестками. Для монохромных тем Android мы подготовили отдельный вариант значка. Функции и настройки остались прежними.",
-    "Если вы переходите с Full 6.12.1 или более ранней версии и печатаете на клавиатуре KaiAssist, перед установкой выберите другую клавиатуру в Android и проверьте ввод текста."
-  ]
+    "versionCode":  135,
+    "versionName":  "6.12.10-by-kaiser",
+    "shortVersion":  "6.12.10",
+    "apkUrl":  "https://kaistudio.ru/dl/Gemini_by_kaiser_v6.12.10.apk",
+    "apkFallbackUrl":  "https://github.com/kaiser10669-svg/gemini-origin-os/releases/download/v6.12.10/Gemini_by_kaiser_v6.12.10.apk",
+    "apkSizeBytes":  15931169,
+    "sha256":  "25415167f72025eb7485d742b393df90f5a04aa2465eba2f5d259fc005af92a6",
+    "releasedAt":  "2026-12-30",
+    "studioNews":  {
+                       "revision":  2026122402,
+                       "items":  [
+                                     {
+                                         "date":  "2026-12-24",
+                                         "action":  "guide",
+                                         "ru":  [
+                                                    "Доступ под вашим контролем · 6.12.3",
+                                                    "Откройте «Система → Приватность и разрешения». Нажмите на карточку, чтобы проверить или изменить доступ. Для настройки через Shizuku выберите только нужные действия и подтвердите список. Снятая галочка не отзывает ранее выданное разрешение."
+                                                ],
+                                         "en":  [
+                                                    "Your permissions in 6.12.3",
+                                                    "Go to System → Privacy and permissions. Tap a card to review or change access. Select only the actions you need in Shizuku setup, then confirm the list. Leaving an action unchecked does not revoke a previous grant."
+                                                ]
+                                     },
+                                     {
+                                         "date":  "2026-12-22",
+                                         "action":  "guide",
+                                         "ru":  [
+                                                    "KaiGuard следит за службой жестов",
+                                                    "Откройте «Система → Работа в фоне → KaiGuard» и включите «Следить за отключением». Если доступ пропадёт, вы получите одно тихое уведомление, которое откроет спецвозможности Android. Решение о повторном включении остаётся за вами."
+                                                ],
+                                         "en":  [
+                                                    "KaiGuard watches the gesture service",
+                                                    "Open System → Background activity → KaiGuard and enable Watch for switch changes. A single silent notification takes you to Android Accessibility if access is lost. You decide whether to turn it back on."
+                                                ]
+                                     },
+                                     {
+                                         "date":  "2026-12-22",
+                                         "action":  "gestures",
+                                         "ru":  [
+                                                    "Голосовой ввод в Gemini",
+                                                    "Для голосового ввода выберите «Gemini с микрофоном» на удержание. Если окно открывается с задержкой, в разделе «Жесты → Настройка перехвата» можно подобрать паузы в миллисекундах или вернуть режим «Авто»."
+                                                ],
+                                         "en":  [
+                                                    "Voice input in Gemini",
+                                                    "Choose Gemini with microphone for the long press to start voice input. Adjust the timing in milliseconds under Gestures → Assistant timing or switch back to Auto."
+                                                ]
+                                     },
+                                     {
+                                         "date":  "2026-12-22",
+                                         "action":  "gestures",
+                                         "ru":  [
+                                                    "Двойное нажатие в ColorOS",
+                                                    "Если вместо поиска экран гаснет, откройте «Двойное нажатие кнопки питания» и проверьте кошелёк. Восстановление из прошивки доступно через Shizuku. Подробные шаги есть в разделе «Помощь» в гайде."
+                                                ],
+                                         "en":  [
+                                                    "Double press on ColorOS",
+                                                    "If the screen turns off instead of opening search, open Double press power button and check Wallet. Shizuku can restore built-in components. See Help in the guide for details."
+                                                ]
+                                     },
+                                     {
+                                         "date":  "2026-12-22",
+                                         "action":  "badges",
+                                         "ru":  [
+                                                    "Счётчики и клоны приложений",
+                                                    "На поддерживаемых рабочих столах OriginOS метки движутся вместе с иконками. Для проверки счётчика клона оставьте его уведомление в шторке и удерживайте название приложения в «Счётчики на иконках», чтобы указать точную подпись иконки."
+                                                ],
+                                         "en":  [
+                                                    "Icon badges and cloned apps",
+                                                    "On supported OriginOS home screens, badges move with their icons as you swipe. To configure a cloned app badge, keep its notification in the shade and long-press the app name under Icon badges to enter its exact home screen label."
+                                                ]
+                                     },
+                                     {
+                                         "date":  "2026-12-22",
+                                         "action":  "none",
+                                         "ru":  [
+                                                    "Добровольная поддержка проекта",
+                                                    "KaiAssist бесплатен и таким останется. Если хотите поддержать разработку, сервер обновлений и домен, нажмите на сердечко вверху приложения. Поддержка всегда добровольна."
+                                                ],
+                                         "en":  [
+                                                    "Optional project support",
+                                                    "KaiAssist is free and will stay free. If you would like to support development, the update server, and the domain, tap the heart icon at the top of the app. Support is always optional."
+                                                ]
+                                     }
+                                 ]
+                   },
+    "changelog":  [
+                      "Плавные бесконечные столы (120 Гц). В разделе «Главная → Круговой переход столов» переработан переход между первым и последним экраном: плавное следование за пальцем без паузы, быстрый перелёт и неподвижный док. Переключиться на системную анимацию можно в настройках раздела.",
+                      "Двойное OTA и резерв на GitHub. Приложение использует KAI Studio и официальный репозиторий GitHub как резервное зеркало обновлений и профилей совместимости с проверкой SHA-256 и строгой проверкой HTTPS-доменов.",
+                      "Настройка без скриптов .bat. В мастере подключения и справке ссылки на скрипты Windows заменены на выборочную настройку Shizuku, команды ADB и руководство на GitHub.",
+                      "Если вы переходите с Full 6.12.1 или более ранней версии и печатаете на клавиатуре KaiAssist, перед установкой выберите другую клавиатуру в Android и проверьте ввод текста."
+                  ]
 }

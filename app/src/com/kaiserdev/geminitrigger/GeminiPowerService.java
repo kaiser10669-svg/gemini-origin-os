@@ -1782,6 +1782,19 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
         if (instance == this && !waitingForFirstUnlock) refreshAccessibilityProfileInternal();
     }
 
+    void onHomeLoopWrapState(boolean active) {
+        if (instance != this || waitingForFirstUnlock) return;
+        if (active) {
+            badgeRevealAfterMs = SystemClock.uptimeMillis() + 700L;
+            if (homeBadgeOverlay != null) homeBadgeOverlay.hideVisualTemporarily();
+        } else {
+            badgeRevealAfterMs = 0L;
+            if (onLauncherForBadges && screenInteractiveCache && IconBadgeEngine.isEnabled(this)) {
+                scheduleHomeBadgeSync(50L);
+            }
+        }
+    }
+
     private void stopHomeLoop() {
         HomeLoopController old = homeLoop;
         homeLoop = null;
@@ -1796,9 +1809,10 @@ public class GeminiPowerService extends AccessibilityService implements EngineHo
             return;
         }
         boolean keep = isPrefEnabled(this, HomeLoopController.KEEP_FEED, false);
-        if (homeLoop == null || homeLoop.keepsFeed() != keep) {
+        boolean smooth = isPrefEnabled(this, HomeLoopController.SMOOTH, true);
+        if (homeLoop == null || homeLoop.keepsFeed() != keep || homeLoop.isSmoothWrap() != smooth) {
             stopHomeLoop();
-            homeLoop = new HomeLoopController(this, keep);
+            homeLoop = new HomeLoopController(this, keep, smooth);
         }
         homeLoop.refresh();
     }

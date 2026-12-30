@@ -1,10 +1,12 @@
 package com.kaiserdev.geminitrigger;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
@@ -34,6 +36,7 @@ final class HomeLoopSection {
         summary.setPadding(0, Math.round(3*d), 0, 0);
         boolean enabled = GeminiPowerService.isPrefEnabled(host, HomeLoopController.ENABLED, false);
         boolean keep = GeminiPowerService.isPrefEnabled(host, HomeLoopController.KEEP_FEED, false);
+        boolean smooth = GeminiPowerService.isPrefEnabled(host, HomeLoopController.SMOOTH, true);
         EliteUiComponents.PrecisionSwitchView toggle = new EliteUiComponents.PrecisionSwitchView(host, enabled);
         toggle.setContentDescription(title);
         row.addView(toggle);
@@ -50,14 +53,40 @@ final class HomeLoopSection {
         EliteUiComponents.SegmentedChoiceView choice = new EliteUiComponents.SegmentedChoiceView(
                 host, new String[]{L10n.tr("К последнему"), L10n.tr("Лента vivo")}, keep ? 1 : 0);
         panel.addView(choice, -1, Math.round(40*d));
+        text(panel, L10n.tr("Анимация перехода")).setPadding(0, Math.round(12*d), 0, Math.round(8*d));
+        EliteUiComponents.SegmentedChoiceView styleChoice = new EliteUiComponents.SegmentedChoiceView(
+                host, new String[]{L10n.tr("Плавная (120 Гц)"), L10n.tr("Системная")}, smooth ? 0 : 1);
+        panel.addView(styleChoice, -1, Math.round(40*d));
         TextView hint = text(panel, "");
         hint.setPadding(0, Math.round(10*d), 0, 0);
         bind(keep, preview, summary, hint);
-        text(panel, L10n.tr("Анимация лаунчера зависит от версии OriginOS и системных настроек.")).setPadding(0, Math.round(8*d), 0, 0);
+        text(panel, L10n.tr("Плавный режим сдвигает крайние столы в сторону свайпа без перемотки назад (док и верхняя панель остаются на месте). Для мгновенного свайпа с первого стола отключите «Ленту vivo» в настройках рабочего стола OriginOS.")).setPadding(0, Math.round(8*d), 0, 0);
+        boolean hiboardOn = false;
+        try {
+            hiboardOn = Settings.System.getInt(host.getContentResolver(), "hiboard_enabled", 0) == 1;
+        } catch (Throwable ignored) {}
+        if (hiboardOn) {
+            TextView openHomeSettings = text(panel, L10n.tr("Открыть настройки рабочего стола Vivo →"));
+            openHomeSettings.setTextColor(EliteUiComponents.COL_CYAN_ICE);
+            openHomeSettings.setTypeface(AppTypography.medium());
+            openHomeSettings.setPadding(0, Math.round(10*d), 0, Math.round(4*d));
+            openHomeSettings.setOnClickListener(v -> {
+                try {
+                    host.startActivity(new Intent("com.bbk.launcher2.action.LAUNCHER_OTHER_SETTINGS_ACTIVITY"));
+                } catch (Throwable ignored) {
+                    L10n.makeToast(host, "Откройте настройки рабочего стола на главном экране", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
         choice.setOnChoiceSelectedListener(index -> {
             boolean preserve = index == 1;
             GeminiPowerService.setPrefEnabled(host, HomeLoopController.KEEP_FEED, preserve);
             bind(preserve, preview, summary, hint);
+            GeminiPowerService.refreshHomeLoop();
+        });
+        styleChoice.setOnChoiceSelectedListener(index -> {
+            boolean smoothOn = index == 0;
+            GeminiPowerService.setPrefEnabled(host, HomeLoopController.SMOOTH, smoothOn);
             GeminiPowerService.refreshHomeLoop();
         });
         toggle.setOnToggleListener(on -> {

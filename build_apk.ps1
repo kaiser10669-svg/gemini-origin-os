@@ -501,18 +501,21 @@ $currentNotes = @(for ($n = 0; $n -lt $noteCount; $n++) {
 })
 $studioNews = Get-Content -LiteralPath "$repoRoot\app\assets\studio-news.json" -Raw -Encoding UTF8 | ConvertFrom-Json
 $otaFileName = if ($Lite) { "gemini-lite-latest.json" } else { "gemini-latest.json" }
-$otaApkUrl = if ($Lite) { "https://kaistudio.ru/dl/KaiAssist_Lite_v$shortVer.apk" } else { "https://kaistudio.ru/dl/Gemini_by_kaiser_v$shortVer.apk" }
+$otaApkFileName = if ($Lite) { "KaiAssist_Lite_v$shortVer.apk" } else { "Gemini_by_kaiser_v$shortVer.apk" }
+$otaApkUrl = "https://kaistudio.ru/dl/$otaApkFileName"
+$otaFallbackUrl = "https://github.com/kaiser10669-svg/gemini-origin-os/releases/download/v$shortVer/$otaApkFileName"
 $otaVName = if ($Lite) { "$shortVer-lite-by-kaiser" } else { $vName }
 $otaObj = [ordered]@{
-    versionCode  = $vCode
-    versionName  = $otaVName
-    shortVersion = $shortVer
-    apkUrl       = $otaApkUrl
-    apkSizeBytes = $apkBytes
-    sha256       = $apkSha256
-    releasedAt   = (Get-Date -Format "yyyy-MM-dd")
-    studioNews   = $studioNews
-    changelog    = $currentNotes
+    versionCode    = $vCode
+    versionName    = $otaVName
+    shortVersion   = $shortVer
+    apkUrl         = $otaApkUrl
+    apkFallbackUrl = $otaFallbackUrl
+    apkSizeBytes   = $apkBytes
+    sha256         = $apkSha256
+    releasedAt     = (Get-Date -Format "yyyy-MM-dd")
+    studioNews     = $studioNews
+    changelog      = $currentNotes
 }
 $otaJson = $otaObj | ConvertTo-Json -Depth 8
 [System.IO.File]::WriteAllText("$repoRoot\releases\$otaFileName", $otaJson, [System.Text.UTF8Encoding]::new($false))
