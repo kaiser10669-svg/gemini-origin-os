@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *   - CLIP Text Encoder INT8 (0.4 MB graph + 117.7 MB external weights)
  *
  * Supports HTTP Range resumable downloads (critical for 821 MB weights on mobile Wi-Fi),
- * primary kaistudio.ru/dl/ hosting + automatic HuggingFace mirror fallback, and strict SHA-256 checks.
+ * primary KaiAssist Moscow VPS hosting + automatic HuggingFace/GitHub mirror fallback, and strict SHA-256 checks.
  */
 public final class AiModelManager {
 
@@ -72,7 +72,7 @@ public final class AiModelManager {
             92591623L,
             "7df918ac3921d3daf0aae1d219776cf0dc4e4935f035af81841b40adcf74fdf2",
             new String[]{
-                    "https://kaistudio.ru/dl/kaiser_lama_pro_2025.onnx",
+                    "https://kaiassist.212-22-82-94.sslip.io/dl/kaiser_lama_pro_2025.onnx",
                     "https://huggingface.co/opencv/inpainting_lama/resolve/main/inpainting_lama_2025jan.onnx"
             }
     );
@@ -84,7 +84,7 @@ public final class AiModelManager {
             8882165L,
             "cce23c7b2e5d4f330932738fb67ba518e04b0d99ccdd1cccd22a7da4e01f2971",
             new String[]{
-                    "https://kaistudio.ru/dl/kaiser_slimsam_enc_q.onnx",
+                    "https://kaiassist.212-22-82-94.sslip.io/dl/kaiser_slimsam_enc_q.onnx",
                     "https://huggingface.co/Xenova/slimsam-77-uniform/resolve/main/onnx/vision_encoder_quantized.onnx"
             }
     );
@@ -96,7 +96,7 @@ public final class AiModelManager {
             4903810L,
             "cb90b279f549d2cab7fd6e20c38522438c65d84bdcca3d2a764cff7d857fdce2",
             new String[]{
-                    "https://kaistudio.ru/dl/kaiser_slimsam_dec_q.onnx",
+                    "https://kaiassist.212-22-82-94.sslip.io/dl/kaiser_slimsam_dec_q.onnx",
                     "https://huggingface.co/Xenova/slimsam-77-uniform/resolve/main/onnx/prompt_encoder_mask_decoder_quantized.onnx"
             }
     );
@@ -108,7 +108,7 @@ public final class AiModelManager {
             9079452L,
             "01a3b0f400b30bc1e45230e991b2e499ab42622485a330021947333fbaf03935",
             new String[]{
-                    "https://kaistudio.ru/dl/kaiser_yolox_people_int8.onnx",
+                    "https://kaiassist.212-22-82-94.sslip.io/dl/kaiser_yolox_people_int8.onnx",
                     "https://huggingface.co/opencv/object_detection_yolox/resolve/main/object_detection_yolox_2022nov_int8.onnx"
             }
     );
@@ -136,7 +136,7 @@ public final class AiModelManager {
             419223L,
             "1bead67ef54eacedacc242dc6a4519cd72aed60e8466b13748e1eeb1666fc63c",
             new String[]{
-                    "https://kaistudio.ru/dl/ultra/text_encoder/model.onnx",
+                    "https://kaiassist.212-22-82-94.sslip.io/dl/ultra/text_encoder/model.onnx",
                     "https://huggingface.co/latentdivergence/realvis51-inpaint-int8-onnx/resolve/main/text_encoder/model.onnx"
             }
     );
@@ -148,7 +148,7 @@ public final class AiModelManager {
             123424512L,
             "71cd6d396df37fd8b22249791b94fdeab76f7c280706ee3c772db35c0da12e4a",
             new String[]{
-                    "https://kaistudio.ru/dl/ultra/text_encoder/model_int8.onnx.data",
+                    "https://kaiassist.212-22-82-94.sslip.io/dl/ultra/text_encoder/model_int8.onnx.data",
                     "https://huggingface.co/latentdivergence/realvis51-inpaint-int8-onnx/resolve/main/text_encoder/model_int8.onnx.data"
             }
     );
@@ -160,7 +160,7 @@ public final class AiModelManager {
             136756675L,
             "4b661371ed08d22ccbd7759decac8ea6897be4f7b8b8019cf23fc84aab51f956",
             new String[]{
-                    "https://kaistudio.ru/dl/ultra/vae_encoder/model.onnx",
+                    "https://kaiassist.212-22-82-94.sslip.io/dl/ultra/vae_encoder/model.onnx",
                     "https://huggingface.co/latentdivergence/realvis51-inpaint-int8-onnx/resolve/main/vae_encoder/model.onnx"
             }
     );
@@ -172,7 +172,7 @@ public final class AiModelManager {
             198078197L,
             "837d77e9da7baf9cf21353ed25f6d53411a6d1a90c2a3780b6b839a88c181f0d",
             new String[]{
-                    "https://kaistudio.ru/dl/ultra/vae_decoder/model.onnx",
+                    "https://kaiassist.212-22-82-94.sslip.io/dl/ultra/vae_decoder/model.onnx",
                     "https://huggingface.co/latentdivergence/realvis51-inpaint-int8-onnx/resolve/main/vae_decoder/model.onnx"
             }
     );
@@ -184,7 +184,7 @@ public final class AiModelManager {
             1890121L,
             "94f8633d340ab47582ef6dbe528e2869d48971bfc20df449963a5851c8e9cf70",
             new String[]{
-                    "https://kaistudio.ru/dl/ultra/unet/model.onnx",
+                    "https://kaiassist.212-22-82-94.sslip.io/dl/ultra/unet/model.onnx",
                     "https://huggingface.co/latentdivergence/realvis51-inpaint-int8-onnx/resolve/main/unet/model.onnx"
             }
     );
@@ -196,7 +196,7 @@ public final class AiModelManager {
             860944640L,
             "cd1f20af92daa02118949aac3a9d8f588efe9478500b13b04f345d4e28ce43bb",
             new String[]{
-                    "https://kaistudio.ru/dl/ultra/unet/model_int8.onnx.data",
+                    "https://kaiassist.212-22-82-94.sslip.io/dl/ultra/unet/model_int8.onnx.data",
                     "https://huggingface.co/latentdivergence/realvis51-inpaint-int8-onnx/resolve/main/unet/model_int8.onnx.data"
             }
     );
@@ -227,7 +227,7 @@ public final class AiModelManager {
             1087958L,
             "ba2b0e0f8b7b875369a2c89cb13360ff53bac436f2895cced9f479fa65eb176f",
             new String[]{
-                    "https://kaistudio.ru/dl/kws/melspectrogram.onnx",
+                    "https://kaiassist.212-22-82-94.sslip.io/dl/kws/melspectrogram.onnx",
                     "https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/melspectrogram.onnx"
             }
     );
@@ -239,7 +239,7 @@ public final class AiModelManager {
             1326578L,
             "70d164290c1d095d1d4ee149bc5e00543250a7316b59f31d056cff7bd3075c1f",
             new String[]{
-                    "https://kaistudio.ru/dl/kws/embedding_model.onnx",
+                    "https://kaiassist.212-22-82-94.sslip.io/dl/kws/embedding_model.onnx",
                     "https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/embedding_model.onnx"
             }
     );
@@ -251,7 +251,7 @@ public final class AiModelManager {
             2204103L,
             "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
             new String[]{
-                    "https://kaistudio.ru/dl/kws/silero_vad.onnx",
+                    "https://kaiassist.212-22-82-94.sslip.io/dl/kws/silero_vad.onnx",
                     "https://raw.githubusercontent.com/snakers4/silero-vad/master/src/silero_vad/data/silero_vad.onnx"
             }
     );
@@ -540,8 +540,8 @@ public final class AiModelManager {
                 return "Загрузка приостановлена (можно докачать позже)";
             }
             String urlStr = spec.urls[i];
-            String hostLbl = urlStr.contains("kaistudio.ru")
-                    ? "kaistudio.ru"
+            String hostLbl = urlStr.contains("sslip.io")
+                    ? "сервер РФ"
                     : (urlStr.contains("github") ? "GitHub" : "зеркало HF");
             String prefix = "[" + stepNum + "/" + totalSteps + "] " + spec.displayName + " (" + hostLbl + ")";
 

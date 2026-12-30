@@ -3006,3 +3006,58 @@ KaiAssist теперь полностью бесплатен и таким ос�
 Запустите «Автонастройку» через Shizuku во вкладке «Система» или выполните команды ADB из мастера.	Run Auto-setup via Shizuku under System or run the ADB commands from the wizard.
 Настройка через ПК и ADB (без скриптов .bat)	PC & ADB setup (no .bat scripts)
 Открыть инструкцию на GitHub	Open guide on GitHub
+Мультизвук	Multi-Audio
+Мультизвук приложений	Multi-Audio
+Одновременный звук приложений	Simultaneous app audio
+Одновременный звук без паузы (Shizuku / ADB)	Play audio simultaneously without pause (Shizuku / ADB)
+Одновременный звук из нескольких приложений (музыка + игра, Telegram или навигатор без паузы) через Shizuku или ADB.	Play audio from multiple apps simultaneously (music + games, Telegram or navigation without pausing) via Shizuku or ADB.
+Включайте на приложениях, которые перебивают музыку (игры, Telegram, браузер, навигатор) — плеер перестанет вставать на паузу. Настройка переживает перезагрузку. Если редкое приложение замолчит при включении, просто выключите его обратно.	Enable on apps that interrupt music (games, Telegram, browser, navigation) so your player stops pausing. Persists across reboots. If a strict app goes silent when enabled, simply toggle it back off.
+Поиск приложения или пакета…	Search app or package…
+Все	All
+Включено	Enabled
+Команды ADB	ADB commands
+Сбросить всё	Reset all
+Сканируем приложения…	Scanning apps…
+Активно	Active
+с клонами	with clones
+Отметьте приложения для ADB или включите Shizuku	Select apps for ADB or enable Shizuku
+Пока нет приложений с включённым мультизвуком	No apps with Multi-Audio enabled yet
+Ничего не найдено	Nothing found
+Клон	Clone
+Играет вместе с другими	Plays alongside other apps
+ВКЛ	ON
+ВЫКЛ	OFF
+Выбрано для команд ADB	Selected for ADB commands
+Одновременный звук включён	Simultaneous audio enabled
+Возвращён стандартный фокус	Default audio focus restored
+Не удалось применить через Shizuku	Failed to apply via Shizuku
+Некорректный пакет	Invalid package
+Нет активных правил	No active rules
+Все приложения возвращены в стандартный режим	All apps restored to default audio focus
+Ошибка сброса через Shizuku	Reset failed via Shizuku
+Для автосброса нужен Shizuku (или используйте «Команды ADB»)	Auto-reset requires Shizuku (or use ADB commands)
+Нет включённых приложений	No enabled apps
+Выберите хотя бы одно приложение в списке	Select at least one app in the list
+Команды ADB (без Shizuku)	ADB commands (without Shizuku)
+Включить одновременный звук:	Enable simultaneous audio:
+Вернуть стандартный фокус:	Restore default audio focus:
+Копировать включение	Copy enable commands
+Команды скопированы	Commands copied
+Установите и запустите Shizuku или используйте «Команды ADB»	Install and start Shizuku or use ADB commands
+Обновляем статус приложений…	Refreshing app status…
+Открыть «Мультизвук»	Open Multi-Audio
+Открыть «Мультизвук» →	Open Multi-Audio →
+✦ С НАСТУПАЮЩИМ 2027 ГОДОМ · KAI STUDIO	✦ HAPPY NEW YEAR 2027 · KAI STUDIO
+С наступающим 2027 годом · KAI Studio	Happy New Year 2027 · KAI Studio
+Поздравляем с наступающим Новым 2027 годом! Спасибо, что тестировали сборки, присылали идеи и были с нами весь этот год. Пусть в 2027-м всё работает плавно, пуши приходят мгновенно, а поводов для радости будет больше!	Happy New Year 2027! Thank you for testing builds, sharing ideas, and being with us all year. Wishing you smooth 120 Hz, instant notifications, and a bright year ahead!
+Отлично, с Новым годом!	Awesome, Happy New Year!
+KaiAssist бесплатен навсегда	KaiAssist is free forever
+Все функции без ключей, подписок и рекламы. Если приложение помогает и вы хотите поддержать развитие, сервер и домен в 2027 году:	All features without keys, subscriptions, or ads. If KaiAssist helps you and you'd like to support development, the update server, and domain in 2027:
+Открыть QR-код и подробности →	Open QR code & details →
+Мультизвук приложений. Новый экран в «Главной» и «Инструментах»: позволяет играм, Telegram, навигатору и браузеру играть звук одновременно с музыкой без паузы через Shizuku или команды ADB (включая клоны приложений).	Multi-Audio. New screen under Home and Tools: lets games, Telegram, navigation, and browsers play audio alongside music without pausing via Shizuku or ADB commands (including cloned apps).
+Новый экран в «Главной» и «Инструментах»: позволяет играм, Telegram, навигатору и браузеру играть звук одновременно с музыкой без паузы через Shizuku или команды ADB (включая клоны приложений).	New screen under Home and Tools: lets games, Telegram, navigation, and browsers play audio alongside music without pausing via Shizuku or ADB commands (including cloned apps).
+С наступающим Новым 2027 годом! Добавили праздничный баннер и поздравление от KAI Studio, сохранили плавные бесконечные столы (120 Гц) и двойное OTA с резервом на GitHub.	Happy New Year 2027! Added a festive holiday banner and greeting from KAI Studio, alongside smooth 120 Hz infinite desktops and Dual OTA with GitHub fallback.
+С наступающим Новым 2027 годом!	Happy New Year 2027!
+Добавили праздничный баннер и поздравление от KAI Studio, сохранили плавные бесконечные столы (120 Гц) и двойное OTA с резервом на GitHub.	Added a festive holiday banner and greeting from KAI Studio, alongside smooth 120 Hz infinite desktops and Dual OTA with GitHub fallback.
+KaiAssist бесплатен навсегда. Все функции без ключей, подписок и рекламы. Если хотите поддержать развитие проекта, оплату сервера и домена в 2027 году — реквизиты CloudTips (СБП/карты) и DonationAlerts доступны ниже и по сердечку в шапке.	KaiAssist is free forever. All features without keys, subscriptions, or ads. If you'd like to support development, the server, and domain in 2027, CloudTips and DonationAlerts links are available below and via the heart icon in the header.
+Все функции без ключей, подписок и рекламы. Если хотите поддержать развитие проекта, оплату сервера и домена в 2027 году — реквизиты CloudTips (СБП/карты) и DonationAlerts доступны ниже и по сердечку в шапке.	All features without keys, subscriptions, or ads. If you'd like to support development, the server, and domain in 2027, CloudTips and DonationAlerts links are available below and via the heart icon in the header.

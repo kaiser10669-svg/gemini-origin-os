@@ -502,15 +502,17 @@ $currentNotes = @(for ($n = 0; $n -lt $noteCount; $n++) {
 $studioNews = Get-Content -LiteralPath "$repoRoot\app\assets\studio-news.json" -Raw -Encoding UTF8 | ConvertFrom-Json
 $otaFileName = if ($Lite) { "gemini-lite-latest.json" } else { "gemini-latest.json" }
 $otaApkFileName = if ($Lite) { "KaiAssist_Lite_v$shortVer.apk" } else { "Gemini_by_kaiser_v$shortVer.apk" }
-$otaApkUrl = "https://kaistudio.ru/dl/$otaApkFileName"
-$otaFallbackUrl = "https://github.com/kaiser10669-svg/gemini-origin-os/releases/download/v$shortVer/$otaApkFileName"
+$vpsBase = "https://kaiassist.212-22-82-94.sslip.io/dl"
+$ghUrl = "https://github.com/kaiser10669-svg/gemini-origin-os/releases/download/v$shortVer/$otaApkFileName"
 $otaVName = if ($Lite) { "$shortVer-lite-by-kaiser" } else { $vName }
+
+# 1. Primary manifest (Moscow VPS + GitHub Releases fallback — zero kaistudio.ru dependency)
 $otaObj = [ordered]@{
     versionCode    = $vCode
     versionName    = $otaVName
     shortVersion   = $shortVer
-    apkUrl         = $otaApkUrl
-    apkFallbackUrl = $otaFallbackUrl
+    apkUrl         = "$vpsBase/$otaApkFileName"
+    apkFallbackUrl = $ghUrl
     apkSizeBytes   = $apkBytes
     sha256         = $apkSha256
     releasedAt     = (Get-Date -Format "yyyy-MM-dd")
@@ -519,7 +521,22 @@ $otaObj = [ordered]@{
 }
 $otaJson = $otaObj | ConvertTo-Json -Depth 8
 [System.IO.File]::WriteAllText("$repoRoot\releases\$otaFileName", $otaJson, [System.Text.UTF8Encoding]::new($false))
-[System.IO.File]::WriteAllText("$repoRoot\server_kaistudio\dl\$otaFileName", $otaJson, [System.Text.UTF8Encoding]::new($false))
+
+# 2. Transitional legacy manifest for kaistudio.ru (lets <=6.12.10 clients upgrade into 6.12.11+)
+$legacyObj = [ordered]@{
+    versionCode    = $vCode
+    versionName    = $otaVName
+    shortVersion   = $shortVer
+    apkUrl         = "https://kaistudio.ru/dl/$otaApkFileName"
+    apkFallbackUrl = "$vpsBase/$otaApkFileName"
+    apkSizeBytes   = $apkBytes
+    sha256         = $apkSha256
+    releasedAt     = (Get-Date -Format "yyyy-MM-dd")
+    studioNews     = $studioNews
+    changelog      = $currentNotes
+}
+$legacyJson = $legacyObj | ConvertTo-Json -Depth 8
+[System.IO.File]::WriteAllText("$repoRoot\server_kaistudio\dl\$otaFileName", $legacyJson, [System.Text.UTF8Encoding]::new($false))
 Write-Host "OTA Manifest ($otaFileName): $flavorLabel v$shortVer (code=$vCode, size=$apkMb MB / $apkBytes bytes, sha256=$apkSha256)"
 }
 Remove-Item -Recurse -Force $outDir

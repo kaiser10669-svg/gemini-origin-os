@@ -32,7 +32,7 @@ import java.util.concurrent.Executors;
 public final class RemoteProfileManager {
 
     private static final String TAG = "RemoteProfileManager";
-    public static final String PROFILE_URL = "https://kaistudio.ru/dl/oem-profiles-v1.json";
+    public static final String PROFILE_URL = "https://kaiassist.212-22-82-94.sslip.io/dl/oem-profiles-v1.json";
     public static final String FALLBACK_PROFILE_URL =
             "https://raw.githubusercontent.com/kaiser10669-svg/gemini-origin-os/main/server_kaistudio/dl/oem-profiles-v1.json";
     public static final String BUNDLED_ASSET_NAME = "oem_profiles_v1.json";

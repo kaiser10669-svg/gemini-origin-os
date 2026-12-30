@@ -1,15 +1,27 @@
 {
-    "versionCode":  135,
-    "versionName":  "6.12.10-by-kaiser",
-    "shortVersion":  "6.12.10",
-    "apkUrl":  "https://kaistudio.ru/dl/Gemini_by_kaiser_v6.12.10.apk",
-    "apkFallbackUrl":  "https://github.com/kaiser10669-svg/gemini-origin-os/releases/download/v6.12.10/Gemini_by_kaiser_v6.12.10.apk",
-    "apkSizeBytes":  15931169,
-    "sha256":  "25415167f72025eb7485d742b393df90f5a04aa2465eba2f5d259fc005af92a6",
+    "versionCode":  136,
+    "versionName":  "6.12.11-by-kaiser",
+    "shortVersion":  "6.12.11",
+    "apkUrl":  "https://kaistudio.ru/dl/Gemini_by_kaiser_v6.12.11.apk",
+    "apkFallbackUrl":  "https://kaiassist.212-22-82-94.sslip.io/dl/Gemini_by_kaiser_v6.12.11.apk",
+    "apkSizeBytes":  15988600,
+    "sha256":  "d2f0ae6f3038c2b47ed39d22b156a45fbf1172a7e4cca63f90e8192175378ade",
     "releasedAt":  "2026-12-30",
     "studioNews":  {
-                       "revision":  2026122402,
+                       "revision":  2026123001,
                        "items":  [
+                                     {
+                                         "date":  "2026-12-30",
+                                         "action":  "guide",
+                                         "ru":  [
+                                                    "С наступающим 2027 годом!",
+                                                    "Поздравляем всех пользователей KaiAssist! В обновлении 6.12.11 появился «Мультизвук приложений» (одновременный звук музыки, игр, Telegram и навигатора через Shizuku или ADB) и плавные бесконечные столы 120 Гц. Приложение остаётся бесплатным навсегда — спасибо, что вы с нами!"
+                                                ],
+                                         "en":  [
+                                                    "Happy New Year 2027!",
+                                                    "Warm holiday wishes to all KaiAssist users! Update 6.12.11 introduces Multi-Audio (simultaneous playback for music, games, Telegram and navigation via Shizuku or ADB) alongside smooth 120 Hz infinite desktops. KaiAssist stays free forever — thank you for being with us!"
+                                                ]
+                                     },
                                      {
                                          "date":  "2026-12-24",
                                          "action":  "guide",
@@ -48,18 +60,6 @@
                                      },
                                      {
                                          "date":  "2026-12-22",
-                                         "action":  "gestures",
-                                         "ru":  [
-                                                    "Двойное нажатие в ColorOS",
-                                                    "Если вместо поиска экран гаснет, откройте «Двойное нажатие кнопки питания» и проверьте кошелёк. Восстановление из прошивки доступно через Shizuku. Подробные шаги есть в разделе «Помощь» в гайде."
-                                                ],
-                                         "en":  [
-                                                    "Double press on ColorOS",
-                                                    "If the screen turns off instead of opening search, open Double press power button and check Wallet. Shizuku can restore built-in components. See Help in the guide for details."
-                                                ]
-                                     },
-                                     {
-                                         "date":  "2026-12-22",
                                          "action":  "badges",
                                          "ru":  [
                                                     "Счётчики и клоны приложений",
@@ -85,9 +85,9 @@
                                  ]
                    },
     "changelog":  [
-                      "Плавные бесконечные столы (120 Гц). В разделе «Главная → Круговой переход столов» переработан переход между первым и последним экраном: плавное следование за пальцем без паузы, быстрый перелёт и неподвижный док. Переключиться на системную анимацию можно в настройках раздела.",
-                      "Двойное OTA и резерв на GitHub. Приложение использует KAI Studio и официальный репозиторий GitHub как резервное зеркало обновлений и профилей совместимости с проверкой SHA-256 и строгой проверкой HTTPS-доменов.",
-                      "Настройка без скриптов .bat. В мастере подключения и справке ссылки на скрипты Windows заменены на выборочную настройку Shizuku, команды ADB и руководство на GitHub.",
+                      "Мультизвук приложений. Новый экран в «Главной» и «Инструментах»: позволяет играм, Telegram, навигатору и браузеру играть звук одновременно с музыкой без паузы через Shizuku или команды ADB (включая клоны приложений).",
+                      "С наступающим Новым 2027 годом! Добавили праздничный баннер и поздравление от KAI Studio, сохранили плавные бесконечные столы (120 Гц) и двойное OTA с резервом на GitHub.",
+                      "KaiAssist бесплатен навсегда. Все функции без ключей, подписок и рекламы. Если хотите поддержать развитие проекта, оплату сервера и домена в 2027 году — реквизиты CloudTips (СБП/карты) и DonationAlerts доступны ниже и по сердечку в шапке.",
                       "Если вы переходите с Full 6.12.1 или более ранней версии и печатаете на клавиатуре KaiAssist, перед установкой выберите другую клавиатуру в Android и проверьте ввод текста."
                   ]
 }

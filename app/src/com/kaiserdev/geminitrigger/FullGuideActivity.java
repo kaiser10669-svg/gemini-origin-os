@@ -426,6 +426,9 @@ public final class FullGuideActivity extends Activity {
             case "push": case "late":
                 action("Пуши и права", () -> startActivity(new Intent(this, PushPermissionsActivity.class)));
                 break;
+            case "multiaudio":
+                action("Открыть «Мультизвук»", () -> startActivity(new Intent(this, MultiAudioActivity.class)));
+                break;
             case "style":
                 if (!BuildFlavor.IS_LITE) action("Студия стиля", () -> startActivity(new Intent(this, PersonalizationActivity.class)));
                 break;

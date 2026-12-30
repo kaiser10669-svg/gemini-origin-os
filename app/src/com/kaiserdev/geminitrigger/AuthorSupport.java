@@ -333,6 +333,134 @@ final class AuthorSupport {
         return card;
     }
 
+    static boolean isAvailable(Activity activity) {
+        return available(activity);
+    }
+
+    /**
+     * Compact, tasteful "Free forever + voluntary support requisites" card embedded at the bottom
+     * of the holiday/update modal. Strictly routes through verified AuthorSupportLink endpoints.
+     */
+    static void addHolidaySupportCard(final Activity activity, LinearLayout host, float dp) {
+        if (!available(activity)) return;
+        Resources text = strings(activity);
+        String cloud = cloudUrl(activity);
+        String donation = donationUrl(activity);
+
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(px(dp, 14), px(dp, 13), px(dp, 14), px(dp, 12));
+        GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFF151A2C, 0xFF111524}
+        );
+        bg.setCornerRadius(px(dp, 18));
+        bg.setStroke(Math.max(1, Math.round(dp * 0.75f)), 0x4DF5C469);
+        box.setBackground(bg);
+        LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        boxLp.setMargins(0, px(dp, 10), 0, px(dp, 14));
+
+        LinearLayout hdr = new LinearLayout(activity);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        View heart = new EliteUiComponents.PureGlyphView(
+                activity, EliteUiComponents.ICON_HEART, 16, 0xFFF5C469);
+        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(px(dp, 16), px(dp, 16));
+        hLp.setMarginEnd(px(dp, 8));
+        hdr.addView(heart, hLp);
+
+        TextView tvHead = new TextView(activity);
+        tvHead.setText(L10n.tr("KaiAssist бесплатен навсегда"));
+        tvHead.setTextColor(0xFFFFE4A3);
+        tvHead.setTextSize(13.5f);
+        tvHead.setTypeface(AppTypography.semiBold(activity));
+        hdr.addView(tvHead);
+        box.addView(hdr);
+
+        TextView tvDesc = new TextView(activity);
+        tvDesc.setText(L10n.tr("Все функции без ключей, подписок и рекламы. Если приложение помогает и вы хотите поддержать развитие, сервер и домен в 2027 году:"));
+        tvDesc.setTextColor(EliteUiComponents.COL_SECONDARY);
+        tvDesc.setTextSize(12.2f);
+        tvDesc.setLineSpacing(px(dp, 2), 1f);
+        tvDesc.setPadding(0, px(dp, 5), 0, px(dp, 8));
+        box.addView(tvDesc);
+
+        if (!cloud.isEmpty()) {
+            addCompactRequisiteRow(activity, box, dp,
+                    "CloudTips · " + text.getString(R.string.author_support_cloud_methods),
+                    cloud.replace("https://", ""), cloud);
+        }
+        if (!donation.isEmpty()) {
+            addCompactRequisiteRow(activity, box, dp,
+                    "DonationAlerts · " + text.getString(R.string.author_support_donationalerts_methods),
+                    donation.replace("https://www.", ""), donation);
+        }
+
+        TextView qrLink = new TextView(activity);
+        qrLink.setText(L10n.tr("Открыть QR-код и подробности →"));
+        qrLink.setTextColor(0xFF9EC5FF);
+        qrLink.setTextSize(12.5f);
+        qrLink.setTypeface(AppTypography.medium(activity));
+        qrLink.setGravity(Gravity.CENTER);
+        qrLink.setPadding(px(dp, 8), px(dp, 8), px(dp, 8), px(dp, 2));
+        qrLink.setClickable(true);
+        qrLink.setOnClickListener(v -> {
+            HapticEngine.playClick(activity, v);
+            showDialog(activity);
+        });
+        box.addView(qrLink);
+
+        host.addView(box, boxLp);
+    }
+
+    private static void addCompactRequisiteRow(Activity activity, LinearLayout host, float dp,
+                                               String label, String displayUrl, String fullUrl) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(px(dp, 12), px(dp, 9), px(dp, 12), px(dp, 9));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF19243B);
+        bg.setStroke(Math.max(1, Math.round(dp * 0.65f)), 0x448AB4F8);
+        bg.setCornerRadius(px(dp, 12));
+        row.setBackground(bg);
+
+        LinearLayout col = new LinearLayout(activity);
+        col.setOrientation(LinearLayout.VERTICAL);
+        TextView t1 = new TextView(activity);
+        t1.setText(label);
+        t1.setTextColor(0xFFF4F7FF);
+        t1.setTextSize(13f);
+        t1.setTypeface(AppTypography.semiBold(activity));
+        col.addView(t1);
+
+        TextView t2 = new TextView(activity);
+        t2.setText(displayUrl);
+        t2.setTextColor(0xFF9EC5FF);
+        t2.setTextSize(11.5f);
+        t2.setTypeface(AppTypography.monoMedium(activity));
+        col.addView(t2);
+        row.addView(col, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView arrow = new TextView(activity);
+        arrow.setText("↗");
+        arrow.setTextColor(0xFFFFE4A3);
+        arrow.setTextSize(17f);
+        row.addView(arrow);
+
+        row.setClickable(true);
+        EliteUiComponents.attachPressPhysics(row, 0.97f);
+        row.setOnClickListener(v -> {
+            HapticEngine.playClick(activity, v);
+            openVerifiedUrl(activity, fullUrl);
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = px(dp, 6);
+        host.addView(row, lp);
+    }
+
     private static int px(float dp, int value) {
         return Math.round(dp * value);
     }

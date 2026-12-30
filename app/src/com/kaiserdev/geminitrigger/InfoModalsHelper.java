@@ -414,41 +414,123 @@ public final class InfoModalsHelper {
 
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dpInt(dp, 20), dpInt(dp, 20), dpInt(dp, 20), dpInt(dp, 18));
+        card.setPadding(dpInt(dp, 18), dpInt(dp, 18), dpInt(dp, 18), dpInt(dp, 18));
         card.setBackground(new EliteUiComponents.MachinedGlassDrawable(
                 dp, 24f,
                 EliteUiComponents.COL_SOLID_SURFACE_TOP, EliteUiComponents.COL_SOLID_SURFACE_BOT,
-                0x488AB4F8, 0x22FFFFFF, 0x18FFFFFF
+                0x55F5C469, 0x26FFFFFF, 0x1AFFFFFF
         ));
         EliteUiComponents.TiltLightController.registerView(card);
+
+        // New Year 2027 Sapphire Star hero banner
+        android.widget.FrameLayout bannerFrame = new android.widget.FrameLayout(activity);
+        final float bannerRadius = dp * 16f;
+        bannerFrame.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, android.graphics.Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), bannerRadius);
+            }
+        });
+        bannerFrame.setClipToOutline(true);
+        android.widget.ImageView ivBanner = new android.widget.ImageView(activity);
+        ivBanner.setImageResource(R.drawable.ny_2027_banner);
+        ivBanner.setAdjustViewBounds(true);
+        ivBanner.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        ivBanner.setContentDescription(L10n.tr("С наступающим 2027 годом · KAI Studio"));
+        bannerFrame.addView(ivBanner, new android.widget.FrameLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ));
+        View rimOverlay = new View(activity);
+        GradientDrawable rimBg = new GradientDrawable();
+        rimBg.setColor(Color.TRANSPARENT);
+        rimBg.setCornerRadius(bannerRadius);
+        rimBg.setStroke(Math.max(1, dpInt(dp, 1)), 0x4DF5C469);
+        rimOverlay.setBackground(rimBg);
+        bannerFrame.addView(rimOverlay, new android.widget.FrameLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT
+        ));
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        bLp.bottomMargin = dpInt(dp, 14);
+        card.addView(bannerFrame, bLp);
+
+        TextView tvEyebrow = new TextView(activity);
+        tvEyebrow.setText(L10n.tr("✦ С НАСТУПАЮЩИМ 2027 ГОДОМ · KAI STUDIO"));
+        tvEyebrow.setTextColor(0xFFF5C469);
+        tvEyebrow.setTextSize(11f);
+        tvEyebrow.setLetterSpacing(0.08f);
+        tvEyebrow.setTypeface(AppTypography.semiBold(activity));
+        tvEyebrow.setPadding(0, 0, 0, dpInt(dp, 4));
+        card.addView(tvEyebrow);
 
         TextView tvTitle = new TextView(activity);
         tvTitle.setText((BuildFlavor.IS_LITE ? "KaiAssist Lite v" : "KaiAssist v")
                 + AppUpdateManager.getShortCurrentVersion(activity));
         AppTypography.applyModalTitle(tvTitle);
-        tvTitle.setPadding(0, 0, 0, dpInt(dp, 12));
+        tvTitle.setPadding(0, 0, 0, dpInt(dp, 6));
         card.addView(tvTitle);
+
+        TextView tvGreeting = new TextView(activity);
+        tvGreeting.setText(L10n.tr("Поздравляем с наступающим Новым 2027 годом! Спасибо, что тестировали сборки, присылали идеи и были с нами весь этот год. Пусть в 2027-м всё работает плавно, пуши приходят мгновенно, а поводов для радости будет больше!"));
+        tvGreeting.setTextColor(EliteUiComponents.COL_INK);
+        tvGreeting.setTextSize(13.2f);
+        tvGreeting.setLineSpacing(dpInt(dp, 2), 1f);
+        tvGreeting.setPadding(0, 0, 0, dpInt(dp, 12));
+        card.addView(tvGreeting);
 
         // Show the same current release as the OTA prompt.
         String[] notes = activity.getResources().getStringArray(R.array.release_notes);
-        int[] icons = {EliteUiComponents.ICON_DOUBLE_PRESS, EliteUiComponents.ICON_BELL_BOOST, EliteUiComponents.ICON_CLOUD_DIAG, EliteUiComponents.ICON_HEART};
-        int[][] palettes = {EliteUiComponents.PAL_AMBER, EliteUiComponents.PAL_SAPPHIRE, EliteUiComponents.PAL_EMERALD, EliteUiComponents.PAL_ROSE};
+        int[] icons = {EliteUiComponents.ICON_SPEAKER, EliteUiComponents.ICON_HOME_LOOP, EliteUiComponents.ICON_CLOUD_DIAG, EliteUiComponents.ICON_HEART};
+        int[][] palettes = {EliteUiComponents.PAL_CYAN, EliteUiComponents.PAL_SAPPHIRE, EliteUiComponents.PAL_EMERALD, EliteUiComponents.PAL_ROSE};
         int current = Math.min(notes.length, activity.getResources().getInteger(R.integer.current_release_items));
         for (int i = 0; i < current; i++) {
             card.addView(noteRow(activity, dp, notes[i], icons[i % icons.length], palettes[i % palettes.length]));
         }
+
+        // Quick launch pill for the new Multi-Audio feature
+        TextView btnTryAudio = new TextView(activity);
+        btnTryAudio.setText(L10n.tr("Открыть «Мультизвук» →"));
+        btnTryAudio.setGravity(Gravity.CENTER);
+        btnTryAudio.setTextSize(13.5f);
+        btnTryAudio.setTypeface(AppTypography.semiBold(activity));
+        btnTryAudio.setTextColor(0xFF9EC5FF);
+        btnTryAudio.setPadding(dpInt(dp, 14), dpInt(dp, 11), dpInt(dp, 14), dpInt(dp, 11));
+        GradientDrawable tryBg = new GradientDrawable();
+        tryBg.setCornerRadius(dpInt(dp, 14));
+        tryBg.setColor(0x1E5B95FF);
+        tryBg.setStroke(Math.max(1, dpInt(dp, 1)), 0x665B95FF);
+        btnTryAudio.setBackground(tryBg);
+        btnTryAudio.setClickable(true);
+        EliteUiComponents.attachPressPhysics(btnTryAudio, 0.97f);
+        LinearLayout.LayoutParams tryLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        tryLp.topMargin = dpInt(dp, 6);
+        card.addView(btnTryAudio, tryLp);
+        btnTryAudio.setOnClickListener(v -> {
+            HapticEngine.playClick(activity, v);
+            markShown.run();
+            dialog.dismiss();
+            activity.startActivity(new Intent(activity, MultiAudioActivity.class));
+        });
+
         TextView help = new TextView(activity);
         help.setText(L10n.tr("Как настроить новые функции →"));
         help.setTextColor(EliteUiComponents.COL_PLATINUM);
-        help.setTextSize(14f);
+        help.setTextSize(13.5f);
         help.setTypeface(AppTypography.medium(activity));
         help.setGravity(Gravity.CENTER);
-        help.setMinHeight(dpInt(dp, 48));
+        help.setMinHeight(dpInt(dp, 42));
         help.setOnClickListener(v -> activity.startActivity(new Intent(activity, FullGuideActivity.class)
-                .putExtra(FullGuideActivity.EXTRA_ARTICLE, "badges")));
+                .putExtra(FullGuideActivity.EXTRA_ARTICLE, "multiaudio")));
         card.addView(help);
+
+        // Free forever + voluntary project support & requisites card
+        AuthorSupport.addHolidaySupportCard(activity, card, dp);
+
         TextView btnOk = new TextView(activity);
-        btnOk.setText("Закрыть");
+        btnOk.setText(L10n.tr("Отлично, с Новым годом!"));
         btnOk.setGravity(Gravity.CENTER);
         btnOk.setTextSize(14f);
         btnOk.setTypeface(AppTypography.semiBold(activity));

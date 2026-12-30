@@ -37,7 +37,7 @@ enum IconPack {
         this.size=size;
         this.sha=sha;
         String stem=packageId.endsWith(".lumi") ? "Lumi160" : "Aurora160";
-        this.url="https://kaistudio.ru/dl/"+stem+"-v"+version+"-"+sha.substring(0,12)+".apk";
+        this.url="https://kaiassist.212-22-82-94.sslip.io/dl/"+stem+"-v"+version+"-"+sha.substring(0,12)+".apk";
         this.fileName=stem.toLowerCase(Locale.ROOT)+".apk";
         this.sizeLabel=String.format(Locale.forLanguageTag("ru"),"%.2f МБ",size/1000000.);
     }

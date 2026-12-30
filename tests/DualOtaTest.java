@@ -11,32 +11,39 @@ public final class DualOtaTest {
     }
 
     public static void main(String[] args) {
-        // 1. Manifest order: kaistudio.ru primary, GitHub raw fallback.
+        final String vpsBase = "https://kaiassist.212-22-82-94.sslip.io/dl/";
+
+        // 1. Manifest order: Moscow VPS primary -> GitHub raw fallback -> legacy kaistudio.ru last.
         String[] fullManifests = AppUpdateManager.manifestUrls(false);
-        check(fullManifests.length == 2, "two full manifests");
-        check("https://kaistudio.ru/dl/gemini-latest.json".equals(fullManifests[0]), "full primary kaistudio");
+        check(fullManifests.length == 3, "three full manifests");
+        check((vpsBase + "gemini-latest.json").equals(fullManifests[0]), "full primary vps");
         check("https://raw.githubusercontent.com/kaiser10669-svg/gemini-origin-os/main/releases/gemini-latest.json"
                 .equals(fullManifests[1]), "full fallback github raw");
+        check("https://kaistudio.ru/dl/gemini-latest.json".equals(fullManifests[2]), "full legacy kaistudio");
 
         String[] liteManifests = AppUpdateManager.manifestUrls(true);
-        check(liteManifests.length == 2, "two lite manifests");
-        check("https://kaistudio.ru/dl/gemini-lite-latest.json".equals(liteManifests[0]), "lite primary kaistudio");
+        check(liteManifests.length == 3, "three lite manifests");
+        check((vpsBase + "gemini-lite-latest.json").equals(liteManifests[0]), "lite primary vps");
         check("https://raw.githubusercontent.com/kaiser10669-svg/gemini-origin-os/main/releases/gemini-lite-latest.json"
                 .equals(liteManifests[1]), "lite fallback github raw");
+        check("https://kaistudio.ru/dl/gemini-lite-latest.json".equals(liteManifests[2]), "lite legacy kaistudio");
 
         // 2. Strict APK URL whitelist.
-        check(AppUpdateManager.isAllowedApkUrl("https://kaistudio.ru/dl/Gemini_by_kaiser_v6.12.10.apk"), "allow kaistudio apk");
+        check(AppUpdateManager.isAllowedApkUrl(vpsBase + "Gemini_by_kaiser_v6.12.11.apk"), "allow vps apk");
         check(AppUpdateManager.isAllowedApkUrl(
-                "https://github.com/kaiser10669-svg/gemini-origin-os/releases/download/v6.12.10/Gemini_by_kaiser_v6.12.10.apk"),
+                "https://github.com/kaiser10669-svg/gemini-origin-os/releases/download/v6.12.11/Gemini_by_kaiser_v6.12.11.apk"),
                 "allow github release apk");
-        check(!AppUpdateManager.isAllowedApkUrl("http://kaistudio.ru/dl/Gemini_by_kaiser_v6.12.10.apk"), "reject http");
+        check(AppUpdateManager.isAllowedApkUrl("https://kaistudio.ru/dl/Gemini_by_kaiser_v6.12.11.apk"), "allow legacy kaistudio apk");
+        check(!AppUpdateManager.isAllowedApkUrl("http://kaiassist.212-22-82-94.sslip.io/dl/a.apk"), "reject http vps");
+        check(!AppUpdateManager.isAllowedApkUrl("https://evil.212-22-82-94.sslip.io/dl/a.apk"), "reject foreign subdomain");
         check(!AppUpdateManager.isAllowedApkUrl("https://kaistudio.ru.evil.com/dl/a.apk"), "reject lookalike domain");
         check(!AppUpdateManager.isAllowedApkUrl("https://github.com/attacker/repo/releases/download/v1/a.apk"), "reject foreign repo");
-        check(!AppUpdateManager.isAllowedApkUrl("https://kaistudio.ru/dl/../secret.apk"), "reject path traversal");
-        check(!AppUpdateManager.isAllowedApkUrl("https://kaistudio.ru/dl/app.apk?x=1"), "reject query smuggling");
-        check(!AppUpdateManager.isAllowedApkUrl("https://kaistudio.ru/dl/script.bat"), "reject non-apk");
+        check(!AppUpdateManager.isAllowedApkUrl(vpsBase + "../secret.apk"), "reject path traversal");
+        check(!AppUpdateManager.isAllowedApkUrl(vpsBase + "app.apk?x=1"), "reject query smuggling");
+        check(!AppUpdateManager.isAllowedApkUrl(vpsBase + "script.bat"), "reject non-apk");
 
-        // 3. Strict HTTPS redirect pinning for GitHub 302 -> *.githubusercontent.com.
+        // 3. Strict HTTPS redirect pinning.
+        check(AppUpdateManager.isAllowedRedirectUrl(vpsBase + "a.apk"), "redirect vps");
         check(AppUpdateManager.isAllowedRedirectUrl("https://kaistudio.ru/dl/a.apk"), "redirect kaistudio");
         check(AppUpdateManager.isAllowedRedirectUrl("https://github.com/kaiser10669-svg/gemini-origin-os/releases/download/v1/a.apk"), "redirect github");
         check(AppUpdateManager.isAllowedRedirectUrl("https://objects.githubusercontent.com/github-production-release-asset/123?sig=abc"), "redirect objects.githubusercontent");
@@ -45,42 +52,44 @@ public final class DualOtaTest {
         check(!AppUpdateManager.isAllowedRedirectUrl("https://evil.example.com/a.apk"), "reject untrusted redirect host");
         check(!AppUpdateManager.isAllowedRedirectUrl("https://evilgithubusercontent.com/a.apk"), "reject suffix spoof");
 
-        // 4. Canonical GitHub fallback derivation.
-        String derivedFull = AppUpdateManager.deriveGithubFallbackApkUrl(
-                "https://kaistudio.ru/dl/Gemini_by_kaiser_v6.12.10.apk", "6.12.10");
-        check("https://github.com/kaiser10669-svg/gemini-origin-os/releases/download/v6.12.10/Gemini_by_kaiser_v6.12.10.apk"
-                .equals(derivedFull), "derive full github url");
-        String derivedLite = AppUpdateManager.deriveGithubFallbackApkUrl(
-                "https://kaistudio.ru/dl/KaiAssist_Lite_v6.12.10.apk", "v6.12.10");
-        check("https://github.com/kaiser10669-svg/gemini-origin-os/releases/download/v6.12.10/KaiAssist_Lite_v6.12.10.apk"
-                .equals(derivedLite), "derive lite github url without double v");
-        check(AppUpdateManager.deriveGithubFallbackApkUrl("https://kaistudio.ru/dl/a.apk", "../bad").isEmpty(), "reject bad version");
+        // 4. Canonical mirror derivation.
+        check((vpsBase + "Gemini_by_kaiser_v6.12.11.apk")
+                .equals(AppUpdateManager.deriveVpsApkUrl("https://kaistudio.ru/dl/Gemini_by_kaiser_v6.12.11.apk")),
+                "derive vps from kaistudio");
+        check("https://github.com/kaiser10669-svg/gemini-origin-os/releases/download/v6.12.11/Gemini_by_kaiser_v6.12.11.apk"
+                .equals(AppUpdateManager.deriveGithubFallbackApkUrl(vpsBase + "Gemini_by_kaiser_v6.12.11.apk", "6.12.11")),
+                "derive github from vps");
+        check("https://github.com/kaiser10669-svg/gemini-origin-os/releases/download/v6.12.11/KaiAssist_Lite_v6.12.11.apk"
+                .equals(AppUpdateManager.deriveGithubFallbackApkUrl(vpsBase + "KaiAssist_Lite_v6.12.11.apk", "v6.12.11")),
+                "derive lite github without double v");
+        check(AppUpdateManager.deriveGithubFallbackApkUrl(vpsBase + "a.apk", "../bad").isEmpty(), "reject bad version");
 
-        // 5. Resolution order: GitHub Releases preferred first (domain-safe), kaistudio.ru automatic fallback.
-        List<String> transitional = AppUpdateManager.resolveApkDownloadUrls(
-                "https://kaistudio.ru/dl/Gemini_by_kaiser_v6.12.10.apk",
-                "https://github.com/kaiser10669-svg/gemini-origin-os/releases/download/v6.12.10/Gemini_by_kaiser_v6.12.10.apk",
-                "6.12.10");
-        check(transitional.size() == 2, "deduplicated pair");
-        check(transitional.get(0).startsWith("https://github.com/kaiser10669-svg/gemini-origin-os/releases/download/"),
-                "github preferred first for apk binary");
-        check(transitional.get(1).startsWith("https://kaistudio.ru/dl/"),
-                "kaistudio kept as fallback");
+        // 5. Resolution order: Moscow VPS first -> GitHub Releases second -> legacy kaistudio.ru last (if present).
+        List<String> vpsAndGithub = AppUpdateManager.resolveApkDownloadUrls(
+                vpsBase + "Gemini_by_kaiser_v6.12.11.apk",
+                "https://github.com/kaiser10669-svg/gemini-origin-os/releases/download/v6.12.11/Gemini_by_kaiser_v6.12.11.apk",
+                "6.12.11");
+        check(vpsAndGithub.size() == 2, "clean vps+github pair (no kaistudio)");
+        check(vpsAndGithub.get(0).startsWith(vpsBase), "vps first");
+        check(vpsAndGithub.get(1).startsWith("https://github.com/"), "github second");
 
-        // Also works when manifest only contains kaistudio apkUrl (auto-derives GitHub mirror first!).
+        // Legacy manifest auto-upgrades to VPS -> GitHub -> legacy kaistudio.
         List<String> legacyManifest = AppUpdateManager.resolveApkDownloadUrls(
-                "https://kaistudio.ru/dl/Gemini_by_kaiser_v6.12.9.apk", "", "6.12.9");
-        check(legacyManifest.size() == 2, "auto-derived github + kaistudio");
-        check(legacyManifest.get(0).endsWith("/v6.12.9/Gemini_by_kaiser_v6.12.9.apk"), "auto-derived github first");
-        check(legacyManifest.get(1).equals("https://kaistudio.ru/dl/Gemini_by_kaiser_v6.12.9.apk"), "kaistudio second");
+                "https://kaistudio.ru/dl/Gemini_by_kaiser_v6.12.11.apk", "", "6.12.11");
+        check(legacyManifest.size() == 3, "vps + github + legacy kaistudio");
+        check(legacyManifest.get(0).equals(vpsBase + "Gemini_by_kaiser_v6.12.11.apk"), "derived vps first");
+        check(legacyManifest.get(1).endsWith("/v6.12.11/Gemini_by_kaiser_v6.12.11.apk"), "derived github second");
+        check(legacyManifest.get(2).equals("https://kaistudio.ru/dl/Gemini_by_kaiser_v6.12.11.apk"), "legacy kaistudio last");
 
-        // Also works once kaistudio APKs are fully retired (GitHub-only manifest).
+        // GitHub-only manifest auto-adds VPS first + GitHub second.
         List<String> githubOnly = AppUpdateManager.resolveApkDownloadUrls(
                 "https://github.com/kaiser10669-svg/gemini-origin-os/releases/download/v6.13.0/Gemini_by_kaiser_v6.13.0.apk",
                 "", "6.13.0");
-        check(githubOnly.size() == 1 && githubOnly.get(0).startsWith("https://github.com/"), "github-only manifest works");
+        check(githubOnly.size() == 2, "vps + github from github-only manifest");
+        check(githubOnly.get(0).equals(vpsBase + "Gemini_by_kaiser_v6.13.0.apk"), "vps first");
+        check(githubOnly.get(1).startsWith("https://github.com/"), "github second");
 
-        // Rejects untrusted URLs completely.
+        // Untrusted URLs rejected completely.
         check(AppUpdateManager.resolveApkDownloadUrls("https://evil.com/a.apk", "http://kaistudio.ru/dl/a.apk", "6.13.0").isEmpty(),
                 "untrusted urls rejected");
 

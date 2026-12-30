@@ -31,29 +31,34 @@ import org.json.JSONObject;
 
 /**
  * Zero-dependency HTTPS Auto-Update Engine for KaiAssist.
- * Uses KAI Studio (kaistudio.ru) as primary OTA host with automatic seamless fallback
- * to GitHub Releases (kaiser10669-svg/gemini-origin-os), enforcing strict HTTPS host pinning
- * across redirects and mandatory SHA-256 verification before handoff to ApkInstallActivity.
+ * Uses the dedicated KaiAssist Moscow VPS mirror as primary OTA host with automatic seamless
+ * fallback to GitHub Releases (kaiser10669-svg/gemini-origin-os) and legacy kaistudio.ru bridge,
+ * enforcing strict HTTPS host pinning across redirects and mandatory SHA-256 verification before
+ * handoff to ApkInstallActivity.
  */
 public final class AppUpdateManager {
 
-    private static final String KAISTUDIO_MANIFEST_FULL = "https://kaistudio.ru/dl/gemini-latest.json";
-    private static final String KAISTUDIO_MANIFEST_LITE = "https://kaistudio.ru/dl/gemini-lite-latest.json";
+    private static final String VPS_HOST = "kaiassist.212-22-82-94.sslip.io";
+    private static final String VPS_MANIFEST_FULL = "https://" + VPS_HOST + "/dl/gemini-latest.json";
+    private static final String VPS_MANIFEST_LITE = "https://" + VPS_HOST + "/dl/gemini-lite-latest.json";
     private static final String GITHUB_MANIFEST_FULL =
             "https://raw.githubusercontent.com/kaiser10669-svg/gemini-origin-os/main/releases/gemini-latest.json";
     private static final String GITHUB_MANIFEST_LITE =
             "https://raw.githubusercontent.com/kaiser10669-svg/gemini-origin-os/main/releases/gemini-lite-latest.json";
+    private static final String KAISTUDIO_MANIFEST_FULL = "https://kaistudio.ru/dl/gemini-latest.json";
+    private static final String KAISTUDIO_MANIFEST_LITE = "https://kaistudio.ru/dl/gemini-lite-latest.json";
 
     public static final String MANIFEST_URL = BuildFlavor.IS_LITE
-            ? KAISTUDIO_MANIFEST_LITE
-            : KAISTUDIO_MANIFEST_FULL;
+            ? VPS_MANIFEST_LITE
+            : VPS_MANIFEST_FULL;
     public static final String FALLBACK_MANIFEST_URL = BuildFlavor.IS_LITE
             ? GITHUB_MANIFEST_LITE
             : GITHUB_MANIFEST_FULL;
 
-    private static final String ALLOWED_KAISTUDIO_PREFIX = "https://kaistudio.ru/dl/";
+    private static final String ALLOWED_VPS_PREFIX = "https://" + VPS_HOST + "/dl/";
     private static final String ALLOWED_GITHUB_RELEASE_PREFIX =
             "https://github.com/kaiser10669-svg/gemini-origin-os/releases/download/";
+    private static final String ALLOWED_KAISTUDIO_PREFIX = "https://kaistudio.ru/dl/";
     private static final int MAX_REDIRECTS = 5;
 
     private static final String PREFS_NAME = "gemini_update_prefs";
@@ -112,14 +117,14 @@ public final class AppUpdateManager {
     private AppUpdateManager() {
     }
 
-    /** Pure-JVM: returns ordered [primary kaistudio.ru, fallback GitHub raw] manifest URLs. */
+    /** Pure-JVM: returns ordered [primary Moscow VPS, fallback GitHub raw, legacy kaistudio.ru] manifest URLs. */
     public static String[] manifestUrls(boolean lite) {
         return lite
-                ? new String[]{ KAISTUDIO_MANIFEST_LITE, GITHUB_MANIFEST_LITE }
-                : new String[]{ KAISTUDIO_MANIFEST_FULL, GITHUB_MANIFEST_FULL };
+                ? new String[]{ VPS_MANIFEST_LITE, GITHUB_MANIFEST_LITE, KAISTUDIO_MANIFEST_LITE }
+                : new String[]{ VPS_MANIFEST_FULL, GITHUB_MANIFEST_FULL, KAISTUDIO_MANIFEST_FULL };
     }
 
-    /** Pure-JVM: strictly pins APK download URLs to kaistudio.ru/dl/ or our GitHub Releases repo. */
+    /** Pure-JVM: strictly pins APK download URLs to our Moscow VPS, GitHub Releases, or legacy kaistudio.ru. */
     public static boolean isAllowedApkUrl(String url) {
         if (url == null) return false;
         String u = url.trim();
@@ -127,7 +132,9 @@ public final class AppUpdateManager {
                 || u.contains("?") || u.contains("#") || !u.endsWith(".apk")) {
             return false;
         }
-        return u.startsWith(ALLOWED_KAISTUDIO_PREFIX) || u.startsWith(ALLOWED_GITHUB_RELEASE_PREFIX);
+        return u.startsWith(ALLOWED_VPS_PREFIX)
+                || u.startsWith(ALLOWED_GITHUB_RELEASE_PREFIX)
+                || u.startsWith(ALLOWED_KAISTUDIO_PREFIX);
     }
 
     /** Pure-JVM: validates HTTPS redirect hops (GitHub Releases 302 -> *.githubusercontent.com). */
@@ -139,28 +146,44 @@ public final class AppUpdateManager {
             String host = parsed.getHost();
             if (host == null || host.isEmpty()) return false;
             String h = host.toLowerCase(Locale.US);
-            return "kaistudio.ru".equals(h)
+            return VPS_HOST.equals(h)
                     || "github.com".equals(h)
                     || "raw.githubusercontent.com".equals(h)
-                    || h.endsWith(".githubusercontent.com");
+                    || h.endsWith(".githubusercontent.com")
+                    || "kaistudio.ru".equals(h);
         } catch (Throwable ignored) {
             return false;
         }
     }
 
+    private static String extractApkFileName(String url) {
+        if (!isAllowedApkUrl(url)) return "";
+        String u = url.trim();
+        int slash = u.lastIndexOf('/');
+        if (slash < 0 || slash + 1 >= u.length()) return "";
+        String fileName = u.substring(slash + 1);
+        return (fileName.endsWith(".apk") && !fileName.contains("..")) ? fileName : "";
+    }
+
     /**
-     * Pure-JVM: derives canonical GitHub Releases mirror URL from a kaistudio.ru APK URL
-     * and shortVersion (e.g. "6.12.10" -> ".../releases/download/v6.12.10/Gemini_by_kaiser_v6.12.10.apk").
+     * Pure-JVM: derives canonical Moscow VPS mirror URL from any allowed APK URL.
+     */
+    public static String deriveVpsApkUrl(String anyAllowedUrl) {
+        String fileName = extractApkFileName(anyAllowedUrl);
+        if (fileName.isEmpty()) return "";
+        String derived = ALLOWED_VPS_PREFIX + fileName;
+        return isAllowedApkUrl(derived) ? derived : "";
+    }
+
+    /**
+     * Pure-JVM: derives canonical GitHub Releases mirror URL from any allowed APK URL
+     * and shortVersion (e.g. "6.12.11" -> ".../releases/download/v6.12.11/Gemini_by_kaiser_v6.12.11.apk").
      */
     public static String deriveGithubFallbackApkUrl(String primaryUrl, String shortVersion) {
-        if (primaryUrl == null || !primaryUrl.startsWith(ALLOWED_KAISTUDIO_PREFIX)) return "";
-        if (shortVersion == null) return "";
+        String fileName = extractApkFileName(primaryUrl);
+        if (fileName.isEmpty() || shortVersion == null) return "";
         String ver = shortVersion.trim();
         if (ver.isEmpty() || ver.contains("/") || ver.contains("..") || ver.contains(" ")) return "";
-        int slash = primaryUrl.lastIndexOf('/');
-        if (slash < 0 || slash + 1 >= primaryUrl.length()) return "";
-        String fileName = primaryUrl.substring(slash + 1);
-        if (!fileName.endsWith(".apk") || fileName.contains("..")) return "";
         String tag = ver.startsWith("v") ? ver : ("v" + ver);
         String derived = ALLOWED_GITHUB_RELEASE_PREFIX + tag + "/" + fileName;
         return isAllowedApkUrl(derived) ? derived : "";
@@ -168,26 +191,33 @@ public final class AppUpdateManager {
 
     /**
      * Pure-JVM: builds deduplicated, security-filtered download URL list.
-     * Prefers GitHub Releases first for APK binaries (keeping kaistudio.ru free of APK bot flags),
-     * with kaistudio.ru/dl/ as automatic fallback when available.
+     * Priority: 1) Dedicated Moscow VPS (fast in RU, isolates kaistudio.ru),
+     *           2) GitHub Releases CDN (permanent global mirror),
+     *           3) Legacy kaistudio.ru/dl/ (only if explicitly present and #1/#2 fail).
      */
     public static List<String> resolveApkDownloadUrls(String primaryUrl, String explicitFallbackUrl, String shortVersion) {
+        List<String> vpsUrls = new ArrayList<String>(2);
         List<String> githubUrls = new ArrayList<String>(2);
         List<String> kaiUrls = new ArrayList<String>(2);
-        addCategorizedApkUrl(primaryUrl, githubUrls, kaiUrls);
-        addCategorizedApkUrl(explicitFallbackUrl, githubUrls, kaiUrls);
-        addCategorizedApkUrl(deriveGithubFallbackApkUrl(primaryUrl, shortVersion), githubUrls, kaiUrls);
+        addCategorizedApkUrl(primaryUrl, vpsUrls, githubUrls, kaiUrls);
+        addCategorizedApkUrl(explicitFallbackUrl, vpsUrls, githubUrls, kaiUrls);
+        String seed = isAllowedApkUrl(primaryUrl) ? primaryUrl : explicitFallbackUrl;
+        addCategorizedApkUrl(deriveVpsApkUrl(seed), vpsUrls, githubUrls, kaiUrls);
+        addCategorizedApkUrl(deriveGithubFallbackApkUrl(seed, shortVersion), vpsUrls, githubUrls, kaiUrls);
 
-        List<String> out = new ArrayList<String>(3);
+        List<String> out = new ArrayList<String>(4);
+        out.addAll(vpsUrls);
         out.addAll(githubUrls);
         out.addAll(kaiUrls);
         return out;
     }
 
-    private static void addCategorizedApkUrl(String rawUrl, List<String> githubUrls, List<String> kaiUrls) {
+    private static void addCategorizedApkUrl(String rawUrl, List<String> vpsUrls, List<String> githubUrls, List<String> kaiUrls) {
         if (!isAllowedApkUrl(rawUrl)) return;
         String u = rawUrl.trim();
-        if (u.startsWith(ALLOWED_GITHUB_RELEASE_PREFIX)) {
+        if (u.startsWith(ALLOWED_VPS_PREFIX)) {
+            if (!vpsUrls.contains(u)) vpsUrls.add(u);
+        } else if (u.startsWith(ALLOWED_GITHUB_RELEASE_PREFIX)) {
             if (!githubUrls.contains(u)) githubUrls.add(u);
         } else if (u.startsWith(ALLOWED_KAISTUDIO_PREFIX)) {
             if (!kaiUrls.contains(u)) kaiUrls.add(u);

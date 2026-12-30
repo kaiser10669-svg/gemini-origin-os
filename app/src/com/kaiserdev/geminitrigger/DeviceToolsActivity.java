@@ -108,6 +108,8 @@ public final class DeviceToolsActivity extends ToolPage {
         });
 
         section("Микрофон и запись");
+        action("Мультизвук приложений", () -> startActivity(new Intent(this, MultiAudioActivity.class)));
+        note("Одновременный звук из нескольких приложений (музыка + игра, Telegram или навигатор без паузы) через Shizuku или ADB.");
         action("Меню микрофона и звука", this::showMicMenu);
         note("Проверка микрофона в реальном времени, усиление (-12…+18 дБ), шумоподавление и быстрый переход в настройки звука и диктофон.");
         if (!BuildFlavor.IS_LITE) {

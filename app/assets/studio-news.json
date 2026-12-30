@@ -1,6 +1,18 @@
 {
-  "revision": 2026122402,
+  "revision": 2026123001,
   "items": [
+    {
+      "date": "2026-12-30",
+      "action": "guide",
+      "ru": [
+        "С наступающим 2027 годом!",
+        "Поздравляем всех пользователей KaiAssist! В обновлении 6.12.11 появился «Мультизвук приложений» (одновременный звук музыки, игр, Telegram и навигатора через Shizuku или ADB) и плавные бесконечные столы 120 Гц. Приложение остаётся бесплатным навсегда — спасибо, что вы с нами!"
+      ],
+      "en": [
+        "Happy New Year 2027!",
+        "Warm holiday wishes to all KaiAssist users! Update 6.12.11 introduces Multi-Audio (simultaneous playback for music, games, Telegram and navigation via Shizuku or ADB) alongside smooth 120 Hz infinite desktops. KaiAssist stays free forever — thank you for being with us!"
+      ]
+    },
     {
       "date": "2026-12-24",
       "action": "guide",
@@ -35,18 +47,6 @@
       "en": [
         "Voice input in Gemini",
         "Choose Gemini with microphone for the long press to start voice input. Adjust the timing in milliseconds under Gestures → Assistant timing or switch back to Auto."
-      ]
-    },
-    {
-      "date": "2026-12-22",
-      "action": "gestures",
-      "ru": [
-        "Двойное нажатие в ColorOS",
-        "Если вместо поиска экран гаснет, откройте «Двойное нажатие кнопки питания» и проверьте кошелёк. Восстановление из прошивки доступно через Shizuku. Подробные шаги есть в разделе «Помощь» в гайде."
-      ],
-      "en": [
-        "Double press on ColorOS",
-        "If the screen turns off instead of opening search, open Double press power button and check Wallet. Shizuku can restore built-in components. See Help in the guide for details."
       ]
     },
     {

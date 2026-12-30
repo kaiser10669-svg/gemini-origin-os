@@ -1382,6 +1382,19 @@ public class InfoActivity extends Activity {
                     }
                 }
         ));
+        actionsSheet.addView(createSheetNavRow(
+                EliteUiComponents.ICON_SPEAKER,
+                "Мультизвук приложений",
+                "Одновременный звук без паузы (Shizuku / ADB)",
+                true,
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        HapticEngine.playClick(InfoActivity.this, v);
+                        startActivity(new Intent(InfoActivity.this, MultiAudioActivity.class));
+                    }
+                }
+        ));
         actionsSheet.addView(createSheetNavRow(EliteUiComponents.ICON_VOICE_WAVE,
                 "Инструменты", "Суперкарман · APK · RuStore · микрофон · фото", true,
                 v -> startActivity(new Intent(this, DeviceToolsActivity.class))));
@@ -1554,6 +1567,12 @@ public class InfoActivity extends Activity {
                 "Пуши и права (Анти-сон)", "Уведомления, фон и сеть для любых приложений", true, v -> {
                     HapticEngine.playClick(this, v);
                     startActivity(new Intent(this, PushPermissionsActivity.class));
+                }));
+        actions.addView(ModernShellRenderer.createChromaticSheetNavRow(this, dp,
+                EliteUiComponents.ICON_SPEAKER, EliteUiComponents.PAL_CYAN,
+                "Мультизвук приложений", "Одновременный звук без паузы (Shizuku / ADB)", true, v -> {
+                    HapticEngine.playClick(this, v);
+                    startActivity(new Intent(this, MultiAudioActivity.class));
                 }));
         actions.addView(ModernShellRenderer.createChromaticSheetNavRow(this, dp,
                 EliteUiComponents.ICON_VOICE_WAVE, EliteUiComponents.PAL_SAPPHIRE,
