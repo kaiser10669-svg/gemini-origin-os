@@ -26,11 +26,22 @@ public final class PowerUnlockActivity extends Activity {
         return "power_wallet".equals(source) || "power_direct_zero_flash".equals(source);
     }
 
+    static boolean isWakeSource(String source) {
+        return "hi_jovi_dsp".equals(source) || "custom_wakeword".equals(source);
+    }
+
+    static boolean isHoldOrWakeSource(String source) {
+        return "power_hold".equals(source) || isWakeSource(source);
+    }
+
     static boolean allowed(int action, String source) {
         if (action == GeminiPowerService.ACTION_GEMINI_LIVE) return GeminiLive.allowed(source);
         if ("power_hold".equals(source)) {
             return action == GeminiPowerService.ACTION_GOOGLE_VOICE || action == GeminiPowerService.ACTION_OPEN_APP
                     || action == GeminiPowerService.ACTION_GEMINI_MIC || action == GeminiPowerService.ACTION_GOOGLE_PANEL;
+        }
+        if (isWakeSource(source)) {
+            return action == GeminiPowerService.ACTION_OPEN_APP;
         }
         return fromPower(source) && (action == GeminiPowerService.ACTION_CTS
                 || action == GeminiPowerService.ACTION_OPEN_APP);
@@ -45,7 +56,7 @@ public final class PowerUnlockActivity extends Activity {
 
     public static boolean deferIfLocked(Context c, int action, String source) {
         if (!allowed(action, source) || ready(c)) return false;
-        boolean hold = "power_hold".equals(source);
+        boolean hold = isHoldOrWakeSource(source);
         Intent request = new Intent(c, PowerUnlockActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION)
                 .putExtra("issued", SystemClock.elapsedRealtime())
@@ -95,7 +106,7 @@ public final class PowerUnlockActivity extends Activity {
                     && GeminiPowerService.isMasterEnabled(c) && GeminiLive.selected(c, source)
                     && !GeminiPowerService.isCurrentAppExcluded();
         }
-        boolean hold = "power_hold".equals(source);
+        boolean hold = isHoldOrWakeSource(source);
         String key = hold ? GeminiPowerService.PREF_POWER_HOLD_ACTION : GeminiPowerService.PREF_WALLET_ACTION;
         return age >= 0L && age < TIMEOUT_MS && allowed(action, source)
                 && GeminiPowerService.isMasterEnabled(c)

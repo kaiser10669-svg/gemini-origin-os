@@ -2,7 +2,7 @@
 
 ![KaiAssist Banner](docs/images/banner.png)
 
-# KaiAssist v6.12.12 (OriginOS & ColorOS China)
+# KaiAssist v6.12.13 (OriginOS & ColorOS China)
 
 **Бесплатный системный мост ИИ-ассистентов, разблокировщик уведомлений и счётчиков, локальная AI-Фотостудия, Студия стиля и инженерные инструменты для китайских Vivo / iQOO (OriginOS) и OPPO / OnePlus / Realme (ColorOS) — БЕЗ ROOT**
 
@@ -12,19 +12,19 @@
 [![Root](https://img.shields.io/badge/Root-NOT%20REQUIRED-brightgreen?style=for-the-badge)](#)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
 
-[📥 Страница проекта](https://kaistudio.ru/products/kaiassist.html) · [📦 Full APK v6.12.12](https://kaiassist.212-22-82-94.sslip.io/dl/Gemini_by_kaiser_v6.12.12.apk) · [🪶 Lite APK v6.12.12](https://kaiassist.212-22-82-94.sslip.io/dl/KaiAssist_Lite_v6.12.12.apk) · [📖 Руководство (Онлайн)](https://kaistudio.ru/guide/kaiassist/)
+[📥 Страница проекта](https://kaistudio.ru/products/kaiassist.html) · [📦 Full APK v6.12.13](https://kaiassist.212-22-82-94.sslip.io/dl/Gemini_by_kaiser_v6.12.13.apk) · [🪶 Lite APK v6.12.13](https://kaiassist.212-22-82-94.sslip.io/dl/KaiAssist_Lite_v6.12.13.apk) · [📖 Руководство (Онлайн)](https://kaistudio.ru/guide/kaiassist/) · [💬 Telegram](https://t.me/kaiStudi)
 
-**Версия:** `6.12.12-by-kaiser` (`versionCode 137`) · **Редакции:** Full (arm64-v8a) и Lite (universal) · **Языки:** `Русский` / `English`
+**Версия:** `6.12.13-by-kaiser` (`versionCode 138`) · **Редакции:** Full (arm64-v8a) и Lite (universal) · **Языки:** `Русский` / `English`
 
 ---
 
 </div>
 
-## ✨ Актуальный выпуск KaiAssist v6.12.12 (Новогодний выпуск 2027)
+## ✨ Актуальный выпуск KaiAssist v6.12.13 (Новогодний выпуск 2027)
 
-- **Стабильные бесконечные столы (120 Гц) после сна и простоя:** снимки крайних столов больше не сбрасываются при выключении экрана и сохраняются в локальном кэше, в режиме `ECO_IDLE` на OriginOS сохраняются узлы страниц рабочего стола, а оверлей подключается только в момент касания и не держит пустую поверхность на простое.
-- **Мультизвук приложений (Full & Lite):** новый экран «Главная / Инструменты → Мультизвук приложений» позволяет играм, Telegram, браузеру и навигатору играть звук одновременно с музыкой без паузы через Shizuku или команды ADB (включая клоны приложений 999).
-- **С наступающим Новым 2027 годом!** Праздничный баннер при первом входе после обновления и независимый сервер обновлений + резерв на GitHub.
+- **С Новым 2027 годом — от разработчиков!** Встроенное живое видеопоздравление при первом входе после обновления для всех 11 часовых поясов + открытые комментарии в `@kaiStudi` для поздравлений и отзывов.
+- **Новогодний подарок — поддержка MUSE и любого системного ИИ:** новое действие «Ассистент системы (MUSE / ИИ)» и автоматический запуск `VoiceInteractionService` для выбранного ассистента (`com.facebook.aura` MUSE, Perplexity, DeepSeek, Алиса и др.) удержанием питания, по «Hi Jovi» и «Привет Кай», даже с экрана блокировки.
+- **Системный «Мультизвук» (Android 11–17) и стабильные бесконечные столы (120 Гц):** нативный `AudioService Multi Audio Focus` через Shizuku и устойчивый кэш крайних столов после сна и простоя.
 
 ## Возможности KaiAssist
 
@@ -46,11 +46,11 @@
 
 ---
 
-## 📦 Скачать KaiAssist v6.12.12 и проверить подпись
+## 📦 Скачать KaiAssist v6.12.13 и проверить подпись
 
 Сверьте SHA-256 загруженного APK со значением `sha256` в описании обновления своей версии и редакции [Full](https://kaiassist.212-22-82-94.sslip.io/dl/gemini-latest.json) или [Lite](https://kaiassist.212-22-82-94.sslip.io/dl/gemini-lite-latest.json).
 
-- **Пакет:** `com.kaiserdev.geminitrigger` · **versionCode:** `137`
+- **Пакет:** `com.kaiserdev.geminitrigger` · **versionCode:** `138`
 - **SHA-256 сертификата подписи (`apksigner verify --print-certs`):** `f891954c8527fc324d21ce02f67dbd2d9a5a64eeb4d0c49d53d41153b0d81d07`
 
 ---
@@ -67,7 +67,7 @@
 | Способ | Что сделать | Что даёт |
 |---|---|---|
 | **А. Без ПК через Shizuku** | Запустите Shizuku и откройте **Система → Выборочная настройка Shizuku**. Выберите нужные действия, проверьте список и подтвердите его. |
-| **Б. Вручную без ПК и Shizuku** | Установите APK `v6.12.12` → `Настройки → Приложения → KaiAssist → ⋮ → Разрешить ограниченные настройки` → включите `Специальные возможности → Скачанные приложения → KaiAssist`. | Включает жесты, счётчики, Суперкарман, AI-Фотостудию, Студию стиля. |
+| **Б. Вручную без ПК и Shizuku** | Установите APK `v6.12.13` → `Настройки → Приложения → KaiAssist → ⋮ → Разрешить ограниченные настройки` → включите `Специальные возможности → Скачанные приложения → KaiAssist`. | Включает жесты, счётчики, Суперкарман, AI-Фотостудию, Студию стиля. |
 | **В. Локальные скрипты из репозитория (`installer/`)** | При необходимости можно запустить скрипты из папки [`installer/`](installer/) по USB с ПК Windows. | Автоматическая выдача ADB-прав, настройка уведомлений и безопасный деблоат. |
 
 ### Шаг 2. Настройка фона и кнопки питания
@@ -101,4 +101,4 @@
 3. **Отказ от ответственности (`AS IS`):** ПО предоставляется «как есть» под лицензией [MIT](LICENSE) без каких-либо гарантий. Все операции с системными правами (`ADB`, `Shizuku`, `AccessibilityService`, `WRITE_SECURE_SETTINGS`), энергосбережением и пакетами выполняются пользователем на собственный риск. Независимая разработка **KAI Studio** — проект не связан с Google LLC, Vivo или OPPO.
    - [Пользовательское соглашение](https://kaistudio.ru/legal/gemini/terms) · [Политика конфиденциальности](https://kaistudio.ru/legal/gemini/privacy)
 
-Автор: **Kaiser / KAI Studio**
+Автор: **Kaiser / KAI Studio** ([@kaiser10669-svg](https://github.com/kaiser10669-svg) · [Telegram @kaiStudi](https://t.me/kaiStudi) · [kaistudio.ru](https://kaistudio.ru))

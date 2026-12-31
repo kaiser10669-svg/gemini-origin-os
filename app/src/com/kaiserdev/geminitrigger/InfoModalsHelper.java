@@ -44,6 +44,7 @@ public final class InfoModalsHelper {
             case GeminiPowerService.ACTION_FLASHLIGHT: return "Фонарик";
             case GeminiPowerService.ACTION_SCREENSHOT: return "Снимок экрана";
             case GeminiPowerService.ACTION_SPLIT_SCREEN: return "Два окна";
+            case GeminiPowerService.ACTION_DEFAULT_ASSISTANT: return "MUSE / системный ИИ";
             default: return GeminiPowerService.getTriggerActionLabel(action);
         }
     }
@@ -205,6 +206,7 @@ public final class InfoModalsHelper {
             final boolean live = idx == GeminiPowerService.ACTION_GEMINI_LIVE;
             final boolean volumePanel = idx == GeminiPowerService.ACTION_VOLUME_PANEL;
             final boolean voiceCommand = idx == GeminiPowerService.ACTION_GOOGLE_VOICE;
+            final boolean defaultAssist = idx == GeminiPowerService.ACTION_DEFAULT_ASSISTANT;
             final boolean chat = power && idx == GeminiPowerService.ACTION_CHATGPT;
             final boolean appVoice = chat && pos != idx;
             boolean selected = oldPanel ? panel : idx == current && (!chat || appVoice == inApp);
@@ -235,7 +237,8 @@ public final class InfoModalsHelper {
             tvOpt.setTypeface(selected ? AppTypography.semiBold(activity) : AppTypography.medium(activity));
             tvOpt.setTextColor(selected ? EliteUiComponents.COL_INK : EliteUiComponents.COL_PLATINUM);
             tvOpt.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            if (chat || appMic || panel || live || volumePanel || voiceCommand || (power && (idx == GeminiPowerService.ACTION_GEMINI
+            if (chat || appMic || panel || live || volumePanel || voiceCommand || defaultAssist
+                    || (power && (idx == GeminiPowerService.ACTION_GEMINI
                     || idx == GeminiPowerService.ACTION_OPEN_APP))) {
                 LinearLayout caption = new LinearLayout(activity);
                 caption.setOrientation(LinearLayout.VERTICAL);
@@ -245,10 +248,11 @@ public final class InfoModalsHelper {
                 detail.setText(panel ? L10n.tr("Панель Google поверх экрана. С Shizuku используется системная кнопка ассистента. Требуется разблокировка.")
                         : volumePanel ? L10n.tr("Показать системный ползунок без изменения громкости.")
                         : live ? L10n.tr("Разговор поверх текущего приложения. Требуется разблокировка.")
+                        : defaultAssist ? L10n.tr("Активный ассистент Android (MUSE, Perplexity, DeepSeek и др.) — работает и на экране блокировки.")
                         : appMic ? L10n.tr("Выбор по значку. Для Gemini Pro голосовой ввод запускается в чате.")
                         : voiceCommand ? L10n.tr("Если панель Gemini не появляется. Google может открыть голосовой поиск. Требуется разблокировка.")
                         : idx == GeminiPowerService.ACTION_OPEN_APP
-                        ? L10n.tr("Как с иконки. Выберите Gemini или другое приложение. Требуется разблокировка.")
+                        ? L10n.tr("Как с иконки. Если выбранный ассистент (например MUSE) стоит по умолчанию в Android, запустится поверх экрана.")
                         : chat ? (appVoice ? "Разговор в приложении с поддержкой фона"
                         : "Быстрый разговор и вложения поверх экрана") : "Звонки, таймеры и другие команды");
                 detail.setTextSize(12.5f);
@@ -312,11 +316,19 @@ public final class InfoModalsHelper {
             }
         }
         if (power && (current == GeminiPowerService.ACTION_CHATGPT
+                || current == GeminiPowerService.ACTION_DEFAULT_ASSISTANT
                 || ChatGptPowerSession.isChatGptService(activity))) {
             TextView lockVoice = new TextView(activity);
-            lockVoice.setText(ChatGptLockedVoice.isChatGptSelectedForAssistKey(activity)
-                    ? "Без разблокировки · ChatGPT выбран в Android  ›"
-                    : "Без разблокировки · выбрать ChatGPT в Android  ›");
+            if (current == GeminiPowerService.ACTION_DEFAULT_ASSISTANT) {
+                String activePkg = VoiceAssistInvoker.getActiveCustomAssistantPackage(activity);
+                lockVoice.setText(activePkg != null
+                        ? L10n.tr("Системный ассистент Android: ") + activePkg + "  ›"
+                        : L10n.tr("Выбрать MUSE или другого ассистента в Android  ›"));
+            } else {
+                lockVoice.setText(ChatGptLockedVoice.isChatGptSelectedForAssistKey(activity)
+                        ? "Без разблокировки · ChatGPT выбран в Android  ›"
+                        : "Без разблокировки · выбрать ChatGPT в Android  ›");
+            }
             lockVoice.setTextSize(13.5f);
             lockVoice.setTypeface(AppTypography.medium(activity));
             lockVoice.setTextColor(EliteUiComponents.COL_CYAN_ICE);
@@ -377,7 +389,30 @@ public final class InfoModalsHelper {
     static void showWhatsNewDialog(final Activity activity, Runnable onDismiss) {
         final float dp = activity.getResources().getDisplayMetrics().density;
         final Dialog dialog = new Dialog(activity);
-        if (onDismiss != null) dialog.setOnDismissListener(d -> onDismiss.run());
+        final android.media.MediaPlayer[] heroPlayer = new android.media.MediaPlayer[1];
+        final android.view.Surface[] heroSurface = new android.view.Surface[1];
+        final Runnable releaseHeroVideo = new Runnable() {
+            @Override
+            public void run() {
+                android.media.MediaPlayer mp = heroPlayer[0];
+                heroPlayer[0] = null;
+                if (mp != null) {
+                    try { if (mp.isPlaying()) mp.stop(); } catch (Throwable ignored) {}
+                    try { mp.setSurface(null); } catch (Throwable ignored) {}
+                    try { mp.reset(); } catch (Throwable ignored) {}
+                    try { mp.release(); } catch (Throwable ignored) {}
+                }
+                android.view.Surface sf = heroSurface[0];
+                heroSurface[0] = null;
+                if (sf != null) {
+                    try { sf.release(); } catch (Throwable ignored) {}
+                }
+            }
+        };
+        dialog.setOnDismissListener(d -> {
+            releaseHeroVideo.run();
+            if (onDismiss != null) onDismiss.run();
+        });
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -422,7 +457,7 @@ public final class InfoModalsHelper {
         ));
         EliteUiComponents.TiltLightController.registerView(card);
 
-        // New Year 2027 Sapphire Star hero banner
+        // New Year 2027 Sapphire Star live video greeting with instant poster fallback
         android.widget.FrameLayout bannerFrame = new android.widget.FrameLayout(activity);
         final float bannerRadius = dp * 16f;
         bannerFrame.setOutlineProvider(new android.view.ViewOutlineProvider() {
@@ -436,10 +471,85 @@ public final class InfoModalsHelper {
         ivBanner.setImageResource(R.drawable.ny_2027_banner);
         ivBanner.setAdjustViewBounds(true);
         ivBanner.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-        ivBanner.setContentDescription(L10n.tr("С наступающим 2027 годом · KAI Studio"));
+        ivBanner.setContentDescription(L10n.tr("Поздравление от разработчиков с Новым 2027 годом"));
         bannerFrame.addView(ivBanner, new android.widget.FrameLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ));
+
+        final int videoRawId = activity.getResources().getIdentifier(
+                "ny_2027_hero", "raw", activity.getPackageName());
+        if (videoRawId != 0) {
+            final android.view.TextureView videoView = new android.view.TextureView(activity);
+            videoView.setAlpha(0f);
+            videoView.setSurfaceTextureListener(new android.view.TextureView.SurfaceTextureListener() {
+                @Override
+                public void onSurfaceTextureAvailable(android.graphics.SurfaceTexture st, int width, int height) {
+                    releaseHeroVideo.run();
+                    android.content.res.AssetFileDescriptor afd = null;
+                    try {
+                        afd = activity.getResources().openRawResourceFd(videoRawId);
+                        if (afd == null) return;
+                        android.media.MediaPlayer mp = new android.media.MediaPlayer();
+                        android.view.Surface sf = new android.view.Surface(st);
+                        heroSurface[0] = sf;
+                        heroPlayer[0] = mp;
+                        mp.setSurface(sf);
+                        mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+                        mp.setLooping(true);
+                        mp.setVolume(0f, 0f);
+                        mp.setVideoScalingMode(android.media.MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING);
+                        mp.setOnInfoListener((player, what, extra) -> {
+                            if (what == android.media.MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
+                                videoView.animate().cancel();
+                                videoView.animate().alpha(1f).setDuration(300L).start();
+                            }
+                            return false;
+                        });
+                        mp.setOnPreparedListener(player -> {
+                            if (player != heroPlayer[0]) {
+                                try { player.release(); } catch (Throwable ignored) {}
+                                return;
+                            }
+                            try {
+                                player.setVolume(0f, 0f);
+                                player.start();
+                                videoView.animate().cancel();
+                                videoView.animate().alpha(1f).setDuration(300L).start();
+                            } catch (Throwable ignored) {}
+                        });
+                        mp.setOnErrorListener((player, what, extra) -> {
+                            releaseHeroVideo.run();
+                            videoView.setAlpha(0f);
+                            return true;
+                        });
+                        mp.prepareAsync();
+                    } catch (Throwable ignored) {
+                        releaseHeroVideo.run();
+                        videoView.setAlpha(0f);
+                    } finally {
+                        if (afd != null) {
+                            try { afd.close(); } catch (Throwable ignored) {}
+                        }
+                    }
+                }
+
+                @Override
+                public void onSurfaceTextureSizeChanged(android.graphics.SurfaceTexture st, int width, int height) {}
+
+                @Override
+                public boolean onSurfaceTextureDestroyed(android.graphics.SurfaceTexture st) {
+                    releaseHeroVideo.run();
+                    return true;
+                }
+
+                @Override
+                public void onSurfaceTextureUpdated(android.graphics.SurfaceTexture st) {}
+            });
+            bannerFrame.addView(videoView, new android.widget.FrameLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT
+            ));
+        }
+
         View rimOverlay = new View(activity);
         GradientDrawable rimBg = new GradientDrawable();
         rimBg.setColor(Color.TRANSPARENT);
@@ -456,7 +566,7 @@ public final class InfoModalsHelper {
         card.addView(bannerFrame, bLp);
 
         TextView tvEyebrow = new TextView(activity);
-        tvEyebrow.setText(L10n.tr("✦ С НАСТУПАЮЩИМ 2027 ГОДОМ · KAI STUDIO"));
+        tvEyebrow.setText(L10n.tr("✦ ПОЗДРАВЛЕНИЕ ОТ РАЗРАБОТЧИКОВ · 2027"));
         tvEyebrow.setTextColor(0xFFF5C469);
         tvEyebrow.setTextSize(11f);
         tvEyebrow.setLetterSpacing(0.08f);
@@ -472,7 +582,7 @@ public final class InfoModalsHelper {
         card.addView(tvTitle);
 
         TextView tvGreeting = new TextView(activity);
-        tvGreeting.setText(L10n.tr("Поздравляем с наступающим Новым 2027 годом! Спасибо, что тестировали сборки, присылали идеи и были с нами весь этот год. Пусть в 2027-м всё работает плавно, пуши приходят мгновенно, а поводов для радости будет больше!"));
+        tvGreeting.setText(L10n.tr("С наступившим и с наступающим Новым 2027 годом — поздравляем вас от всех разработчиков! Наша страна огромная, целых 11 часовых поясов: кто-то уже встретил праздник, а у кого-то бой курантов ещё впереди. В Telegram-канале @kaiStudi мы специально открыли комментарии для всех — заходите поздравить друг друга и поделиться мнением о программе!"));
         tvGreeting.setTextColor(EliteUiComponents.COL_INK);
         tvGreeting.setTextSize(13.2f);
         tvGreeting.setLineSpacing(dpInt(dp, 2), 1f);
@@ -481,32 +591,60 @@ public final class InfoModalsHelper {
 
         // Show the same current release as the OTA prompt.
         String[] notes = activity.getResources().getStringArray(R.array.release_notes);
-        int[] icons = {EliteUiComponents.ICON_SPEAKER, EliteUiComponents.ICON_HOME_LOOP, EliteUiComponents.ICON_CLOUD_DIAG, EliteUiComponents.ICON_HEART};
-        int[][] palettes = {EliteUiComponents.PAL_CYAN, EliteUiComponents.PAL_SAPPHIRE, EliteUiComponents.PAL_EMERALD, EliteUiComponents.PAL_ROSE};
+        int[] icons = {EliteUiComponents.ICON_PROMPT_SPARK, EliteUiComponents.ICON_VOICE_WAVE, EliteUiComponents.ICON_HEART, EliteUiComponents.ICON_HOME_LOOP};
+        int[][] palettes = {EliteUiComponents.PAL_ROSE, EliteUiComponents.PAL_SAPPHIRE, EliteUiComponents.PAL_CYAN, EliteUiComponents.PAL_EMERALD};
         int current = Math.min(notes.length, activity.getResources().getInteger(R.integer.current_release_items));
         for (int i = 0; i < current; i++) {
             card.addView(noteRow(activity, dp, notes[i], icons[i % icons.length], palettes[i % palettes.length]));
         }
 
-        // Quick launch pill for the new Multi-Audio feature
+        // Festive Telegram holiday greetings & feedback button (open comments!)
+        TextView btnTg = new TextView(activity);
+        btnTg.setText(L10n.tr("Поздравить всех в Telegram (@kaiStudi) →"));
+        btnTg.setGravity(Gravity.CENTER);
+        btnTg.setTextSize(13.5f);
+        btnTg.setTypeface(AppTypography.semiBold(activity));
+        btnTg.setTextColor(0xFFFFE5A8);
+        btnTg.setPadding(dpInt(dp, 14), dpInt(dp, 12), dpInt(dp, 14), dpInt(dp, 12));
+        GradientDrawable tgBg = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{0x2CF5C469, 0x265B95FF}
+        );
+        tgBg.setCornerRadius(dpInt(dp, 14));
+        tgBg.setStroke(Math.max(1, dpInt(dp, 1)), 0x80F5C469);
+        btnTg.setBackground(tgBg);
+        btnTg.setClickable(true);
+        EliteUiComponents.attachPressPhysics(btnTg, 0.97f);
+        LinearLayout.LayoutParams tgLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        tgLp.topMargin = dpInt(dp, 6);
+        card.addView(btnTg, tgLp);
+        btnTg.setOnClickListener(v -> {
+            HapticEngine.playClick(activity, v);
+            markShown.run();
+            openTelegramChannel(activity);
+        });
+
+        // Quick launch pill for Multi-Audio
         TextView btnTryAudio = new TextView(activity);
         btnTryAudio.setText(L10n.tr("Открыть «Мультизвук» →"));
         btnTryAudio.setGravity(Gravity.CENTER);
-        btnTryAudio.setTextSize(13.5f);
+        btnTryAudio.setTextSize(13.2f);
         btnTryAudio.setTypeface(AppTypography.semiBold(activity));
         btnTryAudio.setTextColor(0xFF9EC5FF);
-        btnTryAudio.setPadding(dpInt(dp, 14), dpInt(dp, 11), dpInt(dp, 14), dpInt(dp, 11));
+        btnTryAudio.setPadding(dpInt(dp, 14), dpInt(dp, 10), dpInt(dp, 14), dpInt(dp, 10));
         GradientDrawable tryBg = new GradientDrawable();
         tryBg.setCornerRadius(dpInt(dp, 14));
         tryBg.setColor(0x1E5B95FF);
-        tryBg.setStroke(Math.max(1, dpInt(dp, 1)), 0x665B95FF);
+        tryBg.setStroke(Math.max(1, dpInt(dp, 1)), 0x555B95FF);
         btnTryAudio.setBackground(tryBg);
         btnTryAudio.setClickable(true);
         EliteUiComponents.attachPressPhysics(btnTryAudio, 0.97f);
         LinearLayout.LayoutParams tryLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         );
-        tryLp.topMargin = dpInt(dp, 6);
+        tryLp.topMargin = dpInt(dp, 8);
         card.addView(btnTryAudio, tryLp);
         btnTryAudio.setOnClickListener(v -> {
             HapticEngine.playClick(activity, v);
@@ -516,14 +654,14 @@ public final class InfoModalsHelper {
         });
 
         TextView help = new TextView(activity);
-        help.setText(L10n.tr("Как настроить новые функции →"));
+        help.setText(L10n.tr("Как настроить MUSE и голосовые функции →"));
         help.setTextColor(EliteUiComponents.COL_PLATINUM);
-        help.setTextSize(13.5f);
+        help.setTextSize(13.2f);
         help.setTypeface(AppTypography.medium(activity));
         help.setGravity(Gravity.CENTER);
         help.setMinHeight(dpInt(dp, 42));
         help.setOnClickListener(v -> activity.startActivity(new Intent(activity, FullGuideActivity.class)
-                .putExtra(FullGuideActivity.EXTRA_ARTICLE, "multiaudio")));
+                .putExtra(FullGuideActivity.EXTRA_ARTICLE, "wake")));
         card.addView(help);
 
         // Free forever + voluntary project support & requisites card

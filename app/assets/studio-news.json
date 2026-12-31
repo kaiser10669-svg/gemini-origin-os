@@ -1,16 +1,16 @@
 {
-  "revision": 2026123001,
+  "revision": 2026123101,
   "items": [
     {
-      "date": "2026-12-30",
-      "action": "guide",
+      "date": "2026-12-31",
+      "action": "gestures",
       "ru": [
-        "С наступающим 2027 годом!",
-        "Поздравляем всех пользователей KaiAssist! В обновлении 6.12.11 появился «Мультизвук приложений» (одновременный звук музыки, игр, Telegram и навигатора через Shizuku или ADB) и плавные бесконечные столы 120 Гц. Приложение остаётся бесплатным навсегда — спасибо, что вы с нами!"
+        "С Новым 2027 годом — от разработчиков!",
+        "Страна огромная — 11 часовых поясов, поэтому поздравляем каждого и с наступившим, и с наступающим 2027 годом! В Telegram @kaiStudi специально открыли комментарии для всех — заходите поздравить друг друга и оставить мнение о программе. В подарок в 6.12.13 добавили поддержку MUSE и любого системного ИИ (даже с экрана блокировки)!"
       ],
       "en": [
-        "Happy New Year 2027!",
-        "Warm holiday wishes to all KaiAssist users! Update 6.12.11 introduces Multi-Audio (simultaneous playback for music, games, Telegram and navigation via Shizuku or ADB) alongside smooth 120 Hz infinite desktops. KaiAssist stays free forever — thank you for being with us!"
+        "Happy New Year 2027 from the developers!",
+        "Across all 11 time zones — whether 2027 has arrived or midnight is still ahead, warm holiday wishes from the developers! Comments in @kaiStudi are open for everyone to share greetings and feedback. As a New Year gift, v6.12.13 adds MUSE and custom system AI assistant support — even from the lock screen!"
       ]
     },
     {

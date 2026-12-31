@@ -263,6 +263,92 @@ public class VoiceAssistInvoker {
         }
     }
 
+    /**
+     * Pure-JVM check whether a VoiceInteractionService package is a user-chosen assistant
+     * (e.g. MUSE com.facebook.aura, ChatGPT, Perplexity, DeepSeek, Doubao, Alice, Google)
+     * rather than KaiAssist itself or an OEM stock Chinese assistant (Vivo Jovi / OPPO Breeno).
+     */
+    public static boolean isCustomAssistantPackage(String selfPkg, String pkg) {
+        if (pkg == null) return false;
+        String p = pkg.trim();
+        if (p.isEmpty()) return false;
+        if (selfPkg != null && !selfPkg.isEmpty() && p.equals(selfPkg)) return false;
+        return !p.startsWith("com.vivo.")
+                && !p.startsWith("com.oplus.")
+                && !p.startsWith("com.coloros.")
+                && !p.startsWith("com.heytap.");
+    }
+
+    private static ComponentName resolveActiveCustomAssistant(Context context) {
+        if (context == null) return null;
+        try {
+            String vis = android.provider.Settings.Secure.getString(
+                    context.getContentResolver(), "voice_interaction_service");
+            if (vis == null || vis.trim().isEmpty()) return null;
+            ComponentName active = ComponentName.unflattenFromString(vis.trim());
+            if (active == null) return null;
+            if (!isCustomAssistantPackage(context.getPackageName(), active.getPackageName())) {
+                return null;
+            }
+            return VoiceInteractionService.isActiveService(context, active) ? active : null;
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    static boolean hasActiveCustomAssistant(Context context) {
+        return resolveActiveCustomAssistant(context) != null;
+    }
+
+    static boolean isActiveCustomAssistantPackage(Context context, String packageName) {
+        if (packageName == null || packageName.isEmpty()) return false;
+        ComponentName active = resolveActiveCustomAssistant(context);
+        return active != null && packageName.equals(active.getPackageName());
+    }
+
+    static String getActiveCustomAssistantPackage(Context context) {
+        ComponentName active = resolveActiveCustomAssistant(context);
+        return active != null ? active.getPackageName() : null;
+    }
+
+    /**
+     * Invokes Android's active default VoiceInteractionService overlay (e.g. MUSE com.facebook.aura,
+     * Perplexity, DeepSeek, ChatGPT, Alice, or Google), including from the lock screen.
+     * Adapted from community MUSE integration (xylbea/reroute).
+     */
+    static boolean invokeActiveDefaultAssistantVoice(Context context, boolean locked) {
+        try {
+            ComponentName target = resolveActiveCustomAssistant(context);
+            if (target == null) return false;
+            String pkg = target.getPackageName();
+            boolean isGoogle = "com.google.android.googlequicksearchbox".equals(pkg)
+                    || "com.google.android.apps.bard".equals(pkg);
+            if (isGoogle) {
+                warmForVoice(context);
+            }
+            Bundle args = new Bundle();
+            args.putLong("invocation_time_ms", SystemClock.elapsedRealtime());
+            args.putInt("invocation_type", locked ? INVOCATION_TYPE_ASSIST_BUTTON
+                    : INVOCATION_TYPE_POWER_BUTTON_LONG_PRESS);
+            if (locked) args.putInt("invocation_phone_state", 4);
+            int primaryFlags = isGoogle
+                    ? (SHOW_WITH_ASSIST | SHOW_SOURCE_ASSIST_GESTURE)
+                    : SHOW_SOURCE_ASSIST_GESTURE;
+            int fallbackFlags = isGoogle
+                    ? DEFAULT_FLAGS
+                    : (SHOW_WITH_ASSIST | SHOW_SOURCE_ASSIST_GESTURE);
+            if (callShowSessionFromSession(args, primaryFlags)) {
+                return true;
+            }
+            if (lastError != null && lastError.startsWith("SecurityException")) {
+                return false;
+            }
+            return callShowSessionFromSession(args, fallbackFlags);
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
     public static boolean invokeCircleToSearch(Context context) {
         return invokeCircleToSearch(context, false);
     }

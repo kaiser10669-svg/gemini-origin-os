@@ -51,12 +51,13 @@ public class PowerGesturesTest {
                && !PowerUnlockActivity.fromPower("power_hold") && !PowerUnlockActivity.fromPower(null), "sources");
         check("Открыть приложение".equals(GeminiPowerService.getTriggerActionLabel(GeminiPowerService.ACTION_OPEN_APP))
                 && GeminiPowerService.ACTION_ALICE == 14, "stable ids");
-        for (String source : new String[]{null, "hi_jovi_dsp", "power_hold", "back_tap", "tile_voice",
+        for (String source : new String[]{null, "hi_jovi_dsp", "custom_wakeword", "power_hold", "back_tap", "tile_voice",
                 "power_wallet", "power_direct_zero_flash", "home_voice", "bottom_pill"}) {
             boolean hold = "power_hold".equals(source);
+            boolean wake = PowerUnlockActivity.isWakeSource(source);
             boolean twice = PowerUnlockActivity.fromPower(source);
             check(PowerUnlockActivity.allowed(GeminiPowerService.ACTION_CTS,source) == twice, "cts unchanged");
-            check(PowerUnlockActivity.allowed(GeminiPowerService.ACTION_OPEN_APP,source) == (hold || twice), "launcher");
+            check(PowerUnlockActivity.allowed(GeminiPowerService.ACTION_OPEN_APP,source) == (hold || wake || twice), "launcher");
             check(PowerUnlockActivity.allowed(GeminiPowerService.ACTION_GOOGLE_VOICE,source) == hold, "direct voice");
             check(PowerUnlockActivity.allowed(GeminiPowerService.ACTION_GEMINI_MIC,source) == hold, "app mic hold only");
             check(PowerUnlockActivity.allowed(GeminiPowerService.ACTION_GOOGLE_PANEL,source) == hold, "panel hold only");
@@ -72,6 +73,31 @@ public class PowerGesturesTest {
                 && "Gemini с микрофоном".equals(GeminiPowerService.getTriggerActionLabel(17)), "upgrade actions");
         check("Gemini · системная панель".equals(GeminiPowerService.getTriggerActionLabel(18))
                 && GeminiPowerService.voiceShortcutAction(18) == GeminiPowerService.ACTION_GEMINI, "direct without icon");
-        System.out.println("PASS power sources, actions and rear tap traces");
+        // MUSE / active default VoiceInteractionService checks (v6.12.13)
+        check(GeminiPowerService.ACTION_DEFAULT_ASSISTANT == 23
+                && "Ассистент системы (MUSE / ИИ)".equals(GeminiPowerService.getTriggerActionLabel(23)), "muse action label");
+        check(GeminiPowerService.voiceShortcutAction(GeminiPowerService.ACTION_DEFAULT_ASSISTANT)
+                == GeminiPowerService.ACTION_DEFAULT_ASSISTANT, "default assistant follows voice shortcut");
+        check(GeminiPowerService.wakeWordAction(GeminiPowerService.ACTION_DEFAULT_ASSISTANT, 0)
+                == GeminiPowerService.ACTION_DEFAULT_ASSISTANT, "wake word follows default assistant");
+        check(GeminiPowerService.wakeWordAction(GeminiPowerService.ACTION_OPEN_APP, 0)
+                == GeminiPowerService.ACTION_OPEN_APP, "wake word follows open app (MUSE)");
+        check(PowerUnlockActivity.isHoldOrWakeSource("power_hold")
+                && PowerUnlockActivity.isHoldOrWakeSource("hi_jovi_dsp")
+                && PowerUnlockActivity.isHoldOrWakeSource("custom_wakeword")
+                && !PowerUnlockActivity.isHoldOrWakeSource("power_wallet")
+                && !PowerUnlockActivity.isHoldOrWakeSource(null), "hold or wake sources");
+        String selfPkg = "com.kaiserdev.geminitrigger";
+        check(VoiceAssistInvoker.isCustomAssistantPackage(selfPkg, "com.facebook.aura"), "MUSE allowed");
+        check(VoiceAssistInvoker.isCustomAssistantPackage(selfPkg, "ai.perplexity.app.android"), "Perplexity allowed");
+        check(VoiceAssistInvoker.isCustomAssistantPackage(selfPkg, "com.google.android.googlequicksearchbox"), "Google allowed");
+        check(!VoiceAssistInvoker.isCustomAssistantPackage(selfPkg, selfPkg), "self rejected");
+        check(!VoiceAssistInvoker.isCustomAssistantPackage(selfPkg, "com.vivo.ai.copilot"), "vivo rejected");
+        check(!VoiceAssistInvoker.isCustomAssistantPackage(selfPkg, "com.oplus.speechassist"), "oplus rejected");
+        check(!VoiceAssistInvoker.isCustomAssistantPackage(selfPkg, "com.coloros.breeno"), "coloros rejected");
+        check(!VoiceAssistInvoker.isCustomAssistantPackage(selfPkg, "com.heytap.speechassist"), "heytap rejected");
+        check(!VoiceAssistInvoker.isCustomAssistantPackage(selfPkg, ""), "empty rejected");
+        check(!VoiceAssistInvoker.isCustomAssistantPackage(selfPkg, null), "null rejected");
+        System.out.println("PASS power sources, actions, MUSE VIS and rear tap traces");
     }
 }

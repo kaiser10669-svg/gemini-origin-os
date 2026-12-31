@@ -814,12 +814,13 @@ public final class WakeWordActivity extends Activity {
     private void refreshVoiceActions() {
         if (actionChipsRow == null) return;
         final int[] actions = {0, GeminiPowerService.ACTION_GEMINI, GeminiPowerService.ACTION_GEMINI_LIVE,
-                GeminiPowerService.ACTION_CHATGPT, GeminiPowerService.ACTION_ALICE};
+                GeminiPowerService.ACTION_CHATGPT, GeminiPowerService.ACTION_ALICE,
+                GeminiPowerService.ACTION_DEFAULT_ASSISTANT};
         int current = GeminiPowerService.getPrefInt(this, GeminiPowerService.PREF_WAKE_WORD_ACTION, 0);
         int selected = 0;
         for (int i = 0; i < actions.length; i++) if (actions[i] == current) selected = i;
         populateWrappedChips(actionChipsRow, new String[]{
-                "Как кнопка питания", "Gemini", "Gemini Live", "ChatGPT", "Алиса"
+                "Как кнопка питания", "Gemini", "Gemini Live", "ChatGPT", "Алиса", "MUSE / ИИ"
         }, selected, idx -> {
             GeminiPowerService.setPrefInt(this, GeminiPowerService.PREF_WAKE_WORD_ACTION, actions[idx]);
             refreshUiState();

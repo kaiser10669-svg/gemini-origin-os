@@ -37,7 +37,7 @@ final class PowerAppPicker {
         return hold ? GeminiPowerService.PREF_HOLD_APP : GeminiPowerService.PREF_POWER_APP;
     }
 
-    private static ComponentName selected(Context c, boolean hold) {
+    static ComponentName selected(Context c, boolean hold) {
         return ComponentName.unflattenFromString(GeminiPowerService.getPrefString(c, targetKey(hold), ""));
     }
 

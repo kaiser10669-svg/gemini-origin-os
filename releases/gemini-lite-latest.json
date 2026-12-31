@@ -1,25 +1,25 @@
 {
-    "versionCode":  137,
-    "versionName":  "6.12.12-lite-by-kaiser",
-    "shortVersion":  "6.12.12",
-    "apkUrl":  "https://kaiassist.212-22-82-94.sslip.io/dl/KaiAssist_Lite_v6.12.12.apk",
-    "apkFallbackUrl":  "https://github.com/kaiser10669-svg/gemini-origin-os/releases/download/v6.12.12/KaiAssist_Lite_v6.12.12.apk",
-    "apkSizeBytes":  969566,
-    "sha256":  "2b38e4041afcd4669c4332b1baeefcf242b26a215dbfecf470cbb124a33e9457",
-    "releasedAt":  "2026-12-30",
+    "versionCode":  138,
+    "versionName":  "6.12.13-lite-by-kaiser",
+    "shortVersion":  "6.12.13",
+    "apkUrl":  "https://kaiassist.212-22-82-94.sslip.io/dl/KaiAssist_Lite_v6.12.13.apk",
+    "apkFallbackUrl":  "https://github.com/kaiser10669-svg/gemini-origin-os/releases/download/v6.12.13/KaiAssist_Lite_v6.12.13.apk",
+    "apkSizeBytes":  1309604,
+    "sha256":  "d2be3e4acb78036d701ad4ed1ed46764e9caa29c12fb39d9d169cfc5aa71f8eb",
+    "releasedAt":  "2026-12-31",
     "studioNews":  {
-                       "revision":  2026123001,
+                       "revision":  2026123101,
                        "items":  [
                                      {
-                                         "date":  "2026-12-30",
-                                         "action":  "guide",
+                                         "date":  "2026-12-31",
+                                         "action":  "gestures",
                                          "ru":  [
-                                                    "С наступающим 2027 годом!",
-                                                    "Поздравляем всех пользователей KaiAssist! В обновлении 6.12.11 появился «Мультизвук приложений» (одновременный звук музыки, игр, Telegram и навигатора через Shizuku или ADB) и плавные бесконечные столы 120 Гц. Приложение остаётся бесплатным навсегда — спасибо, что вы с нами!"
+                                                    "С Новым 2027 годом — от разработчиков!",
+                                                    "Страна огромная — 11 часовых поясов, поэтому поздравляем каждого и с наступившим, и с наступающим 2027 годом! В Telegram @kaiStudi специально открыли комментарии для всех — заходите поздравить друг друга и оставить мнение о программе. В подарок в 6.12.13 добавили поддержку MUSE и любого системного ИИ (даже с экрана блокировки)!"
                                                 ],
                                          "en":  [
-                                                    "Happy New Year 2027!",
-                                                    "Warm holiday wishes to all KaiAssist users! Update 6.12.11 introduces Multi-Audio (simultaneous playback for music, games, Telegram and navigation via Shizuku or ADB) alongside smooth 120 Hz infinite desktops. KaiAssist stays free forever — thank you for being with us!"
+                                                    "Happy New Year 2027 from the developers!",
+                                                    "Across all 11 time zones — whether 2027 has arrived or midnight is still ahead, warm holiday wishes from the developers! Comments in @kaiStudi are open for everyone to share greetings and feedback. As a New Year gift, v6.12.13 adds MUSE and custom system AI assistant support — even from the lock screen!"
                                                 ]
                                      },
                                      {
@@ -85,8 +85,8 @@
                                  ]
                    },
     "changelog":  [
-                      "Настоящий системный «Мультизвук» (Android 11–17). Перевели функцию на штатный системный переключатель Android AudioService (Multi Audio Focus) через Shizuku: музыка (VKMP, Яндекс, YouTube) больше не ставится на паузу при видеозаписи в камере, голосовых в Telegram, играх и навигаторе — работает мгновенно и переживает перезагрузку.",
-                      "Стабильные бесконечные столы после сна и простоя. Снимки крайних столов теперь сохраняются при выключении экрана и в кэше, OriginOS больше не обрезает дерево рабочих столов в энергосберегающем режиме, а оверлей подключается только на касание и не держит пустой слой на простое.",
-                      "С наступающим Новым 2027 годом! KaiAssist бесплатен навсегда — без ключей, подписок и рекламы. Если хотите поддержать проект, сервер и домен в 2027 году, реквизиты CloudTips и DonationAlerts доступны ниже и по сердечку в шапке."
+                      "С Новым 2027 годом — с наступившим и с наступающим! Страна огромная, целых 11 часовых поясов, поэтому поздравляем каждого от всех разработчиков. В Telegram-канале @kaiStudi специально открыли комментарии для всех — заходите поздравить друг друга и оставить мнение о программе!",
+                      "Новогодний подарок — поддержка MUSE и любого системного ИИ. Выберите «Ассистент системы (MUSE / ИИ)» или «Открыть приложение → MUSE» на удержание питания или «Hi Jovi» — активный ассистент Android (MUSE com.facebook.aura, Perplexity, DeepSeek, Алиса и др.) запускается поверх экрана, даже на блокировке.",
+                      "KaiAssist бесплатен навсегда — без ключей, подписок и рекламы. Если хотите поздравить разработчиков и поддержать сервер и домен в 2027 году, реквизиты CloudTips и DonationAlerts доступны ниже и по сердечку в шапке."
                   ]
 }
